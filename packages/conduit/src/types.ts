@@ -63,15 +63,18 @@ export type TargetAuth =
   // failure Bun builds out of that URL (`FJS-2727`).
   | { type: 'api_key'; ref: string; header: string; query?: never; refusal?: CredentialRefusal[]; per_caller?: true }
   | { type: 'api_key'; ref: string; query: string; header?: never; refusal?: CredentialRefusal[]; per_caller?: true }
-  // Signs a canonical string over method, path, timestamp, nonce and a
-  // hash of the body. `header_prefix` names the three headers this emits
+  // Signs the canonical string of `@frontierjs/toolbelt/signature`.
+  // `header_prefix` names the headers this emits
   // (default 'X-Frontier' → X-Frontier-Signature, X-Frontier-Timestamp, X-Frontier-Nonce).
-  | { type: 'hmac';    ref: string; header_prefix?: string; refusal?: CredentialRefusal[]; per_caller?: true }
+  // `params.audience` names the receiver, signed and sent as X-Frontier-Audience,
+  // so one that shares the secret with others can refuse a request meant for them.
+  | { type: 'hmac';    ref: string; header_prefix?: string; params?: { audience?: string }; refusal?: CredentialRefusal[]; per_caller?: true }
   // A vendor's own scheme (a secret in the body, a minted JWT, SigV4),
   // supplied as a function by the connector: `signer` names one of
   // `ConduitOptions.signers`, `ref` is the secret handed to it (`FJS-D891`).
   // HTTP Basic is the built-in `signer: 'basic'`, and FrontierJS's own
-  // signature under a key pair is `signer: 'ed25519'`.
+  // signature under a key pair is `signer: 'ed25519'`, which reads
+  // `params.audience` as `hmac` does.
   // A name and not the function, because a descriptor round-trips through the
   // registry as JSON. `params` is the per-target fact a scheme signs under —
   // SigV4's region and service — handed to the signer as `SignInput.params`.

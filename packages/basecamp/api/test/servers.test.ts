@@ -170,3 +170,11 @@ describe('what a check-in files in the audit trail', () => {
     expect([e.before.status, e.after.status]).toEqual(['unreachable', 'online'])
   })
 })
+
+test('an App slug a hostname cannot carry is refused when the App is created', async () => {
+  const make = (slug: string) => env.system.app.create({ data: {
+    workspaceId: placed.workspaceId, environmentId: placed.environmentId, name: 'named', slug, source: placed.source } })
+  for (const slug of ['My_App.v2', 'Capital', 'under_score', '-leading', 'trailing-', 'a'.repeat(64)])
+    await expect(make(slug)).rejects.toThrow(/lowercase letters, digits/)
+  expect((await make(`ok-${'a'.repeat(60)}`)).slug.length).toBe(63)
+})

@@ -83,12 +83,18 @@ const noop = () => {}
 
 /** A server render arms nothing: a timer there would fire into a page that
  *  was already serialized, and hold the process open after the render. A
- *  `$.sleep` is the exception, answered at once: the render waits on every
- *  `{#await}`, so one behind a sleep that never resolved held the render queue
- *  forever. A transition's fallback is a timer and stays unarmed. */
+ *  `$.sleep` is the exception, answered on the next turn whatever its `ms`: the
+ *  render waits on every `{#await}`, so one behind a sleep that never resolved
+ *  held the render queue forever, and one answered in the same turn let a poll
+ *  (`while (on) await $.sleep(5000)`) spin with no I/O ever delivered. A
+ *  transition's fallback is a timer and stays unarmed. */
 export const quietSource = {
   now: () => Date.now(),
-  after: (ms, fn, label) => { if (label === '$.sleep') fn(); return noop },
+  after: (ms, fn, label) => {
+    if (label !== '$.sleep') return noop
+    const id = setTimeout(fn)
+    return () => clearTimeout(id)
+  },
   every: () => noop,
   frame: () => noop,
 }

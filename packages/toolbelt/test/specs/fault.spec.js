@@ -5,41 +5,23 @@
  *
  *   A KIND NOBODY DECIDED — a word added to the list with no answer beside it
  *                   reads exactly like a decided one. Every kind is therefore
- *                   stated here a second time, by hand, and the two must agree.
+ *                   stated a second time, by hand, in the `faults` cases of
+ *                   `spec/errors/vectors.json`, and the two must agree.
  *
  *   A KIND THAT ABSORBS ITS NEIGHBOR — one word for every refusal opened a
  *                   breaker on a target that had answered every request. Each
  *                   kind is asked beside the one it is most often mistaken for.
  */
 
+import { readFileSync }  from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { FAULTS, FAULT_KINDS, isFaultKind, fault, faultOf } from '../../src/fault/fault.js'
 
 // retryable · tripsBreaker · audience
-const STATED = {
-  invalid_request:   [false, false, 'caller'],
-  unauthenticated:   [false, false, 'user'],
-  forbidden:         [false, false, 'user'],
-  not_found:         [false, false, 'caller'],
-  contended:         [true,  false, 'caller'],
-  duplicate:         [false, false, 'user'],
-  refused:           [false, false, 'user'],
-  rate_limited:      [true,  false, 'caller'],
-  timeout:           [true,  true,  'caller'],
-  unavailable:       [true,  true,  'caller'],
-  not_implemented:   [false, false, 'caller'],
-  internal:          [false, true,  'operator'],
-  target_not_found:  [false, false, 'operator'],
-  connection_failed: [true,  true,  'operator'],
-  auth_failed:       [false, false, 'operator'],
-  server_error:      [true,  true,  'operator'],
-  stream_error:      [false, false, 'operator'],
-  client_error:      [false, false, 'caller'],
-  invalid_response:  [false, false, 'operator'],
-  circuit_open:      [true,  false, 'caller'],
-  overloaded:        [true,  false, 'caller'],
-  redirected:        [false, false, 'operator'],
-  aborted:           [true,  false, 'caller'],
-}
+const VECTORS = JSON.parse(readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'spec', 'errors', 'vectors.json'), 'utf8'))
+const STATED  = Object.fromEntries(VECTORS.faults.map(f => [f.kind, [f.retryable, f.unwell, f.audience]]))
 
 test('fault: every kind has a stated answer, and nothing is stated for a kind that is gone', function () {
   assert.deepEqual([...FAULT_KINDS].sort(), Object.keys(STATED).sort())

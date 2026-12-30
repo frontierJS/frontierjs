@@ -472,7 +472,7 @@ describe('terminal target', () => {
 `, 'Card.mesa')
     expect(result).toContain(`$$runtime.unclaimedContent(__props, ["children","actions"], 'Card', ["children","actions"]);`)
     expect(result).toContain('$$host.ifBlock($$m0, () => ($$runtime.get($$sig_children)) ? 0 : 1, [')
-    expect(result).toContain('{ const $$sf = $$runtime.get($$sig_actions); if ($$sf) $$sf($$m2); }')
+    expect(result).toMatch(/\$\$host\.keyBlock\(\$\$m\d+, \(\) => \(\$\$runtime\.get\(\$\$sig_actions\)\), \(\$\$sf\) => \{[\s\S]*?if \(\$\$sf\) \$\$sf\(\$\$m\d+\);/)
   })
 
   // The author marked it as carrying nothing a reader needs, so the terminal
@@ -497,7 +497,7 @@ describe('terminal target', () => {
     const decl = result.indexOf('const $$snippet_body = (__anchor, x) => {')
     expect(decl).toBeGreaterThan(-1)
     expect(result.indexOf('$$snippet_body($$m0, () => ($$runtime.get($$sig_n) + 1));')).toBeGreaterThan(decl)
-    expect(result).toContain('{ const $$sf = $$runtime.get($$sig_action); if ($$sf) $$sf($$m1); }')
+    expect(result).toMatch(/\$\$host\.keyBlock\(\$\$m1, \(\) => \(\$\$runtime\.get\(\$\$sig_action\)\), \(\$\$sf\) => \{[\s\S]*?if \(\$\$sf\) \$\$sf\(\$\$m\d+\);/)
     expect(result).toContain('`${(x()) ?? \'\'}`')
   })
 

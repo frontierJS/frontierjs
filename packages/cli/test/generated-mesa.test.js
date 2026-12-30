@@ -338,6 +338,29 @@ describe('the moves a row may make', () => {
     }
   })
 
+  // A list opened to visitors through publicRoutes offered them New, and the
+  // create behind it wants a sign-in (the admin's list disables it instead).
+  test('a scaffolded list draws New only where the service offers create and the gate allows it', () => {
+    for (const what of ['make:scaffold — list page', 'make:route — list']) {
+      const cond = GENERATED[what].match(/\{#if ([^}]+)\}\s*<Button href="\/orders\/create\/">/)?.[1]
+      expect(cond, `${what} draws New unguarded`).toBeTruthy()
+      const drawn = (methods, level) => new Function('orders', 'session', `return ${cond}`)(
+        { offers: op => methods.includes(op), can: (op, l) => l >= { create: 4 }[op] }, { level })
+      expect(drawn(['find', 'create'], 0), `${what} as a visitor`).toBe(false)
+      expect(drawn(['find', 'create'], 4), `${what} as a user`).toBe(true)
+      expect(drawn(['find'], 4), `${what} not offered`).toBe(false)
+    }
+  })
+
+  // A visitor's socket is closed until a page needs it, so the dot told
+  // somebody on a working app that it was Offline.
+  test('the auth shell draws the connection dot for a signed-in caller only', () => {
+    const shell = GENERATED['new — route module, auth']
+    const member = shell.match(/\{#if session\.user\}([\s\S]*?)\{:else\}/)[1]
+    expect(shell.match(/<Dot /g).length).toBe(1)
+    expect(member).toContain('<Dot ')
+  })
+
   test('a detail page with no moves draws no empty cluster', () => {
     for (const [what, source] of pages.filter(([w]) => /edit|detail/.test(w))) {
       expect(source, what).toContain('{#if record && movesOf(record, session.level).length}')

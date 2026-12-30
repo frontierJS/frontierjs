@@ -288,17 +288,18 @@ Applied on **every** protocol: HTTP and Unix on each request, WebSocket on the c
 The signature covers a canonical string, not just the body:
 
 ```
-<METHOD>\n<path>\n<query>\n<timestamp>\n<nonce>\n<sha256-hex of body>
+<METHOD>\n<path>\n<query>\n<service method>\n<timestamp>\n<nonce>\n<sha256-hex of body>\n<audience>
 ```
 
-`<query>` is the query string's pairs sorted and percent-encoded, empty when there is none — so a parameter cannot be changed under a valid signature.
+`<query>` is the query string's pairs sorted and percent-encoded, empty when there is none — so a parameter cannot be changed under a valid signature. `<service method>` is the `X-Service-Method` header and `<audience>` is `params.audience`, who the request is for; each is an empty line when the request carries none.
 
-emitted as three headers (prefix configurable via `header_prefix`, default `X-Frontier`):
+emitted as these headers (prefix configurable via `header_prefix`, default `X-Frontier`):
 
 ```
 X-Frontier-Signature: v1-sha256=<hex>
 X-Frontier-Timestamp: <unix seconds>
 X-Frontier-Nonce:     <uuid>
+X-Frontier-Audience:  <audience>   (only when the target states one)
 ```
 
 This binds each signature to one method, one path and one query, so a captured signature cannot be replayed against a different endpoint on the same target, and the timestamp and nonce let the receiver reject stale or repeated requests. Requests with no body sign the hash of the empty string, so `POST /reboot` and `DELETE /servers/42` are signed like anything else.

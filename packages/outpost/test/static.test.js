@@ -362,7 +362,7 @@ describe('the routes basecamp reaches these through', () => {
     const headers = new Headers({ 'content-type': 'application/json' })
     if (key) {
       const signed = await signRequest({
-        privateKey: key, method: 'POST', path, body: payload,
+        privateKey: key, audience: CONFIG.serverId, method: 'POST', path, body: payload,
         timestamp: Math.floor(Date.now() / 1000), nonce: `static-${++nonce}`,
       })
       for (const [k, v] of Object.entries(signed)) headers.set(k, v)

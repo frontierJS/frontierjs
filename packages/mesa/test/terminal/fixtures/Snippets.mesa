@@ -3,6 +3,7 @@
   let items = ['ant', 'bee']
   let level = 2
   let n = 0
+  let view = null
 </script>
 {@render label('top')}
 <mesa:element this={'h' + level}>Title {level}</mesa:element>
@@ -15,5 +16,9 @@
 <button onclick={() => { items = [...items, 'cat']; n++ }}>More</button>
 <button onclick={() => { level = level === 2 ? 3 : 2 }}>Level</button>
 <button onclick={() => { items = [] }}>Clear</button>
+<button onclick={() => { view = view === ice ? fog : ice }}>Swap</button>
+<div>{@render view?.()}</div>
 {@render label('end')}
+{#snippet ice()}<p>cold ice</p>{/snippet}
+{#snippet fog()}<p>grey fog</p>{/snippet}
 {#snippet label(text)}<span>[{text}]</span>{/snippet}

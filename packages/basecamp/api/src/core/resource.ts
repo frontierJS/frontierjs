@@ -51,9 +51,9 @@ export function actor(): string {
   return actsAsApp($.me) ? 'system' : ($.me as { id?: string } | null | undefined)?.id ?? 'system'
 }
 
-/** toolbelt's slug() with this app's 64-character column width. */
+/** toolbelt's slug() at a hostname label's width, which `App.slug` must fit. */
 export function slugify(s: string): string {
-  return slug(s, { max: 64 })
+  return slug(s, { max: 63 })
 }
 
 // ─── Reads ───────────────────────────────────────────────────────────────

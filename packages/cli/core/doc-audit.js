@@ -89,7 +89,7 @@ export function docCorpus(root, { history = true, registers = true, proposals = 
   // `.claude/skills` is the disclosed half of the root `CLAUDE.md` — a hazard
   // catalog or a seam index moved behind a pointer is the same document at a
   // different rung, and a citation in it rots the same way.
-  const dirs  = ['IDEAS', 'docs', 'packages', 'website', join('.claude', 'skills')]
+  const dirs  = ['IDEAS', 'docs', 'spec', 'packages', 'website', join('.claude', 'skills')]
   const files = []
 
   for (const name of safeRead(root))

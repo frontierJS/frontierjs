@@ -15,7 +15,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
 | `src/revert.js` | **`outpost revert <app> [release] [--with-todays-secrets]`** and `--list` — reads the unit's env file as `status` does, signs `POST /revert` with the box's own `OUTPOST_SIGNING_KEY` and sends it to the local command port, trusting only the box's certificate. It acts on no container itself, so a revert never races a `/deploy` outside the chain |
 | `src/swap.js` | **the container swap for both deploy paths** (`FJS-D1866`) — `createSwap({ run, find, health })`: stop-first, start-first, the put-back and a dead run's `_next`/`_replaced`, and when each moves the route (`route(port)`: stop-first after the new one answers, start-first before the old one stops, a put-back onto the port it came back on, `FJS-4018`), so neither caller re-points beside it; a `_next` the route dials (`routed()`) is serving, so a swap names it into place before it removes any `_next` (`FJS-4020`); `runFlags` is the log cap and stop grace; `livePivot` and `swapFor` are the verdict that picks the swap (`FJS-D1884`), run on the box by both paths. `fli deploy` drives it over ssh, so `test/fixtures/swap-cases.js` is the one table both suites run |
 | `src/server.js` | the inbound half: the route table, and the signature every route but `/health` requires — Basecamp's key on every route, and the box's own key on `POST /revert` alone (`BOX_SIGNED`). `/deploy-key` mints an app's key when Basecamp makes the App |
-| `src/static.js` | **the other kind of release** — an app whose source is the FILES. Writes them under their own digest, swaps one symlink, and computes the digest itself. `activate` links the app's ID as a host label as well as its slug: a routed hostname reaches the ID, because a slug is a label any app on the machine may take over |
+| `src/static.js` | **the other kind of release** — an app whose source is the FILES. Writes them under their own digest, swaps one symlink, and computes the digest itself. `activate` links the app's ID as a host label as well as its slug: a routed hostname reaches the ID, because a slug is a label any app on the machine may take over. An id or slug a hostname label cannot carry is refused at activation (`FJS-D2642`) |
 | `src/serve.js` | the origin those files answer on. A SECOND listener, its own port, nothing signed — see below |
 | `src/vitals.js` | what the machine feels like — cpu, memory, disk, load, read from `/proc` and `statfs`. It REMEMBERS: cpu is a delta |
 | `src/report.js` | the outbound half: heartbeat, volume report, disk report — one signed POST, three callers. The heartbeat carries `replication`, Litestream's `/list` read off its control socket, `deploy_keys`, the public halves, and `runtime: { boot_id, containers, units }` -- each `null` when unread, none able to stop the beat |
@@ -45,12 +45,19 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   only a request that verified hears it. The hub signs afresh on every send, so a
   call in flight across a restart fails once with that sentence on the step and
   the next one passes. A hub clock a few seconds behind this one is refused the
-  same way in the first seconds after a start.
+  same way in the first seconds after a start. A hub clock AHEAD of this one is
+  not covered: its commands replay across a restart for as long as the clocks
+  differ, which the ruling accepts.
+- **A hub-signed request names this machine or is refused** (`FJS-D2643`). Every
+  box pins the one hub key, so `verifyRequest` is told `audience: config.serverId`
+  and a command addressed to another machine, or to none, is a 401. A request
+  signed by the box's own key (`/revert`) names nobody.
 
 - **`/deploy` holds the app's chain for the build, the route and the swap**
   (`FJS-3849`): `docker.exclusive(appId, fn)` is the chain, `held: true` tells
   `deploy` it is already taken, and the inspector's data-directory removal joins
   it, as do `build`, `/route`, `/stop` with its unroute and the unused-image sweep. A new per-app operation either joins the chain or says why it need not.
+  `/system/upgrade` and `/system/reboot` take the whole machine through `docker.hold` (`FJS-D2641`): 409 while any chain is busy, and new chain work answers 409 until the upgrade ends or the machine restarts.
 
 - **The unit is sandboxed and `/exec` is not** (`FJS-1761`, `FJS-D602`).
   `installScript()`'s unit writes only `/var/lib/outpost` and `/etc/outpost`
@@ -81,8 +88,8 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   `_replaced` with nothing live beside it is the last good container of an
   unfinished swap, so `deploy` keeps it and only `/stop` removes it. A release
   whose verdict is `contract` or `unknown` that started and failed health is the
-  exception (`FJS-D2044`): it restores the one copy taken after the old container
-  stopped, or stays down with `_replaced` stopped, and `<apps>/<id>/stayed-down`
+  exception (`FJS-D2044`): it restores each database's copy taken after the old container
+  stopped, from every `pre-migrate/` folder in every volume the app mounts (`FJS-D2638`), or stays down with `_replaced` stopped, and `<apps>/<id>/stayed-down`
   keeps `reconcile` and every later release that fails from starting it, until a release serves. A `rollback: true` deploy brings no
   migration and is put back as ever. The wait
   is the release's `healthTimeout` (30 s default, 600 s at most, `FJS-4015`),
@@ -98,7 +105,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
 - **`/site/preview` and `/site/publish` run a STRANGER's edit through the repository's code**
   (`FJS-D1251`): the branch is an owner's draft, so install, build and upload
   each run in a `docker run --rm` as this process's user over a fresh checkout,
-  never here. The Cloudflare token reaches the upload alone (and an app site's `--deployed` probe), as `-e NAME` with
+  never here. The install is `installStep`, shared with the web build and run in the app's folder (`FJS-D2640`). The Cloudflare token reaches the upload alone (and an app site's `--deployed` probe), as `-e NAME` with
   the value in the docker client's environment: argv is readable off `ps`, and
   an `--env-file` is opened by the docker CLIENT, which a dev machine's docker
   refused (`permission denied`) for a 0600 file this process wrote. A failed
@@ -139,6 +146,9 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   directory and arrive by one `rename`, so a digest directory is never holding
   some of its own files — which `activate` would then serve forever as a
   release that passes every check it has.
+- **A `/pull` that names a digest answers that digest or refuses** (`FJS-D2639`):
+  it asks for `name@digest` first and pulls the tag only when the registry cannot
+  address that digest, since a digest here may be a local image Id.
 - **The digest is computed here and a caller states none.** Same rule `/deploy`
   already follows: a release records what RAN, and a claim about bytes somebody
   sent is not a reading of the bytes that landed. The path is hashed with a

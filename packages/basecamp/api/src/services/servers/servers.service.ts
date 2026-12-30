@@ -1773,6 +1773,8 @@ export default createService({
         serverId: id, url: data.outpost_url, hasCert: !!server.outpostCert })
     } else if (pinnable && (known?.address !== data.outpost_url || known?.pinned_cert !== server.outpostCert
                             || known?.auth?.type !== 'signed'
+                            // The machine refuses a command that does not name it.
+                            || known.auth.params?.audience !== server.id
                             || known?.resilience?.deadline_ms !== DEPLOY_TIMEOUT_MS)) {
       await conduit.register({
         id:            target,
@@ -1780,7 +1782,9 @@ export default createService({
         protocol:      'http',
         address:       data.outpost_url,
         pinned_cert:   server.outpostCert,
-        auth:          { type: 'signed', signer: 'ed25519', ref: HUB_SIGNING_REF },
+        // Every machine pins the one hub key, so the command names the
+        // machine it is for or any other would run a captured copy.
+        auth:          { type: 'signed', signer: 'ed25519', ref: HUB_SIGNING_REF, params: { audience: server.id } },
         // Conduit's 45s whole-call deadline caps every send's own timeout,
         // so a deploy, a job's `timeout_s` and a cleanup sweep were all cut
         // at 45s whatever they asked for. The longest command is the bound;

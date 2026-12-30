@@ -318,3 +318,18 @@ describe('html and body rules', () => {
     expect(html).toMatch(/<body style="[^"]*background-color:#f4f4f4;[^"]*color:red;background-color:black;/)
   })
 })
+
+// Every base style ends on the element's `style=`, which beats a plain rule,
+// so a phone or hover style that is not `!important` never shows.
+describe('a kept rule overrides what was inlined', () => {
+  const out = inlineCSS('<p>x</p>', `p{color:red} p:hover{color:green} @media (max-width:9px){p{color:blue;--gap:2px}} @supports (display:grid){@media print{p{color:black !important}}}`)
+  it.each([['a hover rule', 'color:green!important'], ['a media rule', 'color:blue!important'], ['a nested one, once', 'color:black!important}']])('%s', (_, css) => {
+    expect(out).toContain(css)
+  })
+  it('leaves a link color and a pseudo-element as written', () => {
+    const css = inlineCSS('<a style="color:white">x</a>', 'a:link{color:blue} a::before{content:"-"}')
+    expect(css).toContain('a:link{color:blue}')
+    expect(css).not.toContain('!important')
+  })
+  it('leaves a variable alone', () => { expect(out).toMatch(/--gap:2px(?!!)/) })
+})

@@ -2045,6 +2045,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2632"></a>2026-12-30 · `FJS-D2632` — What status does a caller with no principal get from a gate the service's hook did not grade — Litestone's gate refusal carries `status: 401` when the client has no principal, as `refuseAnonymousAuthDefault` in `packages/litestone/src/core/write-data.js` already does for a create. A policy refusal stays 403.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (the gate hook walks `$populate` and grades each included model's read gate), **C** (leave the answers, and document that a stranger past the service's own gate gets 403).
+
+The paper's recommendation, taken as written: the status comes from the refusal that already happens, in the one place that grades a gate (`checkLevel`, `packages/litestone/src/plugins/gate.js`), and junction's mapper reads `status` before the class name. B is a second grader of a model's gate (Invariants 4 and 6), and C leaves one rule with two answers. Open check for the fix: a guest who holds claims and no `ctx.user`. Confidence 2.
+
 ### <a id="fjs-d2625"></a>2026-12-30 · `FJS-D2625` — Is a generated `@id` system-only by derivation, or does each model say so — Derived: a create stating a key the server assigns is refused with a 403 for anyone but the application, on every model, once the schema declares any access rule. A key with no default, a member of `@@id` and a key a device mints under `@@sync` stay the caller's. `system: ['id']` and `asSystem()` state one. `User.id` carries no mark.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (declared: `@system` on each `@id` that wants it, as FJS-D2623 left it), **C** (A in every schema, with or without an access rule).
@@ -10356,6 +10362,24 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2643"></a>2026-12-30 · `FJS-D2643` — A signed request names who it is for: the audience is the last line of every signed string, empty when the request names nobody, and a verifier told its own name refuses any other.
+
+[`FJS-5125`](ISSUES.md#fjs-5125). One hub key signs for every machine ([`FJS-D1645`](#fjs-d1645)) and nothing in the signed bytes named the machine, so a command one machine received verified on every other for 300 s. Salt had the same flaw under one master key and closed it in 2022 by adding the addressed client's name to each message. As recommended, **A** (sign the server id) over a signed host (it moves with the machine's address and breaks behind a proxy), a hub pair per machine (the boxes hold only the public half, so it adds key storage and little else) and accepting it.
+
+- **Every request, not only one that names a target.** The line is always there, as the query and the service method are: a second optional line would make the eighth line mean two things. A line only when a target is named was proposed to keep the redeploy small, and lost to the fixed shape.
+- **The label stays `v1`.** Old and new sides refuse each other as *signature does not match* during a redeploy, in both directions, so Basecamp and every Outpost move together.
+- **Who must name it:** Basecamp's Outpost targets carry `params.audience`, the server's id, and the Outpost verifies hub-signed requests as that id. A request signed by the box's own key names nobody, because that key is one machine's.
+- **Amends** [`FJS-D1645`](#fjs-d1645): its reason for one hub pair, that every command names its target, is true from here.
+
+*Enforced by:* `packages/toolbelt/test/specs/signature.spec.js` § signature: a request for one receiver is refused by another, before the body or the nonce is needed (covers: a verifier told its name refuses any other) · `packages/toolbelt/test/specs/signature.spec.js` § signature: the audience is signed, so a stripped or changed header does not verify (covers: the audience is in the signed string) · `packages/outpost/test/process-wiring.test.js` § a command for one machine runs there and is refused by another (covers: the Outpost verifies as its own server id).
+*Lives in:* `toolbelt/src/signature/signature.js` (`canonicalRequest`, `verifyRequest`), `conduit/src/signers.ts`, `outpost/src/server.js`, `basecamp/api/src/services/servers/servers.service.ts`.
+
+### <a id="fjs-d2631"></a>2026-12-30 · `FJS-D2631` — Does a service `aggregate` take the soft-delete and template flags a `find` takes — `aggregate` passes the four flags to litestone as `find` does. A Trash count is `aggregate` with `$onlyDeleted`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep the refusal by name, and the hazard sentence says `aggregate` takes none of the four).
+
+The paper's recommendation, taken as written: litestone already answers it, so A forwards a rule and B restates a narrower one a layer up; a list and its count then agree under the same flag. `$asOf`, `$withExpired` and `$onlyExpired` are read by `find` and not by `aggregate` either, were not measured, and join the fix where litestone's aggregate takes them. Confidence 3.
+
 ### <a id="fjs-d2628"></a>2026-12-30 · `FJS-D2628` — Signed in to several copies of one app, which does an app CLI command act on — None until it is named: `--profile`, or `FRONTIER_<NAME>_PROFILE` in the folder's `.env`; one profile is used without being named, and two or more with none named is refused with the list. `--all-profiles` asks every one, for `find`, `get`, `aggregate` and a hand-written command using nothing else. The environment states a whole connection or none.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep `current` and add a verb that moves it).
@@ -16059,6 +16083,42 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2651"></a>2026-12-30 · `FJS-D2651` — `$.sleep` in a server render resolves on the next turn, and can be cancelled
+
+Amends `FJS-D2063`, whose build answered it at once, in the same turn. A poll (`while (on) await $.sleep(5000)`) then spun without letting any I/O through, so a render that also awaited a request hung at full CPU. It is a real timer of no length now: the `ms` is still ignored, an `{#await}` behind a sleep still settles, and one pending when the render is disposed is cleared. An `{#await}` on a loop that never ends still never resolves. The owner is `quietSource` in `clock.js`; `declared-timers.test.js` § *$.sleep* fails if it stops.
+
+Picked by the owner in session, as recommended.
+
+### <a id="fjs-d2650"></a>2026-12-30 · `FJS-D2650` — In an inlined email, a kept phone or state rule is `!important`
+
+`inlineCSS` writes every base style into `style=`, which beats any plain rule, so `@media (max-width: 600px)` and `:hover` styles were sent and never showed. Each declaration under a kept `@media` or `@supports`, and each under `:hover`, `:focus`, `:active` or `:target`, is now marked. `:link`, `:visited` and pseudo-elements are left as written: marked, `a:link` recolors every button.
+
+The cost: such a rule also beats a `style=` the author wrote by hand, and a lower-specificity one beats a stronger base rule. With `removeStyleTags: false` the tag stays as the author wrote it, unmarked. The owner is `overrideInline` in `css-inliner.js`; `css-inliner.test.js` § *a kept rule overrides what was inlined* fails if it stops.
+
+Picked by the owner in session, as recommended.
+
+### <a id="fjs-d2649"></a>2026-12-30 · `FJS-D2649` — `style:prop` wins over `style=` and over a spread's `style`, in any order
+
+The first write replaced the directives written before it, and a later update put them back, so `style:color={c} style="top: {x}px"` drew without its color until `x` moved. A `style:` is bound after everything else on the element, on the DOM and the server. One that is `null` or empty takes its property off, the one `style=` wrote included. Source order was the alternative, and made the answer depend on which attribute a formatter put first. `mesa-884-compiler.test.js` § *U229* and `server-emit.test.js` fail if it stops.
+
+Picked by the owner in session, as recommended.
+
+### <a id="fjs-d2648"></a>2026-12-30 · `FJS-D2648` — A `{@render}` or `<slot>` whose snippet changes swaps its content, as `<C/>` does
+
+The prop or variable was read once at mount: a snippet handed over later never appeared, and a replaced one stayed. The old content is now torn down and the new one drawn, on the DOM, terminal and native targets; `null` clears it. The same snippet with a new argument repaints in place, so typed text and focus stay. A `{#snippet}` called by its own name cannot change and is still a direct call.
+
+A `{@render name()}` with no `?.` throws at mount when nobody gave it, and draws nothing if it goes `null` later. A function built on each read is a new snippet each time and redraws. Cost: 94 bytes brotli on the Sierra SPA, none on the smallest bundle. The owner is `renderSnippet` in `runtime.js`; `render-swap.test.js` fails if it stops.
+
+Picked by the owner in session, as recommended.
+
+### <a id="fjs-d2645"></a>2026-12-30 · `FJS-D2645` — A `bind:` into a field of a block's name updates the `let` it was read from, or stops the build
+
+`{@const home = user.home}` with `bind:value={home.city}` wrote the field and told nobody, so everything showing the city kept the old one. A member `bind:` rooted at an `{#each}` row or an `{@const}` read as a path now notifies the source `let`, followed through any number of blocks (`FJS-4646` did rows of a `let`). A name the compiler cannot follow is a build error that says what to bind: an `{@const}` over a call or a new object, a derived `const`, a snippet parameter, a `{:then}` value.
+
+Refusing every alias was the simpler rule, and would have refused the spelling authors reach for where the answer is known. Leaving it silent is the bug. Tried first: every reader of the alias and of the source redraws in one pass, nested blocks included. None of the 11,918 `.mesa` files here and in the prototypes is newly refused.
+
+Not covered: a `let` or `$:` started from another `let`'s object (`FJS-5142`), and the missing prop warning through a block name (`FJS-5143`). The owner is `bindOwner`; `emission.test.js` § *bind: to a member expression* fails if it stops. Picked by the owner in session, as recommended.
+
 ### <a id="fjs-d2629"></a>2026-12-30 · `FJS-D2629` — Does an ordered watch group run its handlers at mount — No. `$: { dep, () => fn() }` waits for a change, as `$: dep, fn` does; work that must also run at mount is an auto-tracked `$: fn(dep)` or `$: { a(dep); b(dep) }`.
 
 Raised by the 884-lead audit of Mesa (U254, [`IDEAS/bug-hunt.md`](IDEAS/bug-hunt.md)). `VISION.md` § 4.9 and the guide said a group does not run at mount; `orderedGroup` in the runtime and the `ui-hazards` skill said it does. **A** (change the code) was picked over **B** (keep the mount run and correct `VISION.md`).
@@ -16782,7 +16842,9 @@ The paper's recommendation, taken as written: the pending state is derived from 
 
 ### <a id="fjs-d2063"></a>2026-11-10 · `FJS-D2063` — Q6 — What a sleep inside an async function is — `$.sleep(ms)`: an awaitable on the runtime clock, allowed inside a function (the one imperative timer verb, beside the Promise-returning `$.measure`/`$.viewport`/`$.focus`); never resolves after the owner is destroyed, so a `finally` around it does not run then. Costs: a sleep after an `await` has no `_owner`, so the compiler binds it to the component's destroyed flag at the factory; `runtime-native.js` exports it too; the sniff lists and the warning text name it.
 
-Built 2026-11-10 with two corrections. The native export is not needed: every compiled module imports `$$runtime` from `@frontierjs/mesa/runtime` whatever the target, so `sleep` reaches every host from `runtime.js`. And "never resolves" holds for a destroyed owner only: under the server render's clock (`quietSource`, which arms nothing) a sleep resolves at once, because a server render waits on every `{#await}` (`FJS-D1647`) and a sleep that never settled hung the render queue. `$.sleep` is refused in `<script module>` by name, with `$.measure`/`$.viewport`/`$.focus`, which failed there at runtime as `$ is not defined`.
+**Status:** amended-by [`FJS-D2651`](#fjs-d2651) — in a server render a sleep resolves on the next turn, not in the same one; the rest stands.
+
+Built 2026-11-10 with two corrections. The native export is not needed: every compiled module imports `$$runtime` from `@frontierjs/mesa/runtime` whatever the target, so `sleep` reaches every host from `runtime.js`. And "never resolves" holds for a destroyed owner only: under the server render's clock (`quietSource`, which arms nothing) a sleep resolves without waiting (on the next turn, `FJS-D2651`), because a server render waits on every `{#await}` (`FJS-D1647`) and a sleep that never settled hung the render queue. `$.sleep` is refused in `<script module>` by name, with `$.measure`/`$.viewport`/`$.focus`, which failed there at runtime as `$ is not defined`.
 
 Asked in [`IDEAS/mesa-clock.md`](IDEAS/mesa-clock.md) § Open questions. **A** was picked over **B** (No verb: the warning stands and an author imports `clock` from `@frontierjs/mesa/runtime` — a second door beside `$` (`FJS-D132`), taught by 14 examples), **C** (The warning exempts the sleep shape — against `FJS-D2060`'s "every time", and the sleep stays on real time).
 
@@ -17497,7 +17559,7 @@ The paper's recommendation, taken as written: every dialog and dropdown on a ter
 
 ### <a id="fjs-d978"></a>2026-10-14 · `FJS-D978` — Q3 — Placing a figure on a cell — Leave it to the app: an attach helper in Haven's `web/`.
 
-Asked in [`IDEAS/haven.md`](IDEAS/haven.md) § Open questions. **A** was picked over **B** (lower `style:position|left|top` in `runtime-terminal.js`, which `specs/style.spec.mjs` currently pins as inert).
+Asked in [`IDEAS/haven.md`](IDEAS/haven.md) § Open questions. **A** was picked over **B** (lower `style:position|left|top` in `runtime-terminal.js`, which `packages/mesa/test/terminal/specs/style.spec.mjs` currently pins as inert).
 
 The paper's recommendation, taken as written: placement by cell is a thing only a game wants, and an attach is the escape hatch for exactly that.
 
@@ -19914,6 +19976,84 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2647"></a>2026-12-30 · `FJS-D2647` — Q2 — Is an entry made self-contained before another reader is built on it — Yes: each entry says who conforms (a host, a client, a transport), and `spec/errors` lists every fault kind itself.
+
+Asked in [`IDEAS/specifications.md`](IDEAS/specifications.md) § Open questions. **A** was picked over **B** (later, when a second implementation is attempted).
+
+The paper's recommendation, taken as written: the differential run above the Data realm is the next reader, and a row that cites the entry for a kind the entry does not list cites nothing. Confidence 2.
+
+### <a id="fjs-d2646"></a>2026-12-30 · `FJS-D2646` — Q1 — Is a rule of an entry cited by a stable id or by its section number — A stable dotted id on each rule (`envelope.window.total`), cited by every reader. A case in `vectors.json` names its rule, and a check lists the rules no case names.
+
+Asked in [`IDEAS/specifications.md`](IDEAS/specifications.md) § Open questions. **A** was picked over **B** (section numbers, as the entries are written today).
+
+The paper's recommendation, taken as written: numbering drifts with every edit, which is why test262 retired its section-number keys, and three entries are cheap to tag now. It also turns *a rule no case pins says so* from a sentence kept by hand into a check. Confidence 3.
+
+### <a id="fjs-d2644"></a>2026-12-30 · `FJS-D2644` — Where does a written specification entry live, now that three are built and pinned by vectors — A root `spec/<entry>/` holding the entry's rules and its vectors file, a fifth tier in `PHILOSOPHY.md` § VII. A package's documents point at it. Where FrontierJS stands against an entry, and what the entry still owes, stays an assessment in `IDEAS/`.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (each entry's rules move to the `docs/` of the package that owns its vectors, an existing tier, and `FJS-D2528` stands), **C** (nothing moves, and a reader cites the ruling behind each sentence).
+
+Against the recommendation (**B**): The owner, 2026-12-30: the specification is larger than one package's documents. It states the contract for the whole space and FrontierJS is one implementation of it, so the entry sits above every package and each package's documents point at it. Three entries are built and pinned by vectors, which FJS-D2528 did not have.
+
+### <a id="fjs-d2642"></a>2026-12-30 · `FJS-D2642` — A static App's id and slug are hostname labels: Basecamp's schema validates `App.slug`, and the Outpost refuses any other name at activation.
+
+[`FJS-5132`](ISSUES.md#fjs-5132). A name with a capital, a dot or an underscore activated and was never reached, because no `Host` header carries it. As recommended, **A** over **B** (the Outpost activates under the id and leaves a bad slug out) and **C** (narrow the id only, which is always a uuid). The label is lowercase letters, digits and hyphens, not starting or ending with a hyphen, 63 characters at most, and `slugify` caps at 63 to fit it. `App.slug` is `@immutable`, so an App created earlier with a slug outside the rule is recreated: its next static activation or rollback is refused by name.
+*Enforced by:* `packages/outpost/test/static-analytics.test.js` § a slug that no hostname reaches is refused by name (covers: the Outpost's refusal at activation) · `packages/basecamp/api/test/servers.test.ts` § an App slug a hostname cannot carry is refused when the App is created (covers: the schema's rule on `App.slug`).
+*Lives in:* `outpost/src/static.js` (`validLabel`), `basecamp/db/schema.lite` (`App.slug`), `basecamp/api/src/core/resource.ts` (`slugify`).
+
+### <a id="fjs-d2641"></a>2026-12-30 · `FJS-D2641` — `/system/upgrade` and `/system/reboot` answer 409 while any app's work runs on the machine, and new work answers 409 once one of them is accepted.
+
+[`FJS-5127`](ISSUES.md#fjs-5127). The patch run stays a click that runs now ([`FJS-D2498`](#fjs-d2498)), so nothing is queued: the refusal names the app that is busy and the person clicks again. As recommended, **A** over **B** (queue the step behind the running work, which is the pending state `FJS-D2498` chose not to have) and **C** (leave it, and a reboot cuts a deploy or a restore in half). A finished or failed upgrade lifts the refusal and an accepted reboot never does. Basecamp's patch job already fails its step on the 409, and undrains the machine when the upgrade was the step refused.
+*Enforced by:* `packages/outpost/test/inspector-readings.test.js` § new app work is refused after a reboot is accepted (covers: new work is refused once a step is accepted) · `packages/outpost/test/inspector-readings.test.js` § new app work is refused during an upgrade and let through after one that fails (covers: an upgrade that ends lifts the refusal).
+*Lives in:* `outpost/src/docker.js` (`hold`).
+
+### <a id="fjs-d2640"></a>2026-12-30 · `FJS-D2640` — Site preview, site publish and web build run one install step, in the app's folder.
+
+[`FJS-5131`](ISSUES.md#fjs-5131). An app site publish installed at the repository root while the web build of the same app installed in its subfolder. Bun run in a workspace member, or in a folder with no manifest, installs from the nearest manifest above it with the root lockfile (run on 1.5.0), so the app's folder serves a workspace repository, a root manifest with the site in a subfolder, and an app that stands alone in a subfolder. As recommended, **A** over **B** (install at the root as an enforced rule: the same packages for a workspace, and a refusal to write for every other shape) and **C** (move the publish only, leaving three installs with different checks). `--frozen-lockfile` is passed when a lockfile is in the app's folder or at the checkout root. The linked-dependency refusal stays the web build's, because a site's vendored tarballs are what it flags.
+*Enforced by:* `packages/outpost/test/build-checkout.test.js` § a site preview with a source path installs in that folder (covers: the install runs in the app's folder) · `packages/outpost/test/build-checkout.test.js` § a workspace member whose lockfile is at the checkout root installs frozen (covers: when the lockfile is frozen).
+*Lives in:* `outpost/src/docker.js` (`installStep`).
+
+### <a id="fjs-d2639"></a>2026-12-30 · `FJS-D2639` — A pull that names a digest answers that digest or refuses.
+
+[`FJS-5130`](ISSUES.md#fjs-5130). A machine that lacked the digest pulled the tag and answered whatever the tag then named, and Basecamp recorded that as what ran. As recommended, **A** over **B** (keep answering what was pulled). A digest here is a registry's or a local image Id and the string does not say which, so the pull asks for `name@digest` first, pulls the tag only when the registry cannot address that digest, and answers only when the daemon then holds the digest asked for. The refusal names both digests.
+*Enforced by:* `packages/outpost/test/build-checkout.test.js` § a tag that moved past the asked digest is refused, naming both (covers: the refusal) · `packages/outpost/test/build-checkout.test.js` § a digest the registry still has is pulled by that digest (covers: the pull by digest first).
+*Lives in:* `outpost/src/docker.js` (`pull`).
+
+### <a id="fjs-d2638"></a>2026-12-30 · `FJS-D2638` — The put-back after a failed contract release restores each database's pre-migrate copy from every volume the app mounts, and the app stays down when one cannot be found or restored.
+
+[`FJS-5129`](ISSUES.md#fjs-5129). The put-back read `pre-migrate/` in the root of the data volume alone, so a database in a subfolder or a second volume stayed migrated under the old container ([`FJS-D2044`](#fjs-d2044)). Litestone writes `pre-migrate/` beside each database it migrates, so the folders are found by a search and nothing is declared. As recommended, **A** over **B** (stay down whenever a copy sits outside the root: such an app is down after every failed migrating release) and **C** (state that databases live in the root, which nothing would enforce). A failed search or restore names the database. A database migrated with no copy is still not seen.
+*Enforced by:* `packages/outpost/test/deploy-putback.test.js` § one database that cannot be restored leaves the app down and is named (covers: the app stays down when a restore fails) · `packages/outpost/test/deploy-putback.test.js` § a search that fails leaves the app down (covers: the app stays down when the search fails).
+*Lives in:* `outpost/src/swap.js` (`restoreCopy`), `outpost/src/docker.js` (`copies.volumes`).
+
+### <a id="fjs-d2637"></a>2026-12-30 · `FJS-D2637` — Q5 — Does the fixed run join Junction's `bun run test` — Yes when 0.1 measures it under 30 seconds; sweeps stay by hand.
+
+Asked in [`IDEAS/differential-above-data.md`](IDEAS/differential-above-data.md) § Open questions. **A** was picked over **B** (its own script and a CI phase).
+
+The paper's recommendation, taken as written: the litestone run sits in `test` and that is what caught its regressions. Over 30 seconds, B. Confidence 2. - Measured in 0.1: the fixed run's 1,000 cases take 22 seconds in four shards, unoptimized. A holds, with less room than expected.
+
+### <a id="fjs-d2636"></a>2026-12-30 · `FJS-D2636` — Q4 — Which client holds the list in Phase 3 — The Junction client's `resource()`, in bun.
+
+Asked in [`IDEAS/differential-above-data.md`](IDEAS/differential-above-data.md) § Open questions. **A** was picked over **B** (Sierra's `createResource`, which needs `initJunction` and a generated schema module).
+
+The paper's recommendation, taken as written: the apply logic is in the Junction client and already runs against a real server in `packages/junction/test/window.test.ts`. Confidence 3.
+
+### <a id="fjs-d2635"></a>2026-12-30 · `FJS-D2635` — Q3 — What is compared when the body cannot tell two errors apart — Status, `kind`, and `errors[]` or `data` where present. Never the `detail` text.
+
+Asked in [`IDEAS/differential-above-data.md`](IDEAS/differential-above-data.md) § Open questions. **A** was picked over **B** (also match `detail`).
+
+The paper's recommendation, taken as written: `detail` is prose for a person. Whether a client should be able to tell those pairs apart is a separate question for the error contract (`FJS-D2534` to `FJS-D2540`); 0.3 records it as a lead. Confidence 2.
+
+### <a id="fjs-d2634"></a>2026-12-30 · `FJS-D2634` — Q2 — What is the HTTP answer compared with — The model's prediction, translated.
+
+Asked in [`IDEAS/differential-above-data.md`](IDEAS/differential-above-data.md) § Open questions. **A** was picked over **B** (a second litestone client running the same case directly).
+
+The paper's recommendation, taken as written: B inherits whatever litestone gets wrong and needs the same translation. A also keeps the decided-cell count, which is what says a run saw anything. Confidence 3.
+
+### <a id="fjs-d2633"></a>2026-12-30 · `FJS-D2633` — Q1 — Where does the run live — `packages/junction/differential/`, unshipped, importing litestone's `differential/gen.mjs` and `model.mjs` by relative path.
+
+Asked in [`IDEAS/differential-above-data.md`](IDEAS/differential-above-data.md) § Open questions. **A** was picked over **B** (`packages/testing/differential/`, unshipped, the same imports).
+
+The paper's recommendation, taken as written: the code under test in all three phases is Junction's, the litestone run lives in the package it grades, and a Junction change then runs it in Junction's own `test`. Inside litestone is refused by Invariant 1. The `decision-rules` pass returned B at confidence 2 without that fact. Reopen B when a layer outside Junction joins (Sierra's `createResource`). Confidence 2.
+
 ### <a id="fjs-d2618"></a>2026-12-29 · `FJS-D2618` — Workbench's capture tool is Capture, a tool of its own in `fjs-prototypes/capture` — Workbench's tray and the Print key run `capture`, and Workbench links none of its code.
 
 Ruled by the owner from Workbench's Atlas screen, recording a restart the owner made 2026-11-16. It replaces the first answer to Q1 of [`IDEAS/shipped/workbench-capture.md`](IDEAS/shipped/workbench-capture.md) and closes that paper as shipped. Capture makes the PNG and FrontierJS handles everything after it: the Rust tool grabs the screen, draws the overlay and writes the clipboard and the file, Workbench holds its settings screen at `/capture/`, and a share app in the same repo holds share links and accounts. The two sides meet at the `capture` command, the upload and `~/.config/capture/config.toml`, and neither imports the other ([`fjs-prototypes/capture/PLAN.md`](../fjs-prototypes/capture/PLAN.md) § The split, which also holds that tool's own Q1–Q6). Still true from the ruling this replaces: Workbench's build grows no renderer and depends on no sibling checkout's path (`FJS-D2246`).
@@ -20023,6 +20163,8 @@ Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was
 The paper's recommendation, taken as written: `FJS-D1779` stands for every scheduled entry; what it guards against is a merge with nobody present. B leaves a patch per closed row to apply by hand, about 49 for the first batch. Reopen path: B as a tick on Start, if a batch is ever left running overnight in a shared tree.
 
 ### <a id="fjs-d2528"></a>2026-12-11 · `FJS-D2528` — Q4 — Where do a written entry and its vectors live — The four existing tiers. The vectors are one JSON file beside the table's owner, `packages/toolbelt/test/fixtures/directive-vectors.json`, read by toolbelt's spec and by junction's and sierra's tests, the shape `FJS-D653` set for `served-path-vectors.json`. The prose stays here as an assessment and § 3's table goes, since the JSON is the origin.
+
+**Status:** superseded-by [`FJS-D2644`](#fjs-d2644) — reopened as B once three entries were built: a root `spec/<entry>/` holds the rules and the vectors, and the file this ruling names is `spec/directives/vectors.json`. What it said of freezing stands: an entry is a draft until a second implementation passes.
 
 Asked in [`IDEAS/spec-directives.md`](IDEAS/spec-directives.md) § Open questions. **A** was picked over **B** (a neutral `specs/directives/` at the root now, holding the prose and the vectors, and a fifth tier in § VII).
 
@@ -21307,6 +21449,8 @@ The sweep (`FJS-3861`) moves from `server-reachability` to `release-sweep.job.ts
 ### <a id="fjs-d1799"></a>2026-11-03 · `FJS-D1799` — Outpost refuses a signed request stamped before its process started, rather than persisting nonces.
 
 [`FJS-3890`](ISSUES.md#fjs-3890). The nonce store is in memory, so a restart reopened the 300 s replay window. Refusing pre-boot stamps closes it with no stored state; the cost is that a call signed just before a restart is refused and retried, and the refusal says so. Persisting nonces and accepting the risk were declined.
+
+**Not covered, and accepted 2026-12-30** ([`FJS-5126`](ISSUES.md#fjs-5126)): a hub clock ahead of the machine's. A command is stamped in the machine's future by the difference, so it replays after a restart for that long. As recommended, **A** (accept and say so here) over **B** (refuse every stamp for a fixed skew after each start, which also refuses honest commands for that long) and **C** (persist nonces, declined above). A signed command names its machine ([`FJS-D2643`](#fjs-d2643)), so the replay reaches only the machine the command was for.
 
 ### <a id="fjs-d1798"></a>2026-11-03 · `FJS-D1798` — Enrolling a machine is refused while the hub runs on the placeholder `ENCRYPTION_KEY`; the listen address is unchanged.
 

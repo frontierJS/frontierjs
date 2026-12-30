@@ -195,7 +195,9 @@ let nonces = 0
 /** The clock and the nonce are the caller's — the kit is pure and takes
  *  neither, so a test states both and every case here is deterministic. */
 const sign = (opts) => signRequest({
-  timestamp: Math.floor(Date.now() / 1000), nonce: `test-${++nonces}`, ...opts,
+  timestamp: Math.floor(Date.now() / 1000), nonce: `test-${++nonces}`,
+  // The hub names the machine it commands, and the box's own key names nobody.
+  audience: opts.privateKey === HUB.privateKey ? CONFIG.serverId : undefined, ...opts,
 })
 
 async function send(server, method, path, body, { key = HUB.privateKey, signPath } = {}) {
@@ -456,6 +458,9 @@ describe('what the machine is asked to do', () => {
         return fake.run(argv)
       }
       const workDir = mkdtempSync(join(tmpdir(), 'outpost-preview-'))
+      // What the clone would have laid down: a site commits its lockfile.
+      mkdirSync(`${workDir}/app-1.preview`)
+      writeFileSync(`${workDir}/app-1.preview/bun.lock`, '{}')
       const server = createOutpostServer(CONFIG, {
         docker: createDocker({ appsDir: APPS, health: FAST, run, workDir, deployKeyDir: CONFIG.deployKeyDir }), inspector: createInspector({ run }), log: { warn() {}, error() {} },
       })
@@ -474,7 +479,7 @@ describe('what the machine is asked to do', () => {
       expect(runs.map(c => c.split(` oven/bun:${Bun.version} `)[1])).toEqual([
         'bun install --frozen-lockfile', 'bun x site-kit build . --preview', 'bun x site-kit deploy . --preview spring',
       ])
-      expect(runs[0]).toContain('-w /src ')
+      expect(runs[0]).toContain('-w /src/site ')
       expect(runs[1]).toContain('-w /src/site ')
       expect(runs.every(c => c.includes(`--mount type=bind,source=${workDir}/app-1.preview,target=/src`))).toBe(true)
       expect(argv().some(c => c.includes(`fetch --quiet --depth 1 -- ${SITE.repo} +refs/heads/draft/spring:refs/heads/build`))).toBe(true)
@@ -577,6 +582,9 @@ describe('what the machine is asked to do', () => {
         return fake.run(argv)
       }
       const workDir = mkdtempSync(join(tmpdir(), 'outpost-publish-'))
+      // What the clone would have laid down: a site commits its lockfile.
+      mkdirSync(`${workDir}/app-1.release`)
+      writeFileSync(`${workDir}/app-1.release/bun.lock`, '{}')
       const server = createOutpostServer(CONFIG, {
         docker: createDocker({ appsDir: APPS, health: FAST, run, workDir, deployKeyDir: CONFIG.deployKeyDir }), inspector: createInspector({ run }), log: { warn() {}, error() {} },
       })
@@ -644,6 +652,8 @@ describe('what the machine is asked to do', () => {
     // `site` and `db` lay down what the clone and `docker cp` would have written.
     const serverFor = ({ site = true, db = true, deployed = 0 } = {}) => {
       const workDir = mkdtempSync(join(tmpdir(), 'outpost-app-site-'))
+      mkdirSync(`${workDir}/app-1.release`)
+      writeFileSync(`${workDir}/app-1.release/bun.lock`, '{}')
       if (site) mkdirSync(`${workDir}/app-1.release/site/config`, { recursive: true }), writeFileSync(`${workDir}/app-1.release/site/config/vite.config.js`, '')
       if (db) mkdirSync(`${workDir}/app-1.release.db`, { recursive: true }), writeFileSync(`${workDir}/app-1.release.db/main.db`, '')
       const fake = fakeRunner({ 'git -C': { stdout: COMMIT + '\n' }, 'docker run --rm': { stdout: DEPLOY } })
@@ -1357,14 +1367,14 @@ describe('what the machine is asked to do', () => {
     expect(fake.calls.map(c => c.join(' ')).some(c => c.startsWith('docker pull'))).toBe(false)
   })
 
-  test('a digest the machine does not hold still pulls the image by name', async () => {
+  test('a digest the machine does not hold pulls the image by name and that digest', async () => {
     const fake = fakeRunner({ 'docker image inspect': { exitCode: 1, stderr: 'Error: No such image\n' } })
     const server = createOutpostServer(CONFIG, {
       docker: createDocker({ appsDir: APPS, health: FAST, run: fake.run }), inspector: createInspector({ run: fake.run }),
       log: { warn() {}, error() {} },
     })
     await send(server, 'POST', '/pull', { image: 'acme-web:1.2.3', digest: DIGEST })
-    expect(fake.calls.map(c => c.join(' '))).toContain('docker pull acme-web:1.2.3')
+    expect(fake.calls.map(c => c.join(' '))).toContain(`docker pull acme-web@${DIGEST}`)
   })
 
   test('a failing docker command answers the machine\'s own words', async () => {

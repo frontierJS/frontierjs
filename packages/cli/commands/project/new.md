@@ -854,8 +854,16 @@ if (useGit) {
     log.info('→ git init')
     $.exec({ command: 'git init', cwd: finalTarget, stdio: 'pipe' })
     $.exec({ command: 'git add .', cwd: finalTarget, stdio: 'pipe' })
-    $.exec({ command: 'git commit -m "init"', cwd: finalTarget, stdio: 'pipe' })
-    log.done('Git repository initialized')
+    const { hasGitIdentity } = await import(resolve(global.fliRoot, 'core/git.js'))
+    if (hasGitIdentity(finalTarget)) {
+      $.exec({ command: 'git commit -m "init"', cwd: finalTarget, stdio: 'pipe' })
+      log.done('Git repository initialized')
+    } else {
+      log.warn('Git repository initialized with no first commit: git has no name or email for you yet. To make it, run in the new app:')
+      echo(chalk.cyan('  git config --global user.name "Your Name"'))
+      echo(chalk.cyan('  git config --global user.email "you@example.com"'))
+      echo(chalk.cyan('  git commit -m "init"'))
+    }
   } catch (e) {
     log.warn(`git init step failed: ${e.message} — skipping`)
   }

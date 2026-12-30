@@ -278,6 +278,8 @@ export const RULES = [
     title: 'every seam the skill explains is named in CLAUDE.md\'s key list' },
   { id: 'threat-row',           scope: 'repo', severity: 'error', invariant: null,
     title: 'every THREATS.md row names a test that is in the tree' },
+  { id: 'spec-rule-id',         scope: 'repo', severity: 'error', invariant: null,
+    title: 'a rule id under spec/ is issued once, and every citation of one resolves' },
   { id: 'doc-examples-run',     scope: 'repo', severity: 'warn',  invariant: 16,
     title: 'a package whose docs fence a runnable example has a suite that runs it' },
   { id: 'connector-contract',   scope: 'repo', severity: 'error', invariant: null,

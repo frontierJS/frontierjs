@@ -372,6 +372,9 @@ core/
                 ruling's `*Enforced by:*` and `register-check`'s `enforced-by`
                 says which hold. `register-edit.js` rewrites the file after a
                 verb writes `DECISIONS.md`, where the project keeps one
+  spec-rules.js the rule ids of `spec/` — issued once, well formed, and every
+                citation of one resolving, in an entry or under `rule` in a
+                case. Pure; `spec-rule-id` in `checks/repo.js` reads the tree
   terms.js      the vocabulary this workspace asks a newcomer to learn, counted in
                 three lenses that are learned differently — concepts, language
                 words, api identifiers. Ranked by SPREAD, because a term in

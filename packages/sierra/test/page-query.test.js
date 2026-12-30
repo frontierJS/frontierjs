@@ -269,12 +269,12 @@ describe('the fragment is on page', () => {
 
 // ─── The shared vectors ──────────────────────────────────────────────────
 
-// `packages/toolbelt/test/fixtures/directive-vectors.json` is one set of cases
+// `spec/directives/vectors.json` is one set of cases
 // for every reader of the `$` convention (`FJS-D2528`). The router is asked the
 // `surface: url` ones: a navigation has no channel to refuse on, so where a
 // request is refused the page keeps what it can read (`FJS-D237`).
 const vectors = JSON.parse(readFileSync(
-  fileURLToPath(new URL('../../toolbelt/test/fixtures/directive-vectors.json', import.meta.url)), 'utf8'))
+  fileURLToPath(new URL('../../../spec/directives/vectors.json', import.meta.url)), 'utf8'))
 const navigations = vectors.cases.filter(c => c.surface === 'url')
 
 describe('the shared directive vectors, on a navigation', () => {

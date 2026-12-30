@@ -56,7 +56,10 @@ render: static
 
   <section>
     <h2>4. Add your first model</h2>
-    <p>Say the app keeps a list of books. The first command writes the files, and the second updates the database.</p>
+    <p>
+      Leave the app running and open a second terminal in <code>my-app</code>. Say the app
+      keeps a list of books. The first command writes the files, and the second updates the database.
+    </p>
     <pre class="code" data-copy>{@html sample.SCAFFOLD}</pre>
     <p>This is what it added to <code>db/schema.lite</code>:</p>
     <pre class="code" data-copy>{@html sample.MODEL}</pre>
@@ -74,7 +77,7 @@ render: static
 
   <section>
     <h2>5. Add a book</h2>
-    <p>Start the app again with <code>fli dev</code>, then:</p>
+    <p>The running app has picked up the new model. In the browser:</p>
     <ol class="steps vertical">
       <li class="step">
         <span class="step-marker"></span>

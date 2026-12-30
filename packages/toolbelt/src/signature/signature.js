@@ -39,6 +39,11 @@
  *   nonce      …and anything it has already seen inside that window
  *   sha256(body)  a bodyless request signs the hash of the empty string, so
  *                 every request is signed the same way
+ *   audience  who the request is for. One key may sign for many receivers, and
+ *            Basecamp's hub key signs for every machine in a fleet, so a command
+ *            captured by one machine verified on all the others. The receiver
+ *            compares the `<prefix>-Audience` header with its own name. Always a
+ *            line, empty when the request names nobody
  *
  * The version rides in the signature VALUE (`v1-sha256=…`), and it is there
  * before it is needed. A signer one version behind produces a perfectly
@@ -81,7 +86,7 @@ export async function sha256Hex(body) {
   return toHex(new Uint8Array(digest))
 }
 
-/** The scheme label the signature value carries. Bumped when the canonical string changes. */
+/** The scheme label the signature value carries. */
 export const SIGNATURE_VERSION = 1
 
 const PREFIX = 'v1-sha256='
@@ -172,17 +177,22 @@ function splitTarget(path, query) {
   return { path: raw.slice(0, cut), query: raw.slice(cut + 1) }
 }
 
+/** The audience as both sides spell it: trimmed, because a header arrives trimmed. */
+function audienceLine(audience) {
+  return String(audience ?? '').trim()
+}
+
 /**
  * The string both sides run the HMAC over.
  *
- * `query` is the one part allowed to be empty — a request with no parameters
- * signs an empty line rather than omitting one, so the number of lines is
- * fixed and a query cannot be smuggled into the path.
+ * `query`, `serviceMethod` and `audience` may be empty — a request without one
+ * signs an empty line rather than omitting it, so the number of lines is fixed
+ * and a query cannot be smuggled into the path.
  *
- * @param {{method: string, path: string, query?: string|object, serviceMethod?: string, timestamp: string|number, nonce: string, bodyHash: string}} parts
+ * @param {{method: string, path: string, query?: string|object, serviceMethod?: string, timestamp: string|number, nonce: string, bodyHash: string, audience?: string}} parts
  * @returns {string}
  */
-export function canonicalRequest({ method, path, query, serviceMethod, timestamp, nonce, bodyHash }) {
+export function canonicalRequest({ method, path, query, serviceMethod, timestamp, nonce, bodyHash, audience }) {
   const target = splitTarget(path, query)
 
   for (const [name, value] of Object.entries({ method, path: target.path, timestamp, nonce, bodyHash })) {
@@ -200,8 +210,12 @@ export function canonicalRequest({ method, path, query, serviceMethod, timestamp
   if (dispatch.includes('\n'))
     throw new TypeError('canonicalRequest: serviceMethod must not contain a newline — it is the separator')
 
+  const addressee = audienceLine(audience)
+  if (addressee.includes('\n'))
+    throw new TypeError('canonicalRequest: audience must not contain a newline — it is the separator')
+
   return [
-    String(method).toUpperCase(), target.path, canonical, dispatch, String(timestamp), nonce, bodyHash,
+    String(method).toUpperCase(), target.path, canonical, dispatch, String(timestamp), nonce, bodyHash, addressee,
   ].join('\n')
 }
 
@@ -238,7 +252,8 @@ async function hmacHex(secret, message) {
 }
 
 /**
- * Sign a request. Answers the three headers a receiver needs, under the given
+ * Sign a request. Answers the headers a receiver needs, three of them and an
+ * `Audience` when the request names who it is for, under the given
  * prefix (`X-Frontier` by default — the framework's one namespace, the one its
  * env vars carry as `FRONTIER_*`, `FJS-D1102`).
  *
@@ -250,11 +265,12 @@ async function hmacHex(secret, message) {
  *
  * @param {{
  *   secret?: string, privateKey?: string, method: string, path: string, query?: string|object,
- *   serviceMethod?: string, body?: string|Uint8Array, prefix?: string, timestamp: string|number, nonce: string
+ *   serviceMethod?: string, body?: string|Uint8Array, prefix?: string, timestamp: string|number, nonce: string,
+ *   audience?: string
  * }} opts
  * @returns {Promise<Record<string,string>>}
  */
-export async function signRequest({ secret, privateKey, method, path, query, serviceMethod, body = '', prefix = 'X-Frontier', timestamp, nonce }) {
+export async function signRequest({ secret, privateKey, method, path, query, serviceMethod, body = '', prefix = 'X-Frontier', timestamp, nonce, audience }) {
   if (secret && privateKey) throw new TypeError('signRequest: secret OR privateKey — a request is signed one way, and the verifier is told which')
   if (!secret && !privateKey) throw new TypeError('signRequest: secret is required, or privateKey for a key pair')
   if (!timestamp) throw new TypeError('signRequest: timestamp is required — seconds, from the caller\'s clock')
@@ -265,15 +281,17 @@ export async function signRequest({ secret, privateKey, method, path, query, ser
 
   const ts  = String(timestamp)
   const canonical = canonicalRequest({
-    method, path, query, serviceMethod, timestamp: ts, nonce, bodyHash: await sha256Hex(body),
+    method, path, query, serviceMethod, timestamp: ts, nonce, bodyHash: await sha256Hex(body), audience,
   })
   const value = privateKey
     ? `${ED25519_PREFIX}${await ed25519Sign(privateKey, canonical)}`
     : `${PREFIX}${await hmacHex(secret, canonical)}`
+  const addressee = audienceLine(audience)
   return {
     [`${prefix}-Signature`]: value,
     [`${prefix}-Timestamp`]: ts,
     [`${prefix}-Nonce`]:     nonce,
+    ...(addressee ? { [`${prefix}-Audience`]: addressee } : {}),
   }
 }
 
@@ -300,18 +318,24 @@ export async function signRequest({ secret, privateKey, method, path, query, ser
  * until the old one is dropped. One header, several keys — the receiver-side
  * half of what Stripe and Svix do with several `v1=` values on the sender's side.
  *
+ * `audience` is who this verifier is. State it wherever one key signs for more
+ * than one receiver: a request addressed to another, or to none, is then
+ * refused. Without it the header is still part of what was signed, and nobody
+ * compares it with anything.
+ *
  * @param {{
  *   secret?: string, secrets?: string[], publicKey?: string, method: string, path: string, query?: string|object,
  *   body?: string|Uint8Array,
  *   headers: Record<string,string>|Headers, prefix?: string,
  *   toleranceSeconds?: number, now: number,
- *   seenNonce?: ((nonce: string) => boolean|Promise<boolean>)|null
+ *   seenNonce?: ((nonce: string) => boolean|Promise<boolean>)|null,
+ *   audience?: string
  * }} opts
  * @returns {Promise<{ok: true} | {ok: false, reason: string}>}
  */
 export async function verifyRequest({
   secret, secrets, publicKey, method, path, query, body = '', headers, prefix = 'X-Frontier', toleranceSeconds = 300,
-  now, seenNonce = null,
+  now, seenNonce = null, audience,
 }) {
   if (secret && secrets) throw new TypeError('verifyRequest: secret OR secrets — one key, or the list of keys a rotation is between')
   if (secrets !== undefined && (!Array.isArray(secrets) || secrets.some(s => typeof s !== 'string')))
@@ -328,6 +352,11 @@ export async function verifyRequest({
   // verify a request of any age.
   if (typeof toleranceSeconds !== 'number' || !Number.isFinite(toleranceSeconds) || toleranceSeconds < 0)
     throw new TypeError('verifyRequest: toleranceSeconds must be a finite number of seconds, zero or more')
+
+  // An identity read from an unset variable would otherwise accept a request
+  // addressed to nobody.
+  if (audience !== undefined && !audienceLine(audience))
+    throw new TypeError('verifyRequest: audience is empty — state who this receiver is, or leave it out')
 
   const get = name => headerValue(headers, `${prefix}-${name}`)
 
@@ -367,11 +396,15 @@ export async function verifyRequest({
       : { ok: false, reason: `signature is not v${SIGNATURE_VERSION}, which is the only version this side understands` }
   }
 
+  const addressee = audienceLine(get('Audience'))
+  if (audience !== undefined && addressee !== audienceLine(audience))
+    return { ok: false, reason: 'request is addressed to another receiver, or to none' }
+
   // Read off the request rather than passed in: the receiver's job is to check
   // the header it is about to dispatch on, and a parameter is a way to forget.
   const serviceMethod = headerValue(headers, 'x-service-method')
   const canonical = canonicalRequest({
-    method, path, query, serviceMethod, timestamp, nonce, bodyHash: await sha256Hex(body),
+    method, path, query, serviceMethod, timestamp, nonce, bodyHash: await sha256Hex(body), audience: addressee,
   })
   let matches = false
   if (publicKey) {

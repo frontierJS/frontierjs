@@ -648,6 +648,31 @@ function checkUploadUrl(uploadUrl) {
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error(`upload_url is ${parsed.protocol}, not http(s)`)
 }
 
+/** `image` without the tag or digest it carries, so another digest can be put
+ *  on it. A colon before the last slash is a registry's port. */
+const untagged = (image) => image.split('@')[0].replace(/:[^:/]+$/, '')
+
+/** Refuses a clone whose bun.lock names a tarball by bytes it no longer
+ *  holds: the cache that outlives the checkout would install the old copy. */
+function refuseStaleTarballs(root) {
+  const stale = staleTarballs(root)
+  if (!stale.length) return
+  throw new Error(`${stale.join(', ')} ${stale.length === 1 ? 'is not the tarball' : 'are not the tarballs'} bun.lock recorded. `
+    + 'bun install keeps the old integrity for a file repacked under the same name, '
+    + 'so a repacked tarball needs a new file name, installed and committed with its bun.lock')
+}
+
+/** The one install a checkout gets before it is built, in the app's folder. Bun
+ *  widens it to the whole workspace when that folder is a member, whose
+ *  lockfile is then at the checkout root. */
+async function installStep({ docker, box, dir, path }) {
+  const rel   = path != null ? `/${path}` : ''
+  const roots = [...new Set([inCheckout(dir, `${dir}${rel}`), dir])]
+  for (const root of roots) refuseStaleTarballs(root)
+  const locked = roots.some(root => ['bun.lock', 'bun.lockb'].some(l => existsSync(`${root}/${l}`)))
+  await docker([...box(['-w', `/src${rel}`]), 'bun', 'install', ...(locked ? ['--frozen-lockfile'] : [])], { timeoutMs: 900_000 })
+}
+
 /**
  * An app's variables as `docker run` flags and the client's environment.
  * Values ride in the environment and argv names the key alone, since argv is
@@ -1095,13 +1120,30 @@ export function createDocker({
   // that app's chain; apps never wait on each other.
   const chains = new Map()
   let closing = false
+  // Set while the machine is being patched or is about to restart.
+  let patch = null
   function serially(appId, fn) {
+    if (patch) return Promise.reject(Object.assign(new Error(`this machine is ${patch} — app ${appId.split('#')[0]} was not touched; send it again once it is done`), { refusal: true }))
     if (closing) return Promise.reject(new Error(`outpost is shutting down — app ${appId} was not touched; send it again once the machine is back`))
     const next = (chains.get(appId) ?? Promise.resolve()).then(fn)
     const tail = next.catch(() => {})
     chains.set(appId, tail)
     tail.then(() => { if (chains.get(appId) === tail) chains.delete(appId) })
     return next
+  }
+
+  /** Take the whole machine for a patch step, or refuse while any chain is
+   *  busy: apt restarting the daemon, or a reboot, lands in the middle of that
+   *  work. Nothing is queued. Answers the release. No `await` may come between
+   *  the check and the mark, or work starts between them. */
+  function hold(state) {
+    if (patch) throw Object.assign(new Error(`this machine is already ${patch}`), { refusal: true })
+    if (chains.size) {
+      const running = [...chains.keys()].map(key => key.split('#').filter(Boolean).join(' '))
+      throw Object.assign(new Error(`this machine is busy with ${running.join(', ')}, so it was left alone — try again when that work is done`), { refusal: true })
+    }
+    patch = state
+    return () => { patch = null }
   }
 
   // ─── the swap ────────────────────────────────────────────────────────────────
@@ -1349,8 +1391,7 @@ export function createDocker({
 
       const cloudflare = { env: { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: accountId },
         flags: ['-e', 'CLOUDFLARE_API_TOKEN', '-e', 'CLOUDFLARE_ACCOUNT_ID'] }
-      refuseStaleTarballs(dir)
-      await docker([...box(['-w', '/src']), 'bun', 'install', '--frozen-lockfile'], { timeoutMs: 900_000 })
+      await installStep({ docker, box, dir, path: source.path })
 
       if (app) {
         // `sierra site --deployed`: 3 is a Worker with no deployment, whose
@@ -1396,16 +1437,6 @@ export function createDocker({
     return (extra) => ['run', '--rm', '--user', user, '-e', 'HOME=/tmp',
       '-e', 'BUN_INSTALL_CACHE_DIR=/cache', '--mount', `type=bind,source=${cache},target=/cache`,
       '--mount', `type=bind,source=${dir},target=/src`, ...extra, PREVIEW_IMAGE]
-  }
-
-  /** Refuses a clone whose bun.lock names a tarball by bytes it no longer
-   *  holds: the cache that outlives the checkout would install the old copy. */
-  function refuseStaleTarballs(root) {
-    const stale = staleTarballs(root)
-    if (!stale.length) return
-    throw new Error(`${stale.join(', ')} ${stale.length === 1 ? 'is not the tarball' : 'are not the tarballs'} bun.lock recorded. `
-      + 'bun install keeps the old integrity for a file repacked under the same name, '
-      + 'so a repacked tarball needs a new file name, installed and committed with its bun.lock')
   }
 
   /** An empty checkout directory, and the install cache beside it.The cache
@@ -1487,9 +1518,7 @@ export function createDocker({
       if (linked.length)
         throw new Error(`web/ cannot be built from a clone: ${linked.join(', ')} ${linked.length === 1 ? 'is' : 'are'} linked, `
           + 'and a clone holds no workspace. Release from the workspace with fli deploy')
-      refuseStaleTarballs(host)
-      const frozen = ['bun.lock', 'bun.lockb'].some(l => existsSync(`${host}/${l}`)) ? ['--frozen-lockfile'] : []
-      await docker([...box(['-w', `/src${rel}`]), 'bun', 'install', ...frozen], { timeoutMs: 900_000 })
+      await installStep({ docker, box, dir, path: source.path })
       // web/ reaches the API through its own Domain (`FJS-D1969`), so it is
       // told only the widget origin; a widget runs on a stranger's page and is
       // told the API's (`FJS-D2034`). FRONTIER_PUBLIC_BUILD is the stamp the API's
@@ -1676,15 +1705,25 @@ export function createDocker({
     /** Pull an image that already exists somewhere else. A release that names
      *  a digest this machine holds has nothing to fetch: an image built or
      *  loaded here has no registry, and pulling its tag fails with *pull access
-     *  denied* (`FJS-2645`). A tag names no bytes, so it always pulls. */
+     *  denied* (`FJS-2645`). A tag names no bytes, so it always pulls. A digest
+     *  asked for is the one answered, or the pull is refused. */
     async pull({ image, digest }) {
       if (!image) throw new Error('pull needs an image')
       if (isDigest(digest)) {
         const held = await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', digest])
         if (held.exitCode === 0) return { digest }
       }
+      if (!isDigest(digest)) {
+        await docker(['pull', image], { timeoutMs: 900_000 })
+        return { digest: await digestOf(image) }
+      }
+      // By digest first: a registry still has those bytes after the tag moves.
+      const pinned = await run(['docker', 'pull', `${untagged(image)}@${digest}`], { timeoutMs: 900_000 })
+      if (pinned.exitCode === 0) return { digest }
+      // An image Id is no registry digest, so only the tag can bring its bytes.
       await docker(['pull', image], { timeoutMs: 900_000 })
-      return { digest: await digestOf(image) }
+      if (await holds(digest)) return { digest }
+      throw new Error(`asked for ${digest}, and ${image} now names ${await digestOf(image)}, so nothing was pulled that can be released`)
     },
 
     /**
@@ -1880,8 +1919,11 @@ export function createDocker({
       // starts it empty with nothing failing.
       const mounts = data ? [`type=bind,src=${data},dst=${config.volumePath}`] : []
       const owned  = data ? [config.volumePath] : []
+      const beside = []
       for (const v of data ? checkVolumes(config.volumes, config.volumePath) : []) {
-        mounts.push(`type=bind,src=${await volumeDir(appId, v.name, { make: true })},dst=${v.path}`)
+        const dir = await volumeDir(appId, v.name, { make: true })
+        beside.push(dir)
+        mounts.push(`type=bind,src=${dir},dst=${v.path}`)
         owned.push(v.path)
       }
       for (const mount of mounts) argv.push('--mount', mount)
@@ -1915,7 +1957,7 @@ export function createDocker({
         clearMark()
         return { ...started, digest: await ranDigest(), swap }
       }
-      const copies = data ? { volume: data, image: ref } : null
+      const copies = data ? { volume: data, volumes: beside, image: ref } : null
       try {
         const { containerId } = await swapper.stopFirst({ name, argv, opts, before: chown, port, path, route, routed, pivot, copies, stayedDown })
         clearMark()
@@ -2626,6 +2668,8 @@ export function createDocker({
      *  otherwise queue behind their own caller and never run. */
     exclusive(appId, fn) { return serially(appId, fn) },
 
+    hold,
+
     /** Refuse new per-app work and wait for what is running, up to `timeoutMs`.
      *  Answers whether everything finished; a SIGTERM exits either way. */
     async drain(timeoutMs = DRAIN_MS) {
@@ -3087,7 +3131,7 @@ function imagesPastKeep(listing, keep, inUse) {
 }
 
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run = spawnRun, hostFiles = null, litestreamBin = '/usr/local/bin/litestream', appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn(), uid = () => process.getuid?.(), patching = false } = {}) {
+export function createInspector({ run = spawnRun, hostFiles = null, litestreamBin = '/usr/local/bin/litestream', appsDir = layout().apps, releases = createReleaseCache(), exclusive = (_appId, fn) => fn(), hold = () => () => {}, uid = () => process.getuid?.(), patching = false } = {}) {
   // Basecamp's own machine is patched by hand (`FJS-D2094`): rebooting it stops
   // the job that was meant to finish the run. A non-root Outpost is a
   // developer's laptop enrolled for a drive, never a fleet install, and an
@@ -3246,6 +3290,38 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     if (held.length) throw new Error(`${dir} is held by ${held.join(', ')}`)
     await rm(dir, { recursive: true, force: true })
   })
+
+  async function patchPackages() {
+    const updated = await outside(PATCH.update, PATCH_UPDATE_S)
+    if (!ok(updated)) throw new Error(`apt-get update failed (exit ${updated.exitCode}): ${tail(updated.stderr)}`)
+    const planned = readPlan(await quiet(PATCH.plan))
+    if (!planned) throw new Error('apt-get -s upgrade failed, so nothing was upgraded')
+
+    const result = planned.length
+      ? await outside(PATCH.upgrade, PATCH_UPGRADE_S, ['DEBIAN_FRONTEND=noninteractive'])
+      : { exitCode: 0, stderr: '' }
+    const now = new Map()
+    if (planned.length) {
+      const read = await quiet([...PATCH.versions, ...planned.map(p => p.package)])
+      for (const line of lines(read.stdout)) {
+        const [pkg, version] = line.split('\t')
+        if (pkg && version) now.set(pkg, version)
+      }
+    }
+    const upgrades = planned
+      // dpkg-query answers a foreign libc6:i386 as libc6.
+      .map(p => ({ package: p.package, from: p.from, to: now.get(p.package) ?? now.get(p.package.split(':')[0]) ?? null }))
+      .filter(u => u.to && u.to !== u.from)
+    const reboot = readReboot(await quiet(POSTURE.rebootRequired), await quiet(POSTURE.rebootPkgs))
+    return {
+      upgrades,
+      planned:         planned.length,
+      reboot_required: reboot?.required ?? null,
+      reboot_since:    reboot?.since ?? null,
+      reboot_pkgs:     reboot?.pkgs ?? [],
+      ...(ok(result) ? {} : { error: `apt-get upgrade failed (exit ${result.exitCode}): ${tail(result.stderr)}` }),
+    }
+  }
 
   return {
     async volumes() {
@@ -3484,44 +3560,24 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
      */
     async upgrade() {
       refusePatch()
-      const updated = await outside(PATCH.update, PATCH_UPDATE_S)
-      if (!ok(updated)) throw new Error(`apt-get update failed (exit ${updated.exitCode}): ${tail(updated.stderr)}`)
-      const planned = readPlan(await quiet(PATCH.plan))
-      if (!planned) throw new Error('apt-get -s upgrade failed, so nothing was upgraded')
-
-      const result = planned.length
-        ? await outside(PATCH.upgrade, PATCH_UPGRADE_S, ['DEBIAN_FRONTEND=noninteractive'])
-        : { exitCode: 0, stderr: '' }
-      const now = new Map()
-      if (planned.length) {
-        const read = await quiet([...PATCH.versions, ...planned.map(p => p.package)])
-        for (const line of lines(read.stdout)) {
-          const [pkg, version] = line.split('\t')
-          if (pkg && version) now.set(pkg, version)
-        }
-      }
-      const upgrades = planned
-        // dpkg-query answers a foreign libc6:i386 as libc6.
-        .map(p => ({ package: p.package, from: p.from, to: now.get(p.package) ?? now.get(p.package.split(':')[0]) ?? null }))
-        .filter(u => u.to && u.to !== u.from)
-      const reboot = readReboot(await quiet(POSTURE.rebootRequired), await quiet(POSTURE.rebootPkgs))
-      return {
-        upgrades,
-        planned:         planned.length,
-        reboot_required: reboot?.required ?? null,
-        reboot_since:    reboot?.since ?? null,
-        reboot_pkgs:     reboot?.pkgs ?? [],
-        ...(ok(result) ? {} : { error: `apt-get upgrade failed (exit ${result.exitCode}): ${tail(result.stderr)}` }),
-      }
+      const release = hold('upgrading')
+      try { return await patchPackages() }
+      finally { release() }
     },
 
     /** Scheduled, then answered: the manager reboots the box a few seconds
-     *  after this reply has left. */
+     *  after this reply has left. An accepted reboot never releases the hold. */
     async reboot() {
       refusePatch()
-      const r = await run(['systemd-run', '--no-ask-password', '--quiet', '--collect', `--on-active=${REBOOT_DELAY_S}`,
-        '--description=outpost patch reboot', 'systemctl', 'reboot'])
-      if (!ok(r)) throw new Error(`the reboot was not scheduled (exit ${r.exitCode}): ${tail(r.stderr)}`)
+      const release = hold('restarting')
+      try {
+        const r = await run(['systemd-run', '--no-ask-password', '--quiet', '--collect', `--on-active=${REBOOT_DELAY_S}`,
+          '--description=outpost patch reboot', 'systemctl', 'reboot'])
+        if (!ok(r)) throw new Error(`the reboot was not scheduled (exit ${r.exitCode}): ${tail(r.stderr)}`)
+      } catch (err) {
+        release()
+        throw err
+      }
       return { rebooting: true, in_seconds: REBOOT_DELAY_S }
     },
 

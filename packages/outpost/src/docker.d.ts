@@ -172,7 +172,8 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     /** Pull an image that already exists somewhere else. A release that names
      *  a digest this machine holds has nothing to fetch: an image built or
      *  loaded here has no registry, and pulling its tag fails with *pull access
-     *  denied* (`FJS-2645`). A tag names no bytes, so it always pulls. */
+     *  denied* (`FJS-2645`). A tag names no bytes, so it always pulls. A digest
+     *  asked for is the one answered, or the pull is refused. */
     pull({ image, digest }: {
         image: any;
         digest: any;
@@ -752,6 +753,7 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      *  once and passes `held: true` to the operations inside, which would
      *  otherwise queue behind their own caller and never run. */
     exclusive(appId: any, fn: any): any;
+    hold: (state: any) => () => void;
     /** Refuse new per-app work and wait for what is running, up to `timeoutMs`.
      *  Answers whether everything finished; a SIGTERM exits either way. */
     drain(timeoutMs?: number): Promise<{
@@ -760,7 +762,7 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
     }>;
 };
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
-export function createInspector({ run, hostFiles, litestreamBin, appsDir, releases, exclusive, uid, patching }?: {
+export function createInspector({ run, hostFiles, litestreamBin, appsDir, releases, exclusive, hold, uid, patching }?: {
     run?: typeof spawnRun;
     hostFiles?: any;
     litestreamBin?: string;
@@ -800,6 +802,7 @@ export function createInspector({ run, hostFiles, litestreamBin, appsDir, releas
         drop(appId: any, drop: any): any[];
     };
     exclusive?: (_appId: any, fn: any) => any;
+    hold?: () => () => void;
     uid?: () => number;
     patching?: boolean;
 }): {
@@ -914,7 +917,7 @@ export function createInspector({ run, hostFiles, litestreamBin, appsDir, releas
         reboot_pkgs: string[];
     }>;
     /** Scheduled, then answered: the manager reboots the box a few seconds
-     *  after this reply has left. */
+     *  after this reply has left. An accepted reboot never releases the hold. */
     reboot(): Promise<{
         rebooting: boolean;
         in_seconds: number;

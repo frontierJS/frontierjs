@@ -1,11 +1,11 @@
 // test/envelope-vectors.test.ts — the shared envelope cases, asked of the owner
 // and then of a real app on every wire (`FJS-D2528`).
 //
-// `fixtures/envelope-vectors.json` is the origin of what an envelope is, what a
+// `spec/envelope/vectors.json` is the origin of what an envelope is, what a
 // method's answer becomes, what `$wrap` does to it, and what a list answers
 // about its own window. Sierra reads the same file for the one question it asks
 // of an answer. A case this file gets wrong is fixed in `src/`, or argued in
-// `IDEAS/spec-envelope.md`; it is never loosened here.
+// `spec/envelope/README.md`; it is never loosened here.
 //
 // The answer cases run three times: over HTTP, as a socket frame, and through
 // the browser client. A read case shares one app. A write case stands up its
@@ -28,7 +28,7 @@ interface AnswerCase {
   find?: string, get?: { id: number, search?: string }, create?: { body: unknown, search?: string }
 }
 
-const vectors = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'envelope-vectors.json'), 'utf8')) as {
+const vectors = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'spec', 'envelope', 'vectors.json'), 'utf8')) as {
   count: number
   members: { always: string[], list: string[], many: string[] }
   shape: ShapeCase[], wrap: WrapCase[], unwrap: UnwrapCase[], answers: AnswerCase[]

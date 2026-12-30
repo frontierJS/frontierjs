@@ -6,7 +6,8 @@
  * A green run pins: a body's snippet is reachable from a `{@render}` written
  * above it; a snippet passed to a component is called by the child once per
  * row with GETTERS, so a new row and a parent signal both repaint it; the
- * optional `{@render empty?.()}` paints when the list empties; a changed tag
+ * optional `{@render empty?.()}` paints when the list empties; a snippet held in
+ * a `let` paints when it is set and is replaced by the next one; a changed tag
  * rebuilds the element once rather than adding a second; and the hidden
  * `<svg>`s are left out of the frame rather than refused at compile time.
  */
@@ -16,7 +17,7 @@ const count = (frame, s) => frame.split(s).length - 1
 
 export async function run(t) {
   const Snippets = await t.compile('Snippets')
-  await t.mount(Snippets, {}, { height: 16 })
+  await t.mount(Snippets, {}, { height: 20 })
 
   let frame = await t.frame()
   t.expectFrame(frame, ['[top]', 'Title 2', '0: ant x0', '1: bee x0', 'More', 'Level', 'Clear', '[end]'],
@@ -42,4 +43,11 @@ export async function run(t) {
   frame = await t.frame()
   t.expectFrame(frame, ['Title 2', 'none', 'More'], 'an emptied list paints the optional else snippet')
   t.ok(!frame.includes('ant'), 'and no row survives it')
+
+  await t.tab()
+  await t.enter()
+  t.expectFrame(await t.frame(), ['cold ice'], 'a snippet set after mount paints')
+  await t.enter()
+  frame = await t.frame()
+  t.ok(frame.includes('grey fog') && !frame.includes('cold ice'), 'and the next one replaces it')
 }

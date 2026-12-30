@@ -102,12 +102,15 @@ function secretRefsOf(refs) {
   return refs
 }
 
+/** The one refusal that a body can change: every other is decided by the headers. */
+const NO_MATCH = 'signature does not match'
+
 /** The routes this machine's own key may sign (`FJS-D2231`). */
 const BOX_SIGNED = new Set(['POST /revert'])
 
 export function createOutpostServer(config, {
   docker    = createDocker({ workDir: config.workDir, appsDir: config.appsDir, restoreDir: config.restoreDir, backupDir: config.backupDir, deployKeyDir: config.deployKeyDir }),
-  inspector = createInspector({ litestreamBin: config.litestreamBin, appsDir: config.appsDir, exclusive: docker.exclusive, patching: config.patching }),
+  inspector = createInspector({ litestreamBin: config.litestreamBin, appsDir: config.appsDir, exclusive: docker.exclusive, hold: docker.hold, patching: config.patching }),
   statics   = createStatic({ staticDir: config.staticDir, staticUrl: config.staticUrl }),
   ingress   = createIngress({ admin: config.caddyAdmin }),
   analytics = createAnalytics(),
@@ -915,31 +918,40 @@ export function createOutpostServer(config, {
     if (req.method === 'GET' && path === '/health')
       return json({ ok: true, version: config.version, server_id: config.serverId })
 
-    const keys = BOX_SIGNED.has(`${req.method} ${path}`) ? [config.hubKey, await boxKey] : [config.hubKey]
-    // A nonce is spent only by a signature that matched, so trying the hub's
-    // key first leaves it unspent for the box's.
+    // One hub key signs for every machine in the fleet, so its requests must
+    // name this one. The box's key is this machine's alone and names nobody.
+    const signers = [{ publicKey: config.hubKey, audience: config.serverId }]
+    if (BOX_SIGNED.has(`${req.method} ${path}`)) signers.push({ publicKey: await boxKey })
+    // Every signer is tried, because the hub's refusal of a request that names
+    // nobody says nothing about the box's. A nonce is spent only by a signature
+    // that matched, so trying the hub's key first leaves it unspent.
     const verify = async (body, nonces) => {
-      let checked = { ok: false, reason: 'no key verifies this route' }
-      for (const publicKey of keys.filter(Boolean)) {
-        checked = await verifyRequest({
+      const reasons = []
+      for (const { publicKey, audience } of signers) {
+        if (!publicKey) continue
+        const checked = await verifyRequest({
           // Recomputed from the RAW request URL: the query is part of the canonical
           // string since `FJS-678`, and reading a path the router already stripped
           // would sign a different request than the one that arrived.
-          publicKey, method: req.method, path, query: url.search, body, headers: req.headers,
+          publicKey, audience, method: req.method, path, query: url.search, body, headers: req.headers,
           // This machine's clock, stated: the kit takes no ambient state.
           toleranceSeconds: TOLERANCE_S, now: Math.floor(Date.now() / 1000), seenNonce: nonces,
         })
-        if (checked.ok || checked.reason !== 'signature does not match') return checked
+        if (checked.ok) return checked
+        reasons.push(checked.reason)
       }
-      return checked
+      // The more telling reason is the one logged: a bad key and a request for
+      // another machine are different problems.
+      const reason = reasons.find(r => r !== NO_MATCH) ?? reasons[0] ?? 'no key verifies this route'
+      return { ok: false, reason, needsBody: reasons.includes(NO_MATCH) }
     }
 
-    // Missing headers, a stale timestamp and a wrong scheme are decided without
+    // Missing headers, a stale timestamp, a wrong scheme and another machine's name are decided without
     // the body, so they are answered before it is buffered (`FJS-1861`). With the
     // body unread the digest cannot match; that one reason is the real check's.
     // No nonce store here: a nonce is spent only by the check that reads the body.
     const early = await verify('', null)
-    const unsigned = !early.ok && early.reason !== 'signature does not match'
+    const unsigned = !early.ok && !early.needsBody
     if (!unsigned && Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES)
       return json({ error: `body is over the ${MAX_BODY_BYTES} bytes this machine accepts` }, 413)
     const body     = unsigned ? '' : await req.text()

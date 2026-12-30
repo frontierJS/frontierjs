@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 169 | 2 | 172 |
-| Access control | 34 | 0 | 2 | 268 | 0 | 304 |
+| Access control | 34 | 0 | 2 | 269 | 0 | 305 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 231 | 0 | 231 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 3 | 0 | 0 | 495 | 1 | 499 |
-| UI substrate (Mesa) | 7 | 0 | 1 | 309 | 1 | 318 |
+| API design (Junction) | 4 | 0 | 0 | 496 | 1 | 501 |
+| UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 15 | 0 | 2 | 543 | 2 | 562 |
+| Repo conventions | 20 | 0 | 2 | 550 | 3 | 575 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 87 | 0 | 14 | 2300 | 7 | 2408 |
+| **All** | 93 | 0 | 14 | 2314 | 8 | 2429 |
 
 ## Naming & vocabulary
 
@@ -217,7 +217,7 @@ holds.
 
 **No line**
 
-- 2026-12-30: FJS-D2625
+- 2026-12-30: FJS-D2632 FJS-D2625
 - 2026-12-28: FJS-D2614
 - 2026-12-23: FJS-D2599
 - 2026-12-22: FJS-D2592 FJS-D2591 FJS-D2590 FJS-D2589
@@ -390,6 +390,9 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/toolbelt/test/specs/signature.spec.js` § signature: a request for one receiver is refused by another, before the body or the nonce is needed | a verifier told its name refuses any other |
+| [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/toolbelt/test/specs/signature.spec.js` § signature: the audience is signed, so a stripped or changed header does not verify | the audience is in the signed string |
+| [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/outpost/test/process-wiring.test.js` § a command for one machine runs there and is refused by another | the Outpost verifies as its own server id |
 | [FJS-D1628](DECISIONS.md#fjs-d1628) | test | `packages/basecamp/api/test/services.test.ts` § the host row is the one the hub points at: useHost names it, a tenant's slug does not, and only the hub tier may | `useHost` making the App, and the app, project and environment lists omitting the hub |
 | [FJS-D1606](DECISIONS.md#fjs-d1606) | test | `packages/basecamp/api/test/services.test.ts` § take writes a pending row and refuses a second one beside it | a hub archive being an `AppBackup` row |
 | [FJS-D1606](DECISIONS.md#fjs-d1606) | test | `packages/basecamp/api/test/services.test.ts` § the hub App's backup cron is on the clock exactly while it is set | the schedule living on the hub App |
@@ -399,7 +402,7 @@ holds.
 
 **No line**
 
-- 2026-12-30: FJS-D2628 FJS-D2049
+- 2026-12-30: FJS-D2631 FJS-D2628 FJS-D2049
 - 2026-12-29: FJS-D2621 FJS-D2620 FJS-D2619 FJS-D2622 FJS-D2616 FJS-D2615
 - 2026-12-28: FJS-D2613 FJS-D2612
 - 2026-12-23: FJS-D2594
@@ -512,7 +515,7 @@ holds.
 
 **No line**
 
-- 2026-12-30: FJS-D2629 FJS-D2630 FJS-D2626 FJS-D2624
+- 2026-12-30: FJS-D2651 FJS-D2650 FJS-D2649 FJS-D2648 FJS-D2645 FJS-D2629 FJS-D2630 FJS-D2626 FJS-D2624
 - 2026-12-23: FJS-D2605
 - 2026-12-10: FJS-D2522 FJS-D2521 FJS-D2516 FJS-D2510
 - 2026-12-05: FJS-D2490
@@ -614,6 +617,16 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2642](DECISIONS.md#fjs-d2642) | test | `packages/outpost/test/static-analytics.test.js` § a slug that no hostname reaches is refused by name | the Outpost's refusal at activation |
+| [FJS-D2642](DECISIONS.md#fjs-d2642) | test | `packages/basecamp/api/test/servers.test.ts` § an App slug a hostname cannot carry is refused when the App is created | the schema's rule on `App.slug` |
+| [FJS-D2641](DECISIONS.md#fjs-d2641) | test | `packages/outpost/test/inspector-readings.test.js` § new app work is refused after a reboot is accepted | new work is refused once a step is accepted |
+| [FJS-D2641](DECISIONS.md#fjs-d2641) | test | `packages/outpost/test/inspector-readings.test.js` § new app work is refused during an upgrade and let through after one that fails | an upgrade that ends lifts the refusal |
+| [FJS-D2640](DECISIONS.md#fjs-d2640) | test | `packages/outpost/test/build-checkout.test.js` § a site preview with a source path installs in that folder | the install runs in the app's folder |
+| [FJS-D2640](DECISIONS.md#fjs-d2640) | test | `packages/outpost/test/build-checkout.test.js` § a workspace member whose lockfile is at the checkout root installs frozen | when the lockfile is frozen |
+| [FJS-D2639](DECISIONS.md#fjs-d2639) | test | `packages/outpost/test/build-checkout.test.js` § a tag that moved past the asked digest is refused, naming both | the refusal |
+| [FJS-D2639](DECISIONS.md#fjs-d2639) | test | `packages/outpost/test/build-checkout.test.js` § a digest the registry still has is pulled by that digest | the pull by digest first |
+| [FJS-D2638](DECISIONS.md#fjs-d2638) | test | `packages/outpost/test/deploy-putback.test.js` § one database that cannot be restored leaves the app down and is named | the app stays down when a restore fails |
+| [FJS-D2638](DECISIONS.md#fjs-d2638) | test | `packages/outpost/test/deploy-putback.test.js` § a search that fails leaves the app down | the app stays down when the search fails |
 | [FJS-D2617](DECISIONS.md#fjs-d2617) | test | `packages/cli/test/prove.test.js` § is ended by an edit in any package, an untracked file, and an ignored .env | what ends a kept pass |
 | [FJS-D2608](DECISIONS.md#fjs-d2608) | `bun run ci` | `hygiene` | a copy that differs from `.bun-version` |
 | [FJS-D1907](DECISIONS.md#fjs-d1907) | test | `packages/cli/test/done.test.js` § a kept report answers while the tree stands still, and an edit, an untracked file or --fresh builds it again | when a kept report answers |
@@ -660,10 +673,10 @@ holds.
 
 **No line**
 
+- 2026-12-30: FJS-D2647 FJS-D2646 FJS-D2644 FJS-D2637 FJS-D2636 FJS-D2635 FJS-D2634 FJS-D2633
 - 2026-12-29: FJS-D2618
 - 2026-12-22: FJS-D2582 FJS-D2581 FJS-D2580 FJS-D2579 FJS-D2578 FJS-D2577 FJS-D2576 FJS-D2575 FJS-D2574
 - 2026-12-21: FJS-D2569 FJS-D2568 FJS-D2567 FJS-D2564
-- 2026-12-11: FJS-D2528
 - 2026-12-10: FJS-D2520 FJS-D2512 FJS-D2511 FJS-D2509 FJS-D2508
 - 2026-12-09: FJS-D2507 FJS-D2506 FJS-D2505 FJS-D2504 FJS-D2503 FJS-D2502
 - 2026-12-07: FJS-D2501 FJS-D2500 FJS-D2499 FJS-D2498
@@ -747,6 +760,7 @@ holds.
 
 **Retired**
 
+- 2026-12-11: FJS-D2528
 - 2026-10-18: FJS-D1217 FJS-D1215
 
 ## Dependencies & the ecosystem

@@ -69,6 +69,16 @@ const OUTPOST  = await portFor(import.meta.url, 'be', { env: 'dev', project: 'ou
 const STATIC   = await portFor(import.meta.url, 'be', { env: 'dev', project: 'outpost', service: 1 })
 const IMAGE    = 'traefik/whoami:v1.10.3'
 const sh       = (...argv) => spawnSync(argv[0], argv.slice(1), { encoding: 'utf8' })
+/** spawnSync's answer without holding this process's event loop. */
+const spawned  = (cmd, argv, { cwd, env, timeout }) => new Promise((resolve) => {
+  const child = spawn(cmd, argv, { cwd, env })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', chunk => { stdout += chunk })
+  child.stderr.on('data', chunk => { stderr += chunk })
+  const timer = setTimeout(() => child.kill('SIGTERM'), timeout)
+  child.on('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }) })
+})
 const hadImage = sh('docker', 'image', 'inspect', IMAGE).status === 0
 let container  = null
 let routeId    = null
@@ -648,8 +658,10 @@ try {
   // stays theirs, for the docker client and `~/.ssh/config`.
   const fliHome = join(SCRATCH, 'fli-home')
   writeBasecamp('dev', { url: API, apiKey: minted?.token ?? '' }, { home: fliHome })
-  const fli = spawnSync(process.execPath, [join(ROOT, '..', 'cli', 'bin', 'fli.js'), 'basecamp:deploy', '--app', String(fliApp?.id), '--basecamp', 'dev', '--server', 'localhost'], {
-    cwd: appDir, encoding: 'utf8', env: { ...ENV, XDG_CONFIG_HOME: join(fliHome, '.config') }, timeout: 300_000,
+  // Awaited: the Caddy stand-in answers from this process, and a blocked loop
+  // times out the Outpost's route write, which fails the release.
+  const fli = await spawned(process.execPath, [join(ROOT, '..', 'cli', 'bin', 'fli.js'), 'basecamp:deploy', '--app', String(fliApp?.id), '--basecamp', 'dev', '--server', 'localhost'], {
+    cwd: appDir, env: { ...ENV, XDG_CONFIG_HOME: join(fliHome, '.config') }, timeout: 300_000,
   })
   const tag  = `fjs-${fliApp?.id}:`
   const made = sh('docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}} {{.ID}}').stdout.split('\n').find(l => l.startsWith(tag))

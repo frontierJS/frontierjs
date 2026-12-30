@@ -5,14 +5,15 @@
 // go live.
 
 import { describe, test, expect, afterAll } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { signRequest, generateSigningKeys } from '@frontierjs/toolbelt/signature'
 import { createDocker } from '../src/docker.js'
 import { createIngress } from '../src/ingress.js'
 import { createOutpostServer } from '../src/server.js'
-import { fakeDaemon } from './fixtures/swap-cases.js'
+import { createSwap } from '../src/swap.js'
+import { fakeDaemon, runArgv } from './fixtures/swap-cases.js'
 
 const NAME = 'fjs--acme-prod-web-app-1'
 const FAST = { attempts: 1, intervalMs: 0, settleMs: 0 }
@@ -253,7 +254,7 @@ describe("a failed /deploy leaves the app's routes as they were", async () => {
     const deploy = async (more) => {
       const body = JSON.stringify({ app_id: 'app-1', deployment_id: 'd', project: 'acme', environment: 'prod', app_slug: 'web',
         config: { port: 7300, healthCheck: '/health' }, ...more })
-      const headers = await signRequest({ privateKey: HUB.privateKey, method: 'POST', path: '/deploy', body, timestamp: Math.floor(Date.now() / 1000), nonce: `n${++n}` })
+      const headers = await signRequest({ privateKey: HUB.privateKey, audience: config.serverId, method: 'POST', path: '/deploy', body, timestamp: Math.floor(Date.now() / 1000), nonce: `n${++n}` })
       const res = await server.handle(new Request('http://outpost.test/deploy', { method: 'POST', headers, body }))
       return { status: res.status, body: await res.text() }
     }
@@ -342,5 +343,67 @@ describe("a failed /deploy leaves the app's routes as they were", async () => {
     const failed = await f.deploy({ image: 'img:sick', hosts: ['b.example.com'], removing: REMOVING })
     expect(failed.body).toContain('is not healthy')
     expect(failed.body).toContain("routes were not put back as they were")
+  })
+})
+
+// The search and restore scripts run for real, each volume a temp directory.
+describe('a failed contract puts every database back (FJS-D2044)', () => {
+  const COPY = '2026-11-08T12-00-05.000Z'
+
+  async function failContract(volumes, { breaks = null } = {}) {
+    const roots = volumes.map(() => dir())
+    const paths = volumes.flatMap((dbs, i) => dbs.map(db => join(roots[i], db)))
+    for (const path of paths) {
+      mkdirSync(join(dirname(path), 'pre-migrate'), { recursive: true })
+      writeFileSync(path, 'migrated')
+      writeFileSync(join(dirname(path), 'pre-migrate', `${path.split('/').pop()}--${COPY}.db`), 'before')
+    }
+    const d = fakeDaemon({ app: { image: 'img:old', running: true } })
+    const run = async (argv) => {
+      const at = argv.indexOf('-c')
+      if (argv[1] !== 'run' || at < 0) return d.argv(argv)
+      const mounts = argv.flatMap(a => /^type=bind,src=(.*),dst=(.*)$/.exec(a)?.slice(1).reverse() ?? [])
+      const table  = []
+      for (let i = 0; i < mounts.length; i += 2) table.push([mounts[i], mounts[i + 1]])
+      table.sort((a, b) => b[0].length - a[0].length)
+      const local = a => table.reduce((out, [dst, src]) => out.replaceAll(dst, src), a)
+      if (breaks && argv.at(-1).endsWith(breaks)) return { exitCode: 1, stdout: '', stderr: 'cp: disk full' }
+      const sh = Bun.spawnSync(['sh', '-c', ...argv.slice(at + 1).map(local)])
+      // The daemon answers container paths, so the host ones go back.
+      const stdout = table.reduce((out, [dst, src]) => out.replaceAll(`${src}/`, `${dst}/`), String(sh.stdout))
+      return { exitCode: sh.exitCode, stdout, stderr: String(sh.stderr) }
+    }
+    const swap = createSwap({ run, find: async () => d.find(), health: async ({ name }) => d.healthOf(name) })
+    const copies = { volume: roots[0], volumes: roots.slice(1), image: 'img:sick' }
+    const err = await swap.stopFirst({ name: 'app', argv: runArgv('app', 'img:sick'), port: 7300, pivot: 'contract', copies }).catch(e => e)
+    return { err, d, roots, left: paths.filter(path => readFileSync(path, 'utf8') !== 'before') }
+  }
+
+  for (const [label, volumes] of [
+    ['at the root of the data volume', [['main.db', 'second.db']]],
+    ['in a subfolder', [['main.db', 'sub/second.db']]],
+    ['in another volume the app mounts', [['main.db'], ['other.db', 'deep/er/third.db']]],
+  ]) {
+    test(`restores databases ${label}`, async () => {
+      const { err, left } = await failContract(volumes)
+      expect(err.restored).toBe(true)
+      expect(left).toEqual([])
+    })
+  }
+
+  test('one database that cannot be restored leaves the app down and is named', async () => {
+    const { err, d, roots } = await failContract([['main.db'], ['other.db']], { breaks: '/other.db' })
+    expect(err.stayedDown).toBe(true)
+    expect(err.message).toContain(`restoring the copy of ${roots[1]}/other.db failed`)
+    expect(d.box.get('app_replaced').running).toBe(false)
+  })
+
+  test('a search that fails leaves the app down', async () => {
+    const d = fakeDaemon({ app: { image: 'img:old', running: true } })
+    const run = async (argv) => argv.at(-1).startsWith('find ') ? { exitCode: 1, stdout: '', stderr: 'find: I/O error' } : d.argv(argv)
+    const swap = createSwap({ run, find: async () => d.find(), health: async ({ name }) => d.healthOf(name) })
+    const err = await swap.stopFirst({ name: 'app', argv: runArgv('app', 'img:sick'), port: 7300, pivot: 'contract', copies: { volume: '/data', image: 'img:sick' } }).catch(e => e)
+    expect(err.stayedDown).toBe(true)
+    expect(err.message).toContain('searching the volumes for copies failed')
   })
 })

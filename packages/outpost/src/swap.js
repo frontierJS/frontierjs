@@ -263,7 +263,8 @@ export function swapFor({ verdict = null, reason = null } = {}) {
 const LAST_LOG_LINES = 30
 const LAST_LOG_CHARS = 4000
 
-// Where a throwaway container sees the app's volume to read or restore a copy.
+// Where a throwaway container sees the app's data volume to read or restore a
+// copy; each other volume sits beside it as `-1`, `-2`.
 const COPY_MOUNT = '/fjs-volume'
 const COPY_NAME  = /^(.+)--(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2}\.\d{3}Z)\.db$/
 const RESTORE_SCRIPT = 'set -e; cp -p "$1" "$2.restoring"; rm -f "$2-wal" "$2-shm"; mv "$2.restoring" "$2"'
@@ -405,22 +406,40 @@ export function createSwap({ run, health, find }) {
       : fail(`the previous container is back and is not healthy either — ${back.reason}${unrouted}`, true)
   }
 
-  /** Put the exact pre-migrate copy back over the volume. Never throws: a copy
-   *  that cannot be found or restored answers why, and the caller stays down. */
+  /** Put the exact pre-migrate copy of every database back. Litestone writes
+   *  `pre-migrate/` beside the database it migrates, so the folders are searched
+   *  for in every volume the app mounts: one left migrated under the old release
+   *  is what this exists to prevent. Never throws: a search or a restore that
+   *  fails answers why, naming the database, and the caller stays down. */
   async function restoreCopy({ held, copies }) {
     if (!copies) return { restored: false, said: 'this release keeps no volume to hold a copy' }
-    const inVolume = ['run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'sh',
-                      '--mount', `type=bind,src=${copies.volume},dst=${COPY_MOUNT}`, copies.image, '-c']
+    const roots = [copies.volume, ...copies.volumes ?? []]
+      .map((source, i) => ({ source, at: i ? `${COPY_MOUNT}-${i}` : COPY_MOUNT }))
+    const inVolumes = ['run', '--rm', '--network', 'none', '--user', '0:0', '--entrypoint', 'sh',
+                       ...roots.flatMap(r => ['--mount', `type=bind,src=${r.source},dst=${r.at}`]), copies.image, '-c']
+    let doing = 'searching the volumes for copies'
     try {
       const stoppedAt = await docker(['inspect', '--format', '{{.State.FinishedAt}}', held.replaced])
-      const listed    = await docker([...inVolume, `ls -1 ${COPY_MOUNT}/pre-migrate 2>/dev/null || true`])
-      const picked    = exactCopies(listed.split('\n').map(l => l.trim()).filter(Boolean), stoppedAt)
+      // No `|| true`: a search that could not read a folder has not found its copy.
+      const listed = await docker([...inVolumes, `find ${roots.map(r => r.at).join(' ')} -type f -path '*/pre-migrate/*.db'`])
+      const folders = new Map()
+      for (const path of listed.split('\n').map(l => l.trim()).filter(Boolean)) {
+        const parts = path.split('/')
+        const file  = parts.pop()
+        if (parts.pop() !== 'pre-migrate') continue
+        const dir = parts.join('/')
+        folders.set(dir, [...folders.get(dir) ?? [], file])
+      }
+      const picked = [...folders].flatMap(([dir, files]) => exactCopies(files, stoppedAt).map(c => ({ ...c, dir })))
       if (!picked.length) return { restored: false, said: 'no copy was taken after it stopped' }
-      for (const { db, file } of picked)
-        await docker([...inVolume, RESTORE_SCRIPT, 'sh', `${COPY_MOUNT}/pre-migrate/${file}`, `${COPY_MOUNT}/${db}`])
+      for (const { dir, db, file } of picked) {
+        const root = roots.find(r => dir === r.at || dir.startsWith(`${r.at}/`))
+        doing = `restoring the copy of ${root.source}${dir.slice(root.at.length)}/${db}`
+        await docker([...inVolumes, RESTORE_SCRIPT, 'sh', `${dir}/pre-migrate/${file}`, `${dir}/${db}`])
+      }
       return { restored: true, said: picked.map(p => p.file).join(', ') }
     } catch (err) {
-      return { restored: false, said: `restoring the copy failed — ${err.message}` }
+      return { restored: false, said: `${doing} failed — ${err.message}` }
     }
   }
 
@@ -453,9 +472,9 @@ export function createSwap({ run, health, find }) {
      * put back; until then the route dials the old container, draining or
      * stopped. `routed()` says which container that is when a start-first left
      * a `_next` serving; without it no `_next` is taken for one. `pivot` is
-     * this release's verdict and `copies` `{ volume, image }`: a `contract` or
-     * `unknown` that started and failed health restores the exact copy or stays
-     * down, and a rollback, whose migrations are recorded, states no pivot.
+     * this release's verdict and `copies` `{ volume, volumes, image }`, `volumes`
+     * the ones the app mounts beside `volume`: a `contract` or `unknown` that
+     * started and failed health restores the exact copies or stays down, and a rollback, whose migrations are recorded, states no pivot.
      * `stayedDown` says an earlier release left `_replaced` stopped that way, and
      * no failure of this one starts it. Answers `{ containerId }`; throws the
      * put-back's error, with `restored`, `none` and `stayedDown`, otherwise, or

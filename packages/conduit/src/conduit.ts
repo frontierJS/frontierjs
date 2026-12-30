@@ -154,20 +154,23 @@ function assertApiKey(descriptor: TargetDescriptor): void {
     throw new TypeError(`${where}: a key in the URL reaches only an 'http' or 'unix' target, this one is '${descriptor.protocol}'`)
 }
 
-// Read only by a signer, so on any other type they would be accepted and
-// ignored. A number is refused rather than stringified: the signer compares
+// Read only by a signer, and `audience` alone by `hmac`, so anything else would
+// be accepted and ignored. A number is refused rather than stringified: the signer compares
 // what it is handed, and `9000` and `'9000'` are one typo apart.
 function assertSignerParams(descriptor: TargetDescriptor): void {
   const params = (descriptor.auth as { params?: unknown }).params
   if (params === undefined) return
   const where = `Target '${descriptor.id}' auth.params`
-  if (descriptor.auth.type !== 'signed')
+  if (descriptor.auth.type !== 'signed' && descriptor.auth.type !== 'hmac')
     throw new TypeError(`${where}: auth '${descriptor.auth.type}' has no signer to read them`)
   if (params === null || typeof params !== 'object' || Array.isArray(params))
     throw new TypeError(`${where} must be an object of strings`)
-  for (const [key, value] of Object.entries(params))
+  for (const [key, value] of Object.entries(params)) {
     if (typeof value !== 'string')
       throw new TypeError(`${where}.${key} must be a string, got ${JSON.stringify(value)}`)
+    if (descriptor.auth.type === 'hmac' && key !== 'audience')
+      throw new TypeError(`${where}.${key}: auth 'hmac' reads only 'audience'`)
+  }
 }
 
 // A refusal shape the transport never reads would leave the session it was

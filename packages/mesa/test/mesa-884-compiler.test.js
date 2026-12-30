@@ -172,3 +172,18 @@ const make = (v) => { c.made++; return () => log += v + ':' + c.made + ' ' }</sc
     expect(result).not.toContain('liveHandler')
   })
 })
+
+describe('U229 style: beside style=', () => {
+  it.each([
+    'style="top: {x}px; color: blue" style:color={c}',
+    'style:color={c} style="top: {x}px; color: blue"',
+    'style:color={c} style="color: blue"',
+    'style:color={c} {...{ style: `color: blue; top: ${x}px` }}',
+  ])('the directive wins, first and after an update: %s', async (attrs) => {
+    const h = await run(`<script>let c='red'; let x=1</script><i ${attrs}>y</i><button id=t onclick={() => x++}>+</button>`)
+    const color = () => h.querySelector('i').style.color
+    expect(color()).toBe('red')
+    click(h)
+    expect(color()).toBe('red')
+  })
+})

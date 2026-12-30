@@ -28,6 +28,7 @@ import { kindOf }                                                               
 import { packageMembers }  from '../workspace-members.js'
 import { packageTable }    from '../package-table.js'
 import { safeRead, walk }                                                                                                                                     from '../fs.js'
+import { specRuleFindings }                                                                                                                                   from '../spec-rules.js'
 import { catchFindings, CATCH_PATHS }                                                                                                                         from '../catches.js'
 import { claudeImportFindings, claudeLoginFindings, claudeSpawnFindings, CLAUDE_PACKAGE }                                                                                         from '../claude-boundary.js'
 
@@ -599,6 +600,8 @@ export const CHECKS = {
 
   'threat-row':  ({ root }) => threatRow({ root }),
 
+  'spec-rule-id': ({ root }) => specRuleId({ root }),
+
   'skill-pointer':      ({ root }) => skillPointer({ root }),
 
   // FJS-D890: an official connector is a target builder, payload types, an
@@ -1047,6 +1050,37 @@ function seamListed({ root }) {
              `seam missing from it refuses a row naming a real owner. Add it under ` +
              `**${s.section}**.`,
   })) }
+}
+
+// ─── spec-rule-id ─────────────────────────────────────────────────────────────
+//
+// What goes wrong with an id is in `core/spec-rules.js`; this reads the tree for
+// it. An entry is a folder under `spec/` holding a `README.md`, and its cases
+// are whatever `vectors.json` beside it keeps in lists.
+
+const SPEC_DIR = 'spec'
+
+/** The cases of a vectors file that name a rule, from every list it holds. */
+function casesNamingARule(file) {
+  if (!existsSync(file)) return []
+  const groups = Object.values(JSON.parse(readFileSync(file, 'utf8'))).filter(Array.isArray)
+  return groups.flat().filter(c => c && typeof c.rule === 'string').map(c => ({ id: c.id, rule: c.rule }))
+}
+
+function specRuleId({ root }) {
+  const dir = join(root, SPEC_DIR)
+  if (!existsSync(dir)) return { skipped: 'no spec/ in this tree' }
+
+  const entries = []
+  for (const name of safeRead(dir).sort()) {
+    const file = join(dir, name, 'README.md')
+    if (!existsSync(file)) continue
+    const vectorsFile = join(dir, name, 'vectors.json')
+    entries.push({ name, file, text: readFileSync(file, 'utf8'), vectorsFile, cases: casesNamingARule(vectorsFile) })
+  }
+  if (!entries.length) return { skipped: 'spec/ holds no entry' }
+
+  return { findings: specRuleFindings(entries) }
 }
 
 // ─── threat-row ───────────────────────────────────────────────────────────────

@@ -478,7 +478,18 @@ export function buildHost(ctx, t) {
     hydrationSite(ctx, 'site', n.start)
     const m = string ? '$$out' : marker(parent, ind)
     dep(n.callee)
-    const args = [m, ...n.args.map((a) => { dep(a); return `() => (${a.code})` })].join(', ')
+    const given = n.args.map((a) => { dep(a); return `() => (${a.code})` })
+    const args = [m, ...given].join(', ')
+    // A string is written once; a drawn target replaces the content with the snippet.
+    if (n.swaps && !string) {
+      line(ind, `$$host.keyBlock(${m}, () => (${n.callee.code}), ($$sf) => {`)
+      line(ind + 1, 'const $$b = $$host.fragment();')
+      const at = marker('$$b', ind + 1)
+      line(ind + 1, `${n.guard ? 'if ($$sf) ' : ''}$$sf(${[at, ...given].join(', ')});`)
+      line(ind + 1, 'return $$b;')
+      line(ind, '});')
+      return
+    }
     if (hyd) {
       // Bounded, so the client finds the content by this site's key without
       // reading the element around it, which the server never keyed.
@@ -554,9 +565,10 @@ export function buildHost(ctx, t) {
       statics.push([LOC_ATTR, read ? { code: `$$host.stampAt(() => [${read.box}, ${read.key}]) ?? ${q1(at)}` } : at])
     }
     if (cls) statics.push(cls)
-    for (const st of n.styles) { dep(st.expr); pieces.push({ at: st.at, entry: [`style:${st.prop}`, st.expr.code], live: st.expr.live }) }
+    // After every other piece, as the DOM path binds them: a `style:` wins.
+    for (const st of n.styles) { dep(st.expr); pieces.push({ at: Infinity, entry: [`style:${st.prop}`, st.expr.code], live: st.expr.live }) }
     for (const c of n.classes) { dep(c.expr); pieces.push({ at: c.at, entry: [`class:${c.name}`, `!!(${c.expr.code})`], live: c.expr.live }) }
-    pieces.sort((a, b) => a.at - b.at)
+    pieces.sort((a, b) => (a.at === b.at ? 0 : a.at - b.at))
     const lives = []
     let run = []
     const once = (p) => !p.live

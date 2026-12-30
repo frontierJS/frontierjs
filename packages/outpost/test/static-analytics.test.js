@@ -196,3 +196,29 @@ describe('static releases', () => {
     expect((await b.get('localhost', '/shop/')).status).toBe(404)
   })
 })
+
+// ─── names a hostname cannot carry ─────────────────────────────────────────
+
+describe('a static app is activated only under names a hostname label can carry', () => {
+  const unfit = ['My_App', 'app.v2', 'Upper', '-lead', 'trail-']
+
+  test('an id that no hostname reaches is refused by name', async () => {
+    const b = box()
+    for (const appId of unfit.filter(n => !n.startsWith('-')))
+      await expect(b.release({ appId, files: page() })).rejects.toThrow(`app_id '${appId}' cannot be a hostname label`)
+  })
+
+  test('a slug that no hostname reaches is refused by name', async () => {
+    const b = box()
+    for (const slug of unfit.filter(n => !n.startsWith('-')))
+      await expect(b.release({ appId: 'app-1', slug, files: page() })).rejects.toThrow(`slug '${slug}' cannot be a hostname label`)
+  })
+
+  test('a uuid and a hyphenated name are reached by hostname', async () => {
+    const b = box()
+    for (const appId of ['app-1', '0f8b2c1e-9a34-4d6e-8c11-2b7f5a9e0d42']) {
+      await b.release({ appId, files: page() })
+      expect((await b.get(`${appId}.localhost`, '/')).status).toBe(200)
+    }
+  })
+})

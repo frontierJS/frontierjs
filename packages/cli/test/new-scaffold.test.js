@@ -74,6 +74,31 @@ test('the first commit comes after the initial migration is written', () => {
   expect(commit).toBeGreaterThan(migration)
 })
 
+// A new machine has no git identity, and `fli new` printed git's whole error
+// with nothing to do about it.
+test('fli new with no git identity says how to make the first commit, and with one makes it', () => {
+  const run = (who) => {
+    const dir  = mkdtempSync(join(tmpdir(), 'fjs-new-git-'))
+    const conf = join(dir, 'gitconfig')
+    roots.push(dir)
+    writeFileSync(conf, `[user]\n\tuseConfigOnly = true\n${who}`)
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: conf, GIT_CONFIG_NOSYSTEM: '1' }
+    for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) delete env[key]
+    const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'new', 'probe',
+      '--template', 'web-only', '--yes', '--no-install', '--source', 'local'], { cwd: dir, encoding: 'utf8', env })
+    expect(r.status).toBe(0)
+    const log = spawnSync('git', ['log', '--format=%s'], { cwd: join(dir, 'probe'), encoding: 'utf8', env })
+    return { out: r.stdout + r.stderr, commits: log.status === 0 ? log.stdout.trim() : '' }
+  }
+  const without = run('')
+  expect(without.commits).toBe('')
+  expect(without.out).toContain('git config --global user.email')
+  expect(without.out).not.toContain('Please tell me who you are')
+  const named = run('\tname = Probe\n\temail = probe@example.com\n')
+  expect(named.commits).toBe('init')
+  expect(named.out).not.toContain('git config --global')
+})
+
 // FJS-1480 — the scaffold declares `retention 90d` on the audit database, and
 // litestone sweeps once inside createClient. A server that stays up needs the
 // queue to run it again, so a caravan app is given the job that does.

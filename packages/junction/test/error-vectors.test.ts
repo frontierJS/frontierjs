@@ -1,10 +1,10 @@
 // test/error-vectors.test.ts — the shared refusal cases, asked of the owner and
 // then of a real app on both wires (`FJS-D2528`).
 //
-// `fixtures/error-vectors.json` is the origin of what a refusal answers: the
+// `spec/errors/vectors.json` is the origin of what a refusal answers: the
 // members of the body, what a thrown value becomes, what may be said of it,
 // and what each wrong request is told. A case this file gets wrong is fixed in
-// `src/`, or argued in `IDEAS/spec-errors.md`; it is never loosened here.
+// `src/`, or argued in `spec/errors/README.md`; it is never loosened here.
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -33,10 +33,12 @@ interface RequestCase {
   headers?: Record<string, string>, wire?: ('http' | 'socket')[]
 }
 
-const vectors = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures', 'error-vectors.json'), 'utf8')) as {
+const vectors = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'spec', 'errors', 'vectors.json'), 'utf8')) as {
   count: number
   members: { always: string[], sometimes: string[] }
   pointers: PointerCase[], kinds: KindCase[], thrown: ThrownCase[], said: SaidCase[], requests: RequestCase[]
+  // Read by toolbelt's fault.spec.js; counted here because the file states one count.
+  faults: { id: string }[]
   dataset: {
     posts: Record<string, unknown>[], tags: Record<string, unknown>[]
     window: { default: number, max: number }
@@ -87,7 +89,7 @@ function raise(t: Thrown): unknown {
 // ─── The file ──────────────────────────────────────────────────────────────
 
 describe('the error vectors file', () => {
-  const all = [...vectors.pointers, ...vectors.kinds, ...vectors.thrown, ...vectors.said, ...vectors.requests]
+  const all = [...vectors.pointers, ...vectors.kinds, ...vectors.faults, ...vectors.thrown, ...vectors.said, ...vectors.requests]
 
   test('states its own count, and every id is its own', () => {
     expect(all.length).toBe(vectors.count)

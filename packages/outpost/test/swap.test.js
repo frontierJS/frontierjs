@@ -73,7 +73,7 @@ describe('createSwap — the contract table', () => {
       const d   = fakeDaemon(old, { copies: [after], refuses: ['restore'] })
       const err = await go(d, 'contract')
       expect(err.stayedDown).toBe(true)
-      expect(err.message).toMatch(/restoring the copy failed/)
+      expect(err.message).toMatch(/restoring the copy of \/data\/basecamp\.db failed/)
     })
 
     for (const pivot of ['expand', 'unchanged', null]) {

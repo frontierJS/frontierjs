@@ -154,7 +154,7 @@ Templates are standard Mesa components. `renderEmailFile` / `renderEmail` calls
 1. Recursively compiles all `.mesa` imports
 2. Executes components in a happy-dom virtual DOM
 3. Collects all `<style>` block CSS across the tree
-4. Inlines CSS into `style=""` attributes (CSS variables resolved, `@media` preserved in `<head>`)
+4. Inlines CSS into `style=""` attributes (CSS variables resolved; `@media` and `:hover` rules kept in `<head>` as `!important`, so they beat the inlined styles)
 5. Wraps in a complete `<!DOCTYPE html>` document with MSO/VML namespaces
 
 ## Styling

@@ -7339,7 +7339,7 @@ describe('apps.analytics: an app\'s traffic, or why there is none', () => {
     } as any)
     const said = async (path: string, body: unknown) => {
       const payload = JSON.stringify(body)
-      const headers = await signRequest({ privateKey: hub.privateKey, method: 'POST', path, body: payload, timestamp: Math.floor(Date.now() / 1000), nonce: `tr-${tag()}` })
+      const headers = await signRequest({ privateKey: hub.privateKey, audience: 'srv', method: 'POST', path, body: payload, timestamp: Math.floor(Date.now() / 1000), nonce: `tr-${tag()}` })
       const res = await outpost.handle(new Request(`http://outpost.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: payload }))
       return (await res.json()).error as string
     }

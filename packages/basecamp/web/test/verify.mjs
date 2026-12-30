@@ -288,9 +288,10 @@ function dockerContainers(argv) {
 }
 
 /** Build the real Outpost around the key this machine made and the hub's key
- *  the exchange answered, so it cannot exist before the exchange. */
-const buildOutpost = (signingKey) => createOutpostServer(
-  { serverId: 'drive', signingKey, hubKey, version: '0.4.1',
+ *  the exchange answered, so it cannot exist before the exchange. It carries the
+ *  machine's own id, which the hub names in every command it signs. */
+const buildOutpost = (signingKey, serverId) => createOutpostServer(
+  { serverId, signingKey, hubKey, version: '0.4.1',
     publicUrl: `https://localhost:${OUTPOST_PORT}`, workDir: '/tmp/outpost-drive',
     // An inline release writes real files. The store is the shipped one over a
     // real directory — faking it would assert this drive's idea of a symlink.
@@ -1237,7 +1238,7 @@ const releaseServer = await apiCall('/servers', {
 // far side verifies with the one it was handed. Two machines are two keys, and
 // a single shared one would be the drive disagreeing with the app.
 await enrollAs(releaseServer.id, secondWs.id)
-realOutpost = buildOutpost(machineKeys.get(releaseServer.id))
+realOutpost = buildOutpost(machineKeys.get(releaseServer.id), releaseServer.id)
 
 await apiCall(`/servers/${releaseServer.id}`, {
   method: 'POST', workspace: secondWs.id, outpost: true,

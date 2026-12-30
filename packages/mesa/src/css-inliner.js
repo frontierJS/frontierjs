@@ -189,6 +189,28 @@ function closingParen(text, i) {
   return -1
 }
 
+const STATE = /:(?:hover|focus|focus-visible|focus-within|active|target)(?![\w-])/i
+
+/**
+ * The kept rules with each declaration under an `@media`, an `@supports` or a
+ * state `!important`. What they override is on the element's `style=` by then,
+ * which beats any other rule, so a phone or a hover style never showed. A
+ * `:link` or a `::before` stays as written: it is a base style, and `a:link`
+ * would recolor every button in the mail.
+ */
+function overrideInline(css) {
+  if (!css.trim()) return css
+  const ast = csstree.parse(css, { parseValue: false })
+  csstree.walk(ast, {
+    visit: 'Declaration',
+    enter(node) {
+      if (!this.rule || node.property.startsWith('--') || /keyframes$/i.test(this.atrule?.name ?? '')) return
+      if (this.atrule || STATE.test(csstree.generate(this.rule.prelude))) node.important = true
+    },
+  })
+  return csstree.generate(ast)
+}
+
 /**
  * The @media and @supports blocks with their variables filled in, since `:root`
  * is not kept beside them. A variable a block sets for itself stays a variable,
@@ -400,7 +422,7 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
   const kept = removeStyleTags ? { inlineableRules, preservedCSS } : parseCSS(extraCSS)
   const prepend = [
     ...(whole ? [] : rootRules(kept.inlineableRules).map(ruleText)),
-    preserveMediaQueries ? kept.preservedCSS : '',
+    preserveMediaQueries ? overrideInline(kept.preservedCSS) : '',
   ].filter((css) => css.trim()).join('\n')
   if (prepend) {
     const style = `<style>\n${resolvePreserved(prepend, mergedCustomProps)}\n</style>\n`

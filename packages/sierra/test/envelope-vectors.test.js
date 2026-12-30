@@ -20,7 +20,7 @@ import { splitParams }      from '@frontierjs/toolbelt/directives'
 import { answeredWhole } from '../src/resource/local-db.js'
 
 const HERE    = dirname(fileURLToPath(import.meta.url))
-const vectors = JSON.parse(readFileSync(join(HERE, '../../junction/test/fixtures/envelope-vectors.json'), 'utf8'))
+const vectors = JSON.parse(readFileSync(join(HERE, '../../../spec/envelope/vectors.json'), 'utf8'))
 
 const asked = vectors.answers.filter((c) => typeof c.whole === 'boolean')
 

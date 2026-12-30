@@ -88,12 +88,12 @@ title: Threads
 
 <style>
   .threads { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--space-md); display: flex; flex-direction: column; gap: var(--space-xs); }
-  .thread-row { color: inherit; text-decoration: none; padding: var(--space-xs) var(--space-md); padding-inline-end: calc(8 * var(--rem)); }
+  .thread-row { color: inherit; text-decoration: none; padding: var(--space-lg) var(--space-2xl); padding-inline-end: calc(8.375 * var(--rem)); }
   .thread-row:hover, .thread-row:focus-visible { background: var(--surface-sunken); }
   .thread-where { font-weight: var(--label-font-weight); }
   /* Unfollow is laid over the row's end, beside the link rather than in it, so the row keeps that end clear. */
   .thread-item { position: relative; }
-  .thread-unfollow { position: absolute; inset-block: 0; margin-block: auto; block-size: fit-content; inset-inline-end: var(--space-xs); }
+  .thread-unfollow { position: absolute; inset-block: 0; margin-block: auto; block-size: fit-content; inset-inline-end: var(--space-md); }
   .thread-root { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .thread-row.unread .thread-count { color: var(--color-primary); font-weight: var(--label-font-weight); }
 </style>

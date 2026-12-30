@@ -82,6 +82,13 @@ export function validName(value, what) {
   return null
 }
 
+/** What a hostname label can carry. A wider name is linked and served under
+ *  `/<name>/`, and no `Host` header ever reaches it. */
+function validLabel(value, what) {
+  if (/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(value)) return null
+  return `${what} '${value}' cannot be a hostname label — use lowercase letters, digits and hyphens, not starting or ending with a hyphen, 63 characters at most`
+}
+
 const fail = (message) => { throw new Error(message) }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -226,8 +233,10 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
   /** Refused before anything moves. Another app's id is the label a routed
    *  hostname reaches it by, so no slug may take it. */
   async function checkSlug(slug, appId) {
+    const badId = validLabel(appId, 'app_id')
+    if (badId) fail(badId)
     if (!slug || slug === appId) return
-    const bad = validName(slug, 'slug')
+    const bad = validName(slug, 'slug') ?? validLabel(slug, 'slug')
     if (bad) fail(bad)
     const taken = UUID.test(slug) || await fsp.stat(join(appsDir, slug)).then(() => true, () => false)
     if (taken) fail(`slug '${slug}' is an app id, which only that app may answer on`)

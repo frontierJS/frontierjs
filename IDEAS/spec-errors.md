@@ -1,15 +1,16 @@
 ---
 id: spec-errors
 status: partial
-dated: 2026-12-11
+dated: 2026-12-30
 ---
 
-# Idea — Spine entry 8, the error contract: the spec draft
+# Idea — Spine entry 8, the error contract: where FrontierJS stands
 
-The long form of `IDEAS/specifications.md` § 13. **The cases are data:
-`packages/junction/test/fixtures/error-vectors.json` is the origin, and § 2
-states the rules those cases pin.** The envelope an error travels beside is
-`IDEAS/spec-envelope.md`.
+**The entry is `spec/errors/README.md` and its cases are
+`spec/errors/vectors.json`** (`FJS-D2644`). This file is the assessment beside
+them: the questions ruled, how the entry stands against the four criteria of
+`IDEAS/specifications.md`, and the plan that built it. The envelope an error
+travels beside is `IDEAS/spec-envelope.md`.
 
 ## Ruled
 
@@ -25,84 +26,19 @@ states the rules those cases pin.** The envelope an error travels beside is
 
 | Criterion | Standing |
 | --- | --- |
-| Host-neutral semantics | Stated in § 2. The fault kinds are a list any host can hold; which kind a failure is stays with the host that saw it. |
-| A JSON form | RFC 9457's, with the extension members § 2 names. Junction's OpenAPI document carries a schema of it; no standalone JSON Schema exists. |
-| Conformance vectors | 80 cases: pointers, what a status says, what a thrown value becomes, what may be said outside development, and 19 requests asked of a real app over HTTP and as a socket frame. A write of many is four cases of `envelope-vectors.json`. |
-| A second implementation | None. The `pointers`, `kinds` and `requests` groups need no junction type; `thrown` describes a failure by its properties. |
+| Host-neutral semantics | Stated in the entry's § 1. The fault kinds are a list any host can hold; which kind a failure is stays with the host that saw it. |
+| A JSON form | RFC 9457's, with the extension members the entry's § 1 names. Junction's OpenAPI document carries a schema of it; no standalone JSON Schema exists. |
+| Conformance vectors | The vectors file: pointers, what a status says, the fault kinds, what a thrown value becomes, what may be said outside development, and 19 requests asked of a real app over HTTP and as a socket frame. A write of many is four cases of `spec/envelope/vectors.json`. |
+| A second implementation | None. The `pointers`, `kinds`, `faults` and `requests` groups need no junction type; `thrown` describes a failure by its properties. |
 
-Readers: `packages/junction`: `bun test test/error-vectors.test.ts`. Sierra's
+Readers: `packages/junction`: `bun test test/error-vectors.test.ts`, and for
+the `faults` cases `packages/toolbelt`: `bun test/run.js fault`. Sierra's
 `toFieldErrors` reads the `errors` list in a form, and is graded by its own
 suite and by `example`'s `verify:values`, not by this file.
 
 ## 2. The body
 
-The cases are `packages/junction/test/fixtures/error-vectors.json`, and a
-write of many is in `envelope-vectors.json` beside it.
-
-```json
-{
-  "type": "about:blank",
-  "title": "Conflict",
-  "status": 409,
-  "detail": "Post: slug \"p1\" is already taken.",
-  "kind": "duplicate",
-  "retryable": false,
-  "instance": "fa1cf2de1d4c46edbba15150149fbba6",
-  "errors": [{ "pointer": "/slug", "detail": "is already taken" }]
-}
-```
-
-- **The body is RFC 9457's, as `application/problem+json`** (`FJS-D2536`).
-  Six members are always present: `type`, `title`, `status`, `detail`, `kind`
-  and `retryable`. `title` is RFC 9110's phrase for the status, `detail` the
-  sentence for this occurrence, and `type` is `about:blank` until a host
-  defines a type of its own.
-- **`instance` is the request's correlation id**, present wherever the request
-  was given one. A refusal before a request has an id carries none.
-- **One place turns a thrown value into this body** (Invariant 4). A raw
-  route, a refused row of a write of many and a socket frame all answer it.
-- **`kind` is one of twenty-three fault kinds** (`FJS-D2540`), listed with
-  their three columns in `@frontierjs/toolbelt/fault`. The thrower names it,
-  as each litestone error class does; where it names none the status answers,
-  and a 409 answers `contended` when retryable and `refused` otherwise.
-  A fault of a call to another system keeps conduit's word, so an outage
-  elsewhere reads apart from a defect here.
-
-  | Kind | Says | Status | Retryable | Who acts |
-  | --- | --- | --- | --- | --- |
-  | `invalid_request` | the request is wrong as written | 400, 422 | no | the caller fixes it |
-  | `unauthenticated` | no credential that works | 401 | no | the user signs in |
-  | `forbidden` | this caller may not | 403 | no | the user asks for access |
-  | `not_found` | nothing here for this caller | 404, 410 | no | the caller |
-  | `contended` | another writer got there first | 409 | yes | the caller reads again and re-applies |
-  | `duplicate` | a value that must be unique is taken | 409 | no | the user picks another |
-  | `refused` | well formed, and a rule or the row's state forbids it | 402, 409 | no | the user changes the state first |
-  | `rate_limited` | asked too fast | 429 | after the wait | the caller waits |
-  | `timeout` | ran out of time | 408, 504 | yes | the caller, then the operator |
-  | `unavailable` | cannot serve now | 503 | yes | the caller waits |
-  | `not_implemented` | no such function here | 405, 501 | no | the caller |
-  | `internal` | a defect of this app | 500 | no | the operator, by `instance` |
-
-- **`retryable` says whether the same request could succeed.** It is the
-  kind's own answer unless the thrower said otherwise of this request, and a
-  request whose outcome is unknown is never retryable.
-- **`errors` is one list for everything wrong with the request**
-  (`FJS-D2534`, `FJS-D2537`): `{ pointer, detail }` for the body, a pointer
-  being RFC 6901 and the empty pointer the whole payload, and `{ parameter,
-  detail }` for the query, a refused directive included. A count refused adds
-  `value` and `max` beside the list, and an unknown `$` name adds `available`.
-  In process an entry is `{ path, message }` or `{ parameter, message }`, the
-  shape litestone throws.
-- **`data` is the payload the thrown class declared, whole** (`FJS-D2538`),
-  and absent when it declared none.
-- **A refused row of a write of many is `{ data, error }`**, `error` being
-  this body without `instance`. None written is a 422 whose `data.errors`
-  holds the rows (`FJS-D2535`).
-- **A 401 carries `WWW-Authenticate`, a 405 `Allow`, a limiter's refusal
-  `Retry-After`.**
-- **A 500 outside development says nothing of its cause.**
-- **A numeric `code` on a thrown value is not a status.** `status` and
-  `statusCode` are.
+Stated in `spec/errors/README.md` § 1.
 
 ## 3. The plan
 
@@ -124,7 +60,7 @@ asked what RFC 9457 gains before taking it, and § 1.1 is the answer given.
 
 ### Phase 1 — The cases, as data
 
-Goal: `packages/junction/test/fixtures/error-vectors.json` states the body.
+Goal: the vectors file, now `spec/errors/vectors.json`, states the body.
 Done when: junction's reader runs it at the owner and against a real app.
 
 - [x] 1.1 The precedence rows of `errors.snapshot.md` as cases: what was

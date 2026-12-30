@@ -28,7 +28,7 @@ import {
   unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, scopeSnippets, checkRender, styleSource, classSource, isOneHole, trimEmptyNodes,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
   withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templateValue, templatePart, ruledLive,
-  shadowsSnippet, scriptBinds, heldComponent, liveEventHandler,
+  shadowsSnippet, readsState, scriptBinds, heldComponent, liveEventHandler,
 } from './compiler.js'
 import { htmlEntitiesToText } from './entities.js'
 import { WINDOW_BINDS } from './window-binds.js'
@@ -331,6 +331,7 @@ function lowerRender(ctx, n) {
   const local = ctx._irSnippets?.has(r.name) && !shadowsSnippet(ctx, r.name)
   const accessor = !local && (ctx.accessors?.[r.name] ?? (scriptBinds(ctx, r.name) ? r.name : null))
   let callee, guard
+  const swaps = readsState(accessor, r.name)
   if (local) { callee = `$$snippet_${r.name}`; guard = false }
   else if (accessor) { callee = accessor; guard = r.optional }
   else { callee = `$$snippet_${r.name}`; guard = true }
@@ -340,6 +341,7 @@ function lowerRender(ctx, n) {
     loc: ctx.posOf(n.start),
     callee: expr(ctx, r.name, callee),
     guard,
+    swaps,
     args: r.args.map((a) => write(ctx, a)),
   }
 }

@@ -258,6 +258,7 @@ export abstract class BaseTransport {
             prefix:        auth.header_prefix ?? 'X-Frontier',
             timestamp:     Math.floor(Date.now() / 1000),
             nonce:         crypto.randomUUID(),
+            audience:      auth.params?.audience,
           }),
           body: ctx.body,
         }

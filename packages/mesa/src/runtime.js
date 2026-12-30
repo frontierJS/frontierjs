@@ -2878,12 +2878,8 @@ export function sleeper() {
   return function sleep(ms) {
     return new Promise((resolve) => {
       if (gone) return
-      // A server render's clock answers a sleep inside this call, before
-      // `cancel` is assigned.
-      let fired = false
-      let cancel = null
-      cancel = clock.after(ms, () => { fired = true; pending.delete(cancel); resolve() }, '$.sleep')
-      if (!fired) pending.add(cancel)
+      const cancel = clock.after(ms, () => { pending.delete(cancel); resolve() }, '$.sleep')
+      pending.add(cancel)
     })
   }
 }
@@ -4935,10 +4931,46 @@ export const ifBlockReadOnly = ifBlock
  * @param {boolean}  noAnchor  True when anchor is the parent element (root)
  */
 export function keyBlock(anchor, keyFn, makeBlock, noAnchor) {
-  const withContext = captureContext()
   if (!_isBrowser)
     throw new Error('@frontierjs/mesa-runtime: keyBlock() called in a non-browser environment.')
   if (!anchor) return
+  _keyed(anchor, keyFn, (key, parent) => {
+    const $dom = makeBlock()
+    const node = $dom?.$dom ?? $dom
+    if (!node) return null
+    const marker = document.createComment(ANCHOR_DATA)
+    const before = noAnchor ? null : anchor
+    parent.insertBefore(marker, before)
+    parent.insertBefore(node, before)
+    return marker
+  }, noAnchor)
+}
+
+/**
+ * `{@render name(args)}` where `name` is a prop or a variable: a snippet that
+ * is replaced takes the old one's content with it, as `<C/>` does. Read once,
+ * a snippet handed over after mount never appeared and a swapped one stayed.
+ * A null draws nothing, except that a `{@render name()}` with no `?.` still
+ * throws at mount, where the name was never given.
+ */
+export function renderSnippet(anchor, read, draw, optional) {
+  if (!anchor) return
+  let first = true
+  _keyed(anchor, read, (snippet, parent) => {
+    // The server's content for this site is adopted by the first draw or by none.
+    const server = first ? anchor.__hyd : (anchor.__hyd = null)
+    const skip = !snippet && (optional || !first)
+    first = false
+    if (skip) return null
+    const marker = document.createComment(ANCHOR_DATA)
+    parent.insertBefore(marker, server?.open ?? anchor)
+    untrack(() => draw(anchor, snippet))
+    return marker
+  })
+}
+
+function _keyed(anchor, keyFn, place, noAnchor) {
+  const withContext = captureContext()
 
   // A comment inserted immediately before the keyed content, owned by keyBlock.
   // Removal walks live siblings from it to the anchor, so an inner block that
@@ -4981,20 +5013,7 @@ export function keyBlock(anchor, keyFn, makeBlock, noAnchor) {
 
     const prevOwner = _owner
     _owner = owner
-    let $dom
-    try { $dom = withContext(makeBlock) } finally { _owner = prevOwner }
-
-    const node = $dom?.$dom ?? $dom
-    if (!node) return
-    const marker = document.createComment(ANCHOR_DATA)
-    if (noAnchor) {
-      parent.appendChild(marker)
-      parent.appendChild(node)
-    } else {
-      parent.insertBefore(marker, anchor)
-      parent.insertBefore(node, anchor)
-    }
-    startMarker = marker
+    try { startMarker = withContext(() => place(key, parent)) } finally { _owner = prevOwner }
   })
 }
 
@@ -7970,13 +7989,12 @@ export function set_attribute(el, name, value) {
   // under any `style-src` without 'unsafe-inline' (FJS-D1464). A server render
   // writes the bytes: happy-dom re-serializes cssText, which split an email's
   // hand-written shorthand, and a CSP gates only what a browser applies.
-  if (name === 'style' && el.style && _isClient) {
+  if (name === 'style' && el.style) {
     if (value == null || value === false) el.removeAttribute('style')
-    else el.style.cssText = '' + value
-    // The first write replaces the `style:` directives written before it, by
-    // source order. A later one is a change of this attribute alone.
-    if (el.__styled) for (const k in el.__styles) set_style(el, k, el.__styles[k])
-    else { el.__styled = true; el.__styles = undefined }
+    else if (_isClient) el.style.cssText = '' + value
+    else el.setAttribute('style', '' + value)
+    // A `style:` wins over the whole-text write, whichever runs last.
+    for (const k in el.__styles) set_style(el, k, el.__styles[k])
     return
   }
 

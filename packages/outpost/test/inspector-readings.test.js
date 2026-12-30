@@ -183,3 +183,49 @@ async function upgraded(name) {
 for (const name of ['libc6', 'libc6:i386']) test(`an upgraded ${name} is listed`, async () => {
   expect((await upgraded(name)).map(u => u.to)).toEqual(['2.0'])
 })
+
+// ─── the patch run and the app chains ─────────────────────────────────────────
+
+function patchBox({ upgradeFails = false } = {}) {
+  const seen = []
+  const run = async argv => {
+    const joined = argv.join(' ')
+    seen.push(joined)
+    return upgradeFails && joined.includes('apt-get') ? fail('dpkg was interrupted') : ok('')
+  }
+  const docker = createDocker({ run, appsDir: temp() })
+  const insp = inspector(run, { uid: () => 0, patching: true, exclusive: docker.exclusive, hold: docker.hold })
+  return { seen, docker, insp }
+}
+
+for (const step of ['upgrade', 'reboot']) {
+  test(`${step} is refused while an app's work runs, naming it, and nothing is queued`, async () => {
+    const { seen, docker, insp } = patchBox()
+    let go
+    const gate = new Promise(r => { go = r })
+    const op = docker.exclusive('app-1', () => gate)
+    const err = await insp[step]().catch(e => e)
+    expect(err.refusal).toBe(true)
+    expect(err.message).toContain('app-1')
+    go()
+    await op
+    expect(seen).toEqual([])
+  })
+}
+
+test('new app work is refused after a reboot is accepted', async () => {
+  const { docker, insp } = patchBox()
+  await insp.reboot()
+  const err = await docker.deploy({ appId: 'app-1' }).catch(e => e)
+  expect(err.refusal).toBe(true)
+  expect(err.message).toContain('this machine is restarting')
+})
+
+test('new app work is refused during an upgrade and let through after one that fails', async () => {
+  const { docker, insp } = patchBox({ upgradeFails: true })
+  const upgrade = insp.upgrade().catch(e => e)
+  const during  = await docker.exclusive('app-1', () => 'ran').catch(e => e)
+  expect(during.message).toContain('this machine is upgrading')
+  expect((await upgrade).message).toContain('apt-get update failed')
+  expect(await docker.exclusive('app-1', () => 'ran')).toBe('ran')
+})

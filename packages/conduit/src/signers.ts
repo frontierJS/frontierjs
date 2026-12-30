@@ -27,7 +27,9 @@ export const basic: Signer = ({ secret }) => {
 // string is `hmac`'s, from the same kit, so one `verifyRequest` reads both.
 // `params.header_prefix` is `hmac`'s `header_prefix`. The verifier folds
 // `X-Service-Method` into the canonical string, so a custom-method call signed
-// without it is refused as a bad signature.
+// without it is refused as a bad signature. `params.audience` names the receiver:
+// without it, a request to one of several receivers that trust this key
+// verifies at every other.
 export const ed25519: Signer = async ({ secret, method, path, query, body, params, headers }) => ({
   headers: await signRequest({
     privateKey:    secret,
@@ -37,6 +39,7 @@ export const ed25519: Signer = async ({ secret, method, path, query, body, param
     prefix:        params.header_prefix ?? 'X-Frontier',
     timestamp:     Math.floor(Date.now() / 1000),
     nonce:         crypto.randomUUID(),
+    audience:      params.audience,
   }),
 })
 

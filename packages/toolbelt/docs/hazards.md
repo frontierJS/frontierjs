@@ -227,10 +227,11 @@ The full hazard catalog for `@frontierjs/toolbelt`, moved out of `CLAUDE.md`. Th
   The smallest thing a split can hand out is one of whatever `amount` is counted
   in, which the caller decided by holding an integer. `FJS-D154` was filed with
   a third parameter and it did not survive being written.
-- **The canonical string is six lines and the query is the third.** Method,
-  path, query, timestamp, nonce, body hash — joined with newlines, so no part
-  may contain one. The query is the one line allowed to be EMPTY: a request with
-  no parameters signs an empty line rather than omitting one, or a query could
+- **The canonical string is eight lines and the query is the third.** Method,
+  path, query, service method, timestamp, nonce, body hash, audience — joined
+  with newlines, so no part may contain one. The query, the service method and
+  the audience are the lines allowed to be EMPTY: a request with no parameters
+  signs an empty line rather than omitting one, or a query could
   be smuggled into the path. It is canonicalized — pairs sorted by key then
   value, RFC 3986 encoded (`encodeURIComponent` leaves `!'()*` alone and the RFC
   reserves them) — because nothing preserves parameter order across a proxy or a

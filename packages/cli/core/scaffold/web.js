@@ -304,9 +304,9 @@ ${useAuth ? "    { href: '/users/', label: 'Users', show: members },\n" : ''}  ]
 
 // The live WebSocket as a dot, last in the topbar: the word 'live' / 'offline'
 // changed width when the socket dropped and moved every control beside it.
-const LIVE_DOT = `    <Dot tone={status.connected ? 'success' : 'muted'} role="status"
-         title={status.connected ? 'Live' : 'Offline'}
-         label={status.connected ? 'Live' : 'Offline'} />
+const liveDot = (indent) => `${indent}<Dot tone={status.connected ? 'success' : 'muted'} role="status"
+${indent}     title={status.connected ? 'Live' : 'Offline'}
+${indent}     label={status.connected ? 'Live' : 'Offline'} />
 `
 const DOT_IMPORT = "  import Dot from '@frontierjs/ui/components/display/Dot.mesa'\n"
 
@@ -362,10 +362,12 @@ ${DOT_IMPORT}
   {#snippet topbar()}
     {#if session.user}
       <a class="navlink" href="/account/" aria-current={(page.route, isActive('/account/')) ? 'page' : null}>{session.user.email}</a>
-    {:else}
+      <!-- Members only: a visitor's socket stays closed until a page needs it,
+           so the dot would say Offline on an app that is working. -->
+${liveDot('      ')}    {:else}
       <a class="btn primary" href="/login/">Sign in</a>
     {/if}
-${LIVE_DOT}  {/snippet}
+  {/snippet}
 
   <slot />
 </Shell>
@@ -406,7 +408,7 @@ ${useApi ? `  // Naming a property in a $: line is what SUBSCRIBES this componen
   {/snippet}
 ${useApi ? `
   {#snippet topbar()}
-${LIVE_DOT}  {/snippet}
+${liveDot('    ')}  {/snippet}
 ` : ''}
   <slot />
 </Shell>

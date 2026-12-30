@@ -221,6 +221,13 @@ describe('signer params', () => {
     await expect(c.register(target({ type: 'bearer', ref: 'K', params: { region: 'x' } } as unknown as TargetDescriptor['auth'])))
       .rejects.toThrow(/auth\.params.*'bearer' has no signer/)
   })
+
+  it('refuses a param hmac does not read, and takes its audience', async () => {
+    const c = createConduit()
+    await expect(c.register(target({ type: 'hmac', ref: 'K', params: { region: 'x' } } as unknown as TargetDescriptor['auth'])))
+      .rejects.toThrow(/auth\.params\.region: auth 'hmac' reads only 'audience'/)
+    await c.register(target({ type: 'hmac', ref: 'K', params: { audience: 'srv-A' } }))
+  })
 })
 
 // APNs refuses an expired provider token with a 403 whose body names it, and
@@ -311,6 +318,44 @@ describe('registering a signed target', () => {
     const c = createConduit()
     await expect(c.register(target({ type: 'signed', ref: 'K', signer: 'basic' }, { address: '', address_from: 'request' })))
       .rejects.toThrow(/stored credential/)
+  })
+})
+
+describe('params.audience', () => {
+  it('is sent and signed under both schemes, and only the receiver it names accepts it', async () => {
+    const { generateSigningKeys, verifyRequest } = await import('@frontierjs/toolbelt/signature')
+    const keys = await generateSigningKeys()
+    const cases = [
+      { auth: { type: 'signed', ref: 'HUB', signer: 'ed25519', params: { audience: 'srv-A' } }, key: { publicKey: keys.publicKey } },
+      { auth: { type: 'hmac', ref: 'SHARED', params: { audience: 'srv-A' } }, key: { secret: 'shared' } },
+    ] as const
+    for (const { auth, key } of cases) {
+      const verdicts: boolean[] = []
+      let sent: string | null = null
+      const v = Bun.serve({
+        port: 0,
+        async fetch(req) {
+          const body    = await req.text()
+          const headers = Object.fromEntries(req.headers)
+          sent = req.headers.get('x-frontier-audience')
+          const check = (audience: string, over: Record<string, string> = {}) => verifyRequest({
+            ...key, audience, method: req.method, path: new URL(req.url).pathname, body,
+            headers: { ...headers, ...over }, now: Math.floor(Date.now() / 1000),
+          })
+          verdicts.push((await check('srv-A')).ok, (await check('srv-B')).ok,
+            (await check('srv-B', { 'x-frontier-audience': 'srv-B' })).ok)
+          return Response.json({ ok: true })
+        },
+      })
+      try {
+        const c = createConduit({ credentials: createStaticResolver({ HUB: keys.privateKey, SHARED: 'shared' }) })
+        await c.register(target(auth, { address: `http://127.0.0.1:${v.port}` }))
+        const r = await c.send({ target: 'provider:vendor', method: 'POST', path: '/exec', body: { command: 'x' } })
+        expect(r.error).toBeNull()
+        expect(sent as string | null).toBe('srv-A')
+        expect(verdicts).toEqual([true, false, false])
+      } finally { v.stop() }
+    }
   })
 })
 

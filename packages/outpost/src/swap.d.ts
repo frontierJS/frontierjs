@@ -104,9 +104,9 @@ export function createSwap({ run, health, find }?: {
      * put back; until then the route dials the old container, draining or
      * stopped. `routed()` says which container that is when a start-first left
      * a `_next` serving; without it no `_next` is taken for one. `pivot` is
-     * this release's verdict and `copies` `{ volume, image }`: a `contract` or
-     * `unknown` that started and failed health restores the exact copy or stays
-     * down, and a rollback, whose migrations are recorded, states no pivot.
+     * this release's verdict and `copies` `{ volume, volumes, image }`, `volumes`
+     * the ones the app mounts beside `volume`: a `contract` or `unknown` that
+     * started and failed health restores the exact copies or stays down, and a rollback, whose migrations are recorded, states no pivot.
      * `stayedDown` says an earlier release left `_replaced` stopped that way, and
      * no failure of this one starts it. Answers `{ containerId }`; throws the
      * put-back's error, with `restored`, `none` and `stayedDown`, otherwise, or

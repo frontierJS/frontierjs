@@ -998,7 +998,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `environmentId` | `string` | yes | — | — | — |
 | `projectId` | `string` | — | — | `x-litestone-kind` | — |
 | `name` | `string` | yes | — | `minLength: 1` `maxLength: 80` `x-transforms` | — |
-| `slug` | `string` | yes | — | `minLength: 1` `maxLength: 64` `x-transforms` | — |
+| `slug` | `string` | yes | — | `pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"` `x-transforms` | `pattern` `regex` |
 | `kind` | `AppKind` = `"container"` | — | — | — | — |
 | `status` | `AppStatus` = `"unknown"` | — | — | `x-litestone-kind` | — |
 | `source` | `json` = `{}` | — | — | `x-sortable: "json"` `x-aggregatable` | — |

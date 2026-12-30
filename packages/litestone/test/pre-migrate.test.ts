@@ -124,3 +124,34 @@ test('a crash loop keeps the first copy of the failing run when the newest rotat
   expect(left.slice(1)).toEqual(made.slice(-(PRE_MIGRATE_KEEP - 1)).map(p => p.split('/').pop()!))
 })
 
+
+// A deploy that fails is put back from the oldest copy made after it stopped the
+// old release, so that copy has to predate the release's first migration.
+for (const earlier of [0, 1, 3]) {
+  test(`a crash loop keeps a copy from before its first migration, after ${earlier} boots of an earlier attempt`, async () => {
+    const db = new Database(dbPath)
+    await apply(db, migrations)
+    migration('20260102000000_second.sql', 'CREATE TABLE deal (id INTEGER PRIMARY KEY);')
+    migration('20260103000000_third.sql', 'THIS IS NOT SQL;')
+    const boot = async () => {
+      await Bun.sleep(2)
+      const copy = copyBeforeMigrating(db, dbPath, migrations, log)!.split('/').pop()!
+      await apply(db, migrations).catch(() => {})
+      return copy
+    }
+    for (let i = 0; i < earlier; i++) await boot()
+    // The put-back.
+    db.run('DROP TABLE IF EXISTS deal')
+    db.run(`DELETE FROM _litestone_migrations WHERE name LIKE '%_second%'`)
+
+    const made: string[] = []
+    for (let i = 0; i < 3; i++) made.push(await boot())
+    db.close()
+
+    const left = readdirSync(preMigrateDir(dbPath)).filter(n => n.endsWith('.db')).sort()
+    expect(left).toHaveLength(PRE_MIGRATE_KEEP)
+    const oldest = left.find(n => made.includes(n))!
+    expect(oldest).toBe(made[0])
+    expect(tables(join(preMigrateDir(dbPath), oldest))).toEqual(['lead'])
+  })
+}

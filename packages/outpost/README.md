@@ -121,9 +121,11 @@ process's user, so the default is refuse and a route opts out rather than in.
 | `GET /health` | unsigned liveness — says nothing about the machine |
 
 **The signature is `@frontierjs/toolbelt/signature`** — the same module Conduit
-signs with and Basecamp verifies with. Method, path, timestamp, nonce and a hash
-of the body, so a captured signature cannot be replayed, moved to another
-endpoint, or kept while the body is swapped underneath it.
+signs with and Basecamp verifies with. Method, path, query, service method,
+timestamp, nonce, a hash of the body and the audience, so a captured signature
+cannot be replayed, moved to another endpoint, or kept while the body is swapped
+underneath it. Basecamp's audience is this machine's `OUTPOST_SERVER_ID`, and a
+command that names another machine, or none, is refused.
 
 ## Where the bytes come from
 

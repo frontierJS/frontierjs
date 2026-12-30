@@ -218,7 +218,7 @@ const statingRemovals = (path, body) => {
 const call = async (path, body = {}, { key = HUB.privateKey, signed = true } = {}) => {
   const payload = JSON.stringify(statingRemovals(path, body))
   const headers = { 'content-type': 'application/json', ...(signed ? await signRequest({
-    privateKey: key, method: 'POST', path, body: payload,
+    privateKey: key, audience: 'verify-docker', method: 'POST', path, body: payload,
     timestamp: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),
   }) : {}) }
   const res = await fetch(`${OUTPOST}${path}`, { method: 'POST', headers, body: payload, tls: pinned })

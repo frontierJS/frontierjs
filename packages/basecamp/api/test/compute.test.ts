@@ -2100,9 +2100,20 @@ describe('a machine signs with its OWN key, and only its own', () => {
 
     const target = await app.conduit.resolve(`outpost:${m.id}`)
     // A REF, never the material.
-    expect(target.auth).toEqual({ type: 'signed', signer: 'ed25519', ref: 'hub:signing' })
+    expect(target.auth).toEqual({ type: 'signed', signer: 'ed25519', ref: 'hub:signing', params: { audience: m.id } })
     // And pinned to the certificate it enrolled with (FJS-1603).
     expect(target.pinned_cert).toBe(CERT)
+
+    // A target stored without the machine's name, at the same address and pin,
+    // is written again: the machine refuses every command signed under it.
+    await app.conduit.register({ ...target, auth: { type: 'signed', signer: 'ed25519', ref: 'hub:signing' } })
+    const beat = env.http.post(path).set('x-service-method', 'heartbeat')
+    for (const [k, v] of Object.entries(await signRequest({
+      ...m.key, method: 'POST', path, serviceMethod: 'heartbeat', query: '', body,
+      timestamp: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),
+    }))) beat.set(k, v as string)
+    expect((await beat.send(JSON.parse(body))).status).toBe(200)
+    expect((await app.conduit.resolve(`outpost:${m.id}`)).auth.params).toEqual({ audience: m.id })
 
     // A machine that then reports plain http loses its target rather than
     // keeping one that would carry commands in the clear.

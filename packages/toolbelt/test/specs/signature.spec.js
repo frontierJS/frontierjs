@@ -115,13 +115,13 @@ test('signature: nonceMemory remembers a nonce for exactly what it is told to', 
   assert.throws(() => seen('c', NOW, 0), /positive/)
 })
 
-test('signature: the canonical string has seven lines, the query is the third and the service method the fourth', async function () {
+test('signature: the canonical string has eight lines, the query is the third, the service method the fourth and the audience the last', async function () {
   const line = canonicalRequest({
     method: 'POST', path: '/exec', timestamp: '1700000000', nonce: 'n-1', bodyHash: await sha256Hex(''),
   })
   assert.equal(line, [
     'POST', '/exec', '', '', '1700000000', 'n-1',
-    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '',
   ].join('\n'))
 })
 
@@ -136,6 +136,49 @@ test('signature: the service method is signed, and a rewritten header does not v
   const bare  = await sign({ secret: SECRET, method: 'POST', path: '/servers/7', body: BODY })
   const added = await verify({ secret: SECRET, method: 'POST', path: '/servers/7', body: BODY, headers: { ...bare, 'x-service-method': 'delete' } })
   assert.equal(added.ok, false)
+})
+
+test('signature: a request for one receiver is refused by another, before the body or the nonce is needed', async function () {
+  const req = { secret: SECRET, method: 'POST', path: '/exec', body: BODY }
+  const headers = await sign({ ...req, audience: 'srv-A' })
+  assert.equal(headers['X-Frontier-Audience'], 'srv-A')
+  assert.deepEqual(await verify({ ...req, headers, audience: 'srv-A' }), { ok: true })
+
+  let spent = 0
+  const elsewhere = await verify({ ...req, body: '', headers, audience: 'srv-B', seenNonce: () => { spent++; return false } })
+  assert.deepEqual(elsewhere, { ok: false, reason: 'request is addressed to another receiver, or to none' })
+  assert.equal(spent, 0)
+  const nobody = await verify({ ...req, headers: await sign(req), audience: 'srv-B' })
+  assert.equal(nobody.reason, elsewhere.reason)
+})
+
+test('signature: the audience is signed, so a stripped or changed header does not verify', async function () {
+  const req = { secret: SECRET, method: 'POST', path: '/exec', body: BODY }
+  const { 'X-Frontier-Audience': _dropped, ...stripped } = await sign({ ...req, audience: 'srv-A' })
+  const changed = { ...stripped, 'X-Frontier-Audience': 'srv-B' }
+  const mismatch = { ok: false, reason: 'signature does not match' }
+  assert.deepEqual(await verify({ ...req, headers: stripped }), mismatch)
+  assert.deepEqual(await verify({ ...req, headers: changed }), mismatch)
+  assert.deepEqual(await verify({ ...req, headers: changed, audience: 'srv-B' }), mismatch)
+})
+
+test('signature: a request that names nobody sends no audience, and a verifier with no name reads either', async function () {
+  const req  = { secret: SECRET, method: 'POST', path: '/exec', body: BODY }
+  const bare = await sign(req)
+  assert.equal('X-Frontier-Audience' in bare, false)
+  assert.ok((await verify({ ...req, headers: bare })).ok)
+  assert.ok((await verify({ ...req, headers: await sign({ ...req, audience: 'srv-A' }) })).ok)
+})
+
+test('signature: an audience cannot hold the separator, and a verifier cannot be named nothing', async function () {
+  const req = { secret: SECRET, method: 'POST', path: '/exec', body: BODY }
+  let said = ''
+  try { await sign({ ...req, audience: 'srv\nA' }) } catch (err) { said = err.message }
+  assert.match(said, /audience must not contain a newline/)
+  said = ''
+  const headers = await sign(req)
+  try { await verify({ ...req, headers, audience: '' }) } catch (err) { said = err.message }
+  assert.match(said, /audience is empty/)
 })
 
 test('signature: a query signs on its own line', async function () {

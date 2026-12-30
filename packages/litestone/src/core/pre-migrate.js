@@ -8,9 +8,10 @@
 // failing one rolls back by itself; the copy is for one that COMMITS and is
 // wrong, where the alternative is the last scheduled backup.
 //
-// Each copy is read with `PRAGMA integrity_check` before it counts, and a
-// crash loop keeps the first copy of its run beside the newest ones, since
-// every later copy holds what an earlier failed boot already migrated.
+// Each copy is read with `PRAGMA integrity_check` before it counts. A crash
+// loop copies on every boot, and only the copy from before the first migration
+// that committed can undo it, so the prune drops repeats of the same applied
+// migrations before it drops anything else.
 //
 // A database with nothing applied yet is a first boot and has no rows to
 // lose, so it is not copied. A copy that fails throws: migrating without it is
@@ -19,7 +20,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from '#host'
 import { basename, dirname, join } from 'path'
 import { openDatabase } from './engine.js'
-import { migrationStatus } from './migrations.js'
+import { appliedMigrations, migrationStatus } from './migrations.js'
 import { parseFile } from './parser.js'
 import { resolveDbPath } from './databases.js'
 import { resolveAnchor } from './db-path.js'
@@ -86,7 +87,7 @@ export function copyBeforeMigrating(rawDb, dbPath, migrationsDir, log) {
     rmSync(runMark(dest), { force: true })
     throw new Error(`[litestone] the copy before migrating failed, so nothing was migrated: ${/** @type {Error} */ (err).message} — ${dest}`)
   }
-  prune(dir, pending[pending.length - 1])
+  prune(dir, basename(dbPath), pending[pending.length - 1])
   log.info('copied the database before migrating', { path: dest, pending })
   return dest
 }
@@ -105,26 +106,51 @@ function integrity(path) {
 }
 
 /**
- * Keeps the newest copies, and the first copy of the run still failing. A
- * crash loop copies on every boot, and the first is the only one from before
- * the migration that committed; the newest three would all be after it.
+ * Down to the bound. First to go is the oldest copy that a later one repeats,
+ * holding the same applied migrations: a release that was put back and tried
+ * again has copies of one state from both attempts, and keeping the older one
+ * leaves nothing from this attempt that predates its first migration. With no
+ * repeats left, the oldest goes, sparing the first copy of the failing run.
  * @param {string} dir
+ * @param {string} dbName  the database just copied
  * @param {string} run
  */
-function prune(dir, run) {
-  const copies = readdirSync(dir).filter(n => n.endsWith('.db')).sort()
-  const first  = copies.find(n => readMark(join(dir, n)) === run)
-  const kept   = new Set(copies.slice(-PRE_MIGRATE_KEEP))
-  if (first && !kept.has(first)) {
-    kept.delete([...kept][0])
-    kept.add(first)
-  }
-  for (const name of copies) {
-    if (kept.has(name)) continue
-    const path = join(dir, name)
+function prune(dir, dbName, run) {
+  const kept = readdirSync(dir).filter(n => n.endsWith('.db')).sort()
+  if (kept.length <= PRE_MIGRATE_KEEP) return
+
+  const states = new Map(kept.map(n => [n, copyState(dir, n)]))
+  const repeated = (/** @type {string} */ name, /** @type {number} */ i) =>
+    states.get(name) !== null && kept.slice(i + 1).some(later => states.get(later) === states.get(name))
+
+  while (kept.length > PRE_MIGRATE_KEEP) {
+    let victim = kept.find(repeated)
+    if (!victim) {
+      const first = kept.find(n => n.startsWith(`${dbName}--`) && readMark(join(dir, n)) === run)
+      victim = /** @type {string} */ (kept.find(n => n !== first))
+    }
+    kept.splice(kept.indexOf(victim), 1)
+    const path = join(dir, victim)
     rmSync(path, { force: true })
     rmSync(runMark(path), { force: true })
   }
+}
+
+/**
+ * Which database a copy is of and which migrations it holds. Databases in one
+ * folder share `pre-migrate/`, so the name is part of the answer.
+ * @param {string} dir
+ * @param {string} name
+ */
+function copyState(dir, name) {
+  try {
+    // Read-only: a copy is what a put-back restores, and a prune must not write to one.
+    const copy = openDatabase(join(dir, name), { readonly: true })
+    try {
+      const applied = appliedMigrations(copy).map((/** @type {any} */ m) => m.name)
+      return JSON.stringify([name.slice(0, name.lastIndexOf('--')), applied])
+    } finally { copy.close() }
+  } catch { return null }  // an unreadable copy repeats nothing; it must not stop a boot
 }
 
 /** @param {string} copy */

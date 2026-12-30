@@ -19,13 +19,13 @@ describe('inlineCSS — what cannot be inlined', () => {
   it('a nested rule keeps its own selector', () => {
     const out = inlineCSS('<p class="a">x</p><style>.a{color:red; &:hover{color:blue} @media print{color:green}}</style>')
     expect(out).toContain('<p class="a" style="color:red">')
-    expect(out).toContain('.a:hover{color:blue}')
-    expect(out).toContain('@media print{.a{color:green}}')
+    expect(out).toContain('.a:hover{color:blue!important}')
+    expect(out).toContain('@media print{.a{color:green!important}}')
   })
 
   it('keeps state and pseudo-element rules in a <style>', () => {
     const out = inlineCSS('<a>x</a><p>y</p>', "a:hover{color:red} p::before{content:'a'}")
-    expect(out).toContain('a:hover{color:red}')
+    expect(out).toContain('a:hover{color:red!important}')
     expect(out).toContain('p::before{content:"a"}')
   })
 

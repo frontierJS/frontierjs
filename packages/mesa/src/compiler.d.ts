@@ -655,10 +655,16 @@ export function makeComponent(node?: any, option?: {}): {
 export function componentPropsObject(props?: any, spreads?: any): string;
 export function bindProp(prop?: any, node?: any, element?: any): {
     bind: xNode;
+    last?: undefined;
+    first?: undefined;
+} | {
+    last: boolean;
+    bind: xNode;
     first?: undefined;
 } | {
     first: boolean;
     bind: xNode;
+    last?: undefined;
 };
 export function inspectProp(prop?: any): {
     name: any;
@@ -917,6 +923,7 @@ export function parseAttributes(source?: any, option?: {}): ({
     type: string;
     $classAuto?: undefined;
 })[];
+export function readsState(accessor?: any, name?: any): boolean;
 export function contentFallback(value?: any, snippet?: any): string;
 export function slotProp(name?: any): any;
 export function isOneHole(value?: any): boolean;

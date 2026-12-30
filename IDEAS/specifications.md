@@ -9,8 +9,8 @@ dated: 2026-09-14
 **Status: PROPOSED. A north star, not a plan, and nothing here is owed before the
 framework settles.** Dated 2026-09-14. Every "held today" pointer was checked to
 exist on that date; owners move, so treat each one as a lead (`VERIFYING.md`).
-Do not cite this file as behavior. When an entry is finally written up, that
-entry becomes its own paper and this file points to it.
+Do not cite this file as behavior. A written entry is a folder under `spec/`
+(`FJS-D2644`), and this file points to it.
 
 ---
 
@@ -95,14 +95,15 @@ rung**: it is how every rung gets its vectors.
 the result envelope (12) and the error contract (13). The next can come from
 off the spine.**
 Directives went first because one kit owns it and its semantics were already
-sharp: `IDEAS/spec-directives.md`. The envelope followed because Directives'
-answers are its members (`IDEAS/spec-envelope.md`), and the error contract
-is the body a refusal answers beside it (`IDEAS/spec-errors.md`). Provider (25) is the smallest entry,
+sharp: `spec/directives/`. The envelope followed because Directives'
+answers are its members (`spec/envelope/`), and the error contract
+is the body a refusal answers beside it (`spec/errors/`). Where FrontierJS
+stands against each is `IDEAS/spec-<entry>.md`. Provider (25) is the smallest entry,
 with its tables already closed, and Queue (28) is the most novel, with no
 standard to profile. Nothing on the spine depends on either, so either can be
 written while the Model entries wait for the kernel.
 
-`website/site/content/routes/specs.mesa` states this order publicly; a change
+`website/site/content/routes/direction/specs.mesa` states this order publicly; a change
 to the ranking moves the page with it.
 
 ---
@@ -230,9 +231,9 @@ OpenAPI has no field for: who may call, and what a call announces.
 
 #### 12. The result envelope
 
-*Written up: the long form is `IDEAS/spec-envelope.md`, and its cases are
-`packages/junction/test/fixtures/envelope-vectors.json`, read by junction on
-three wires and by sierra (`FJS-D2528`). They also pin the answer-level rules
+*Written up: the entry is `spec/envelope/README.md`, and its cases are
+`spec/envelope/vectors.json`, read by junction on
+three wires and by sierra (`FJS-D2644`). They also pin the answer-level rules
 of entry 14: the count alone, the cursor path, a cursor not minted here.*
 
 **Would state:** `{ kind, object, data, errors, total, limit, offset }` plus the
@@ -244,8 +245,8 @@ wraps and unwraps on both sides of the wire.
 
 #### 13. The error contract
 
-*Written up and built: `IDEAS/spec-errors.md` § 2 is the body, and
-`packages/junction/test/fixtures/error-vectors.json` its cases. The body is a
+*Written up and built: `spec/errors/README.md` § 1 is the body, and
+`spec/errors/vectors.json` its cases. The body is a
 profile of RFC 9457 (`FJS-D2536`) stating one of twenty-three fault kinds
 (`FJS-D2540`); a field error is `{ pointer, detail }` and a query error
 `{ parameter, detail }`, a refused directive included (`FJS-D2534`,
@@ -263,9 +264,9 @@ profile.
 
 #### 14. Directives and query values
 
-*The first entry written up: the long form is `IDEAS/spec-directives.md`, and its
-cases are `packages/toolbelt/test/fixtures/directive-vectors.json`, read by
-toolbelt, junction and sierra (`FJS-D2528`).*
+*The first entry written up: the entry is `spec/directives/README.md`, and its
+cases are `spec/directives/vectors.json`, read by
+toolbelt, junction and sierra (`FJS-D2644`).*
 
 **Would state:** the split of one bag into filters, combinators, directives and
 transport parameters; five value grammars; one refusal shape (`FJS-D2526`); and
@@ -563,10 +564,10 @@ rulings, which a spec would *propose* rather than impose.
   nothing is frozen until a second implementation passes the vectors.
 - **Not vocabulary-neutral** (`PHILOSOPHY.md` § VI). A committee needs words
   others will adopt. Gate, Target, Queue and Resource go in as proposals.
-- **§ VII has no document tier for a normative spec, and the first entry was
-  written up without one** (`FJS-D2528`): its prose is an assessment in `IDEAS/`
-  and its vectors are a fixture beside the owning package. A tier is a ruling
-  for the day a second implementation needs to clone an entry alone.
+- **A written entry is host-neutral and its standing is not.** `spec/` is the
+  Specification tier of `PHILOSOPHY.md` § VII (`FJS-D2644`): an entry states
+  rules and holds its vectors, and where FrontierJS still answers in its own
+  shapes is an assessment in `IDEAS/spec-<entry>.md`.
 
 ---
 
@@ -612,11 +613,77 @@ the rest of the tree.
 
 ---
 
+## How others lay out a specification (read 2026-12-30)
+
+Read after `spec/` was made (`FJS-D2644`), to see what its layout lacks.
+
+- **A test names the rule it pins by a stable id, and a page lists the rules no
+  test names.** The [Rust Reference](https://github.com/rust-lang/reference/blob/master/src/introduction.md)
+  tags each rule `r[items.union.common-storage]`, a compiler test carries
+  `//@ reference:` with that id ([an example](https://github.com/rust-lang/rust/pull/164654)),
+  and a [summary page](https://doc.rust-lang.org/reference/test-summary.html)
+  counts uncovered rules per chapter. [test262](https://chromium.googlesource.com/external/github.com/tc39/test262/+/HEAD/CONTRIBUTING.md)
+  requires `esid`, a spec anchor, and retired `es5id` and `es6id` because they
+  held section numbers and numbering drifts. [web-platform-tests](https://web-platform-tests.org/writing-tests/css-metadata.html)
+  links each CSS test to a section anchor.
+- **Prose and cases have one origin.** [CommonMark](https://github.com/commonmark/commonmark-spec)
+  keeps its examples inside `spec.txt` and [extracts them as JSON](https://github.com/commonmark/commonmark-spec/blob/master/test/spec_tests.py),
+  each carrying its section.
+- **Where random differential testing is used, an executable model ships with
+  the spec.** [cedar-spec](https://github.com/cedar-policy/cedar-spec) holds the
+  Lean model and the differential tester beside each other, apart from the
+  production code ([paper](https://arxiv.org/pdf/2407.01688)). WebAssembly keeps
+  the document, a reference interpreter and the test suite in one repository.
+- **A spec says who conforms.** The W3C's [Specification Guidelines](https://www.w3.org/TR/qaframe-spec/)
+  require a conformance clause naming the classes of product (a producer, a
+  player, a protocol) and how normative text is told from informative.
+- **Standing is kept apart from the text.** OpenTelemetry sets a status per
+  document and keeps a [compliance matrix](https://github.com/open-telemetry/opentelemetry-specification/blob/main/spec-compliance-matrix.md)
+  per language. The IETF's Draft Standard asked for two independent
+  interoperable implementations (RFC 2026 § 4.1.2, since replaced by RFC 6410),
+  and W3C groups commonly set the same bar to leave Candidate Recommendation.
+
+Against that, `spec/` has the vectors as origin, the standing kept apart
+(`IDEAS/spec-<entry>.md`) and the two-implementation bar. It lacks rule ids (an
+entry is cited by section number and a case names no rule), a statement of who
+conforms, and a whole list of the fault kinds, which `spec/errors` leaves to
+`@frontierjs/toolbelt/fault`.
+
+## Open questions
+
+- ~~**Q1 — Is a rule of an entry cited by a stable id or by its section number?**~~ **Answered 2026-12-30 (`FJS-D2646`): A — a stable dotted id on each rule (`envelope.window.total`), cited by every reader. A case in `vectors.json` names its rule, and a check lists the rules no case names.**
+  - **A** — a stable dotted id on each rule (`envelope.window.total`), cited by
+    every reader. A case in `vectors.json` names its rule, and a check lists the
+    rules no case names.
+  - **B** — section numbers, as the entries are written today.
+  - **Recommend A** — numbering drifts with every edit, which is why test262
+    retired its section-number keys, and three entries are cheap to tag now. It
+    also turns *a rule no case pins says so* from a sentence kept by hand into a
+    check. Confidence 3.
+
+- ~~**Q2 — Is an entry made self-contained before another reader is built on it?**~~ **Answered 2026-12-30 (`FJS-D2647`): A — yes: each entry says who conforms (a host, a client, a transport), and `spec/errors` lists every fault kind itself.**
+  - **A** — yes: each entry says who conforms (a host, a client, a transport),
+    and `spec/errors` lists every fault kind itself.
+  - **B** — later, when a second implementation is attempted.
+  - **Recommend A** — the differential run above the Data realm is the next
+    reader, and a row that cites the entry for a kind the entry does not list
+    cites nothing. Confidence 2.
+
+**Owed from Q1:** each case in the three `vectors.json` files names its rule
+under `rule`, and `spec-rule-id` then lists the rules no case names. Today the
+rule grades the ids and their citations (`packages/cli/core/spec-rules.js`), and
+no case is tagged.
+
 ## Questions for when FrontierJS settles
 
-- Where do vector files live once a second implementation exists? Until then
-  each sits beside the owning package, one JSON file every reader in the tree
-  is graded against (`FJS-D2528`).
+- Does an executable model ship with the spec, as Cedar's and WebAssembly's do?
+  The differential run's model and translation are the nearest thing here, and
+  they live with the code they grade (`FJS-D2633`).
+- Does `spec/` leave for its own repository? It imports nothing, so it can; its
+  entries still cite this tree's rulings as provenance.
+- Under what license are the text and the cases published? CommonMark uses one
+  for each.
+
 - Is entry 1's JSON form a JSON Schema vocabulary, or its own document that
   JSON Schema is projected from?
 - What is the cheapest credible second implementation per entry? For example: a

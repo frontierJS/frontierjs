@@ -26,16 +26,16 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5376 source file(s) read
+36 package(s) · 5378 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2156 value export(s), 789 reached by nothing outside, 231 emitted
+2158 value export(s), 789 reached by nothing outside, 232 emitted
 635 type export(s), 439 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `litestone` | 41 | 5 | 291 | 143 | 37 | 1 | 1 |
-| `mesa` | 34 | 4 | 404 | 143 | 104 | 0 | 0 |
+| `mesa` | 34 | 4 | 406 | 143 | 105 | 0 | 0 |
 | `junction` | 28 | 3 | 295 | 122 | 16 | 285 | 219 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
@@ -305,7 +305,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/mesa`
 
-`packages/mesa` · 34 entry point(s) · 404 value, 0 type export(s)
+`packages/mesa` · 34 entry point(s) · 406 value, 0 type export(s)
 
 **Entries imported by nothing outside (4):** `./render` `./css-inliner` `./vite/client` `./vite/hmr`
 
@@ -315,7 +315,7 @@ Every entry is imported and every name reached.
 
 **Unreached values (143):** `_registerDelegateRoot` `_registerStyleRoot` `addBlock` `analyzeScript` `applyAttachments` `applyEventModifiers` `attachBlock` `bindClassExp` `bindSetter` `blockSlotTarget` `boundaryWatchSet` `captureContext` `CHEAP_PROP` `checkRender` `checkRootName` `classSource` `closingBrace` `collectState` `componentAttributes` `componentPropsObject` `constDeclaration` `constScope` `declareSlotProps` `delegationRootOf` `detectExpressionType` `detectStatic` `driveTurn` `dynamicElementBlock` `EACH_LIFT` `eachFrame` `eachLiftFrame` `eachPattern` `elementBindTarget` `emitScript` `emitTransforms` `eventAttribute` `extractKeywords` `extractStyles` `forcedWrites` `heldComponent` `holderPattern` `hydAwait` `hydBlock` `hydBoundary` `hydEach` `hydIf` `hydKey` `hydrationSite` `hydrationVar` `ifBlockReadOnly` `inlineCSS` `inlineDocument` `insertAfter` `insertBlock` `inspectProp` `isAnchorComment` `isClient` `isHandlerName` `islandBind` `islandPush` `isOneHole` `isSimpleName` `iterNodes` `joinStyle` `LISTENER_OPTIONS` `liveEventHandler` `localWatchProxy` `locateReported` `locateThrown` `locFileOf` `lowerSlots` `makeAwaitBlock` `makeBlockBound` `makeCallState` `makeEachBlock` `makeExternalProperty` `makeifBlock` `makeKeyBlock` `makeLocator` `makeRenderTag` `makeVirtualEachBlock` `mergeAllEvents` `mesaDevtools` `mesaRollup` `mesaVite` `mountedBlock` `parseAttributes` `parseEachHeader` `parseJS` `parseModifiers` `parseRenderTag` `PRESERVE_WHITESPACE` `PROP_ATTR` `REACHED_ELEMENT` `readSourceMarks` `refer` `refusedURL` `removeElements` `renderAll` `renderFailure` `renderToParts` `replaceKeyword` `resetAttributeWarnings` `resetDestructureWarnings` `resetRenderer` `resolveCSSVars` `resolveDependencies` `REST_PROPS` `rewriteTextResult` `routeSlots` `ruleBinding` `ruledLive` `scopeCSS` `scopeSnippets` `scriptBinds` `settleAwaits` `shadowsSnippet` `shellDeliversBrowserChords` `slotProp` `snippetParam` `spliceEdits` `SPREAD_REFUSED` `stripSourceMarks` `styleOff` `styleParts` `styleSource` `svgElements` `takeState` `templatePart` `templateRead` `templateSource` `templateValue` `templateWrite` `terminalSource` `trackOwners` `trimEmptyNodes` `unspliceOffset` `use_context` `warnRefusedHandler` `warnRefusedMarkup` `warnRefusedName` `withAwaitParam` `xBuild`
 
-**Emitted (104):** `__dev` `__devDerived` `$$eachBlock` `$$virtualEach` `addGlobalEvent` `addHeadStyle` `addToHead` `ANCHOR_DATA` `asyncState` `awaitBlock` `bindAttribute` `bindClass` `bindClassPassthrough` `bindGroup` `bindingKey` `bindInput` `bindMask` `bindProp` `bindStyle` `bindText` `bindThis` `bindWindow` `blockClose` `blockOpen` `boundaryBlock` `boundaryWait` `buildBlock` `buildHead` `buildRuntime` `callMethod` `captureRemount` `captureScope` `componentApi` `componentSpread` `contentFallback` `createKeyedEquals` `createWritableSignal` `cssHash` `dynamicElement` `dynamicTag` `eachBlock` `eachDefaultKey` `eachItems` `get_context` `hotStyles` `htmlToFragment` `htmlToFragmentClean` `hydAsync` `hydIsland` `hydRender` `ifBlock` `importCall` `importMethod` `initRenderer` `innerMark` `ISLAND_CLOSE` `ISLAND_OPEN` `islandPayload` `islandThis` `keyBlock` `liveBinding` `liveHandler` `LOC_ATTR` `makeAsyncState` `makeBlock` `makeEmitter` `makeRootEvent` `makeSnippet` `markupText` `mergeEvents` `mountStatic` `onMounted` `onWindow` `orderedGroup` `parseBinding` `parsedHTML` `PLACED_PROP` `propDefault` `pushProps` `reducedMotion` `registerComponentAnchor` `registerExports` `renderToHTML` `restProps` `rewriteAssignments` `rewriteExpr` `set_class` `set_classes` `set_style` `set_text` `setInnerHTML` `sleeper` `spreadAttributes` `stampFrom` `svgToFragment` `textMark` `toggle_class` `trackDerived` `unclaimedContent` `unshownRejection` `unwrapExp` `virtualClock` `warnDestructuredAccessors` `xNode`
+**Emitted (105):** `__dev` `__devDerived` `$$eachBlock` `$$virtualEach` `addGlobalEvent` `addHeadStyle` `addToHead` `ANCHOR_DATA` `asyncState` `awaitBlock` `bindAttribute` `bindClass` `bindClassPassthrough` `bindGroup` `bindingKey` `bindInput` `bindMask` `bindProp` `bindStyle` `bindText` `bindThis` `bindWindow` `blockClose` `blockOpen` `boundaryBlock` `boundaryWait` `buildBlock` `buildHead` `buildRuntime` `callMethod` `captureRemount` `captureScope` `componentApi` `componentSpread` `contentFallback` `createKeyedEquals` `createWritableSignal` `cssHash` `dynamicElement` `dynamicTag` `eachBlock` `eachDefaultKey` `eachItems` `get_context` `hotStyles` `htmlToFragment` `htmlToFragmentClean` `hydAsync` `hydIsland` `hydRender` `ifBlock` `importCall` `importMethod` `initRenderer` `innerMark` `ISLAND_CLOSE` `ISLAND_OPEN` `islandPayload` `islandThis` `keyBlock` `liveBinding` `liveHandler` `LOC_ATTR` `makeAsyncState` `makeBlock` `makeEmitter` `makeRootEvent` `makeSnippet` `markupText` `mergeEvents` `mountStatic` `onMounted` `onWindow` `orderedGroup` `parseBinding` `parsedHTML` `PLACED_PROP` `propDefault` `pushProps` `reducedMotion` `registerComponentAnchor` `registerExports` `renderSnippet` `renderToHTML` `restProps` `rewriteAssignments` `rewriteExpr` `set_class` `set_classes` `set_style` `set_text` `setInnerHTML` `sleeper` `spreadAttributes` `stampFrom` `svgToFragment` `textMark` `toggle_class` `trackDerived` `unclaimedContent` `unshownRejection` `unwrapExp` `virtualClock` `warnDestructuredAccessors` `xNode`
 
 ## `@frontierjs/notifications`
 

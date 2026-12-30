@@ -1369,6 +1369,13 @@ be provided:
 {@render header?.()}        <!-- safe: no-op if header not passed -->
 ```
 
+**A snippet that changes is swapped in** ([FJS-D2648](../../../DECISIONS.md#fjs-d2648)): where `row` is a prop or a
+variable, handing over another snippet tears the old content down and draws the
+new one, as `<C/>` does for a component, and `null` clears it. A `<slot>`
+follows the same rule. An argument moving is not a new snippet: it repaints in
+place. Name a snippet once and pass the name, since a function built on each
+read is a new snippet each time.
+
 ### 9.6 Slots — `<slot />`
 
 Slots are content holes a component declares for its parent to fill. Unlike
@@ -1612,6 +1619,12 @@ never sees the write. Binding a field of such a row is a compile error naming
 the list. Bind a row of the `let` itself, or write the change in a handler
 that reassigns it.
 
+An `{@const}` over a path is followed the same way: `{@const home = user.home}`
+with `bind:value={home.city}` notifies `user` ([FJS-D2645](../../../DECISIONS.md#fjs-d2645)). A name the compiler cannot
+follow to a `let` is a compile error, since the write would land and nothing on
+screen would change: an `{@const}` over a call or a new object, a derived
+`const`, a snippet's parameter and a `{:then}` value. Bind the `let` itself.
+
 #### Input masking — `bind:value|mask({pattern})`
 
 The `|mask` modifier enforces a character pattern as the user types and writes
@@ -1721,6 +1734,10 @@ Radios — the signal is a scalar:
 <div style:font-size="{size}px"></div>   <!-- mixed value with units -->
 <div style:display></div>                <!-- shorthand -->
 ```
+
+A `style:` wins over `style=` and over a `style` a spread carries, in any order
+on the tag ([FJS-D2649](../../../DECISIONS.md#fjs-d2649)). One whose value is `null` or empty takes its property off,
+the one `style=` wrote included.
 
 ### 10.6 Element Lifecycle — `{@attach}`
 
@@ -2562,8 +2579,9 @@ is a function is called to get its value.
 
 A server render arms nothing: the render installs a clock that ignores every
 timer, so a `$.every` in a prerendered page is armed by the client alone. A
-`$.sleep` there resolves at once, so an `{#await}` behind one writes its
-settled branch rather than holding the render (`FJS-D2063`).
+`$.sleep` there resolves on the next turn whatever its `ms`, so an `{#await}`
+behind one writes its settled branch rather than holding the render, and a
+polling loop lets the I/O the render waits on through ([FJS-D2651](../../../DECISIONS.md#fjs-d2651)).
 
 **`$.sleep(ms)` is their imperative sibling** (`FJS-D2063`): a Promise that
 resolves `ms` later on the same clock, written in the flow of a handler or an

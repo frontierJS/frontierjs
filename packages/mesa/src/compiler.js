@@ -7138,6 +7138,7 @@ export function buildBlock(data, option = {}) {
         tpl.push(el)
         labelRequest?.set(el)
         const firstBind = binds.body.length
+        const lastBinds = []
         n.attributes.forEach((p) => {
           if (p._skip) return
 
@@ -7168,8 +7169,10 @@ export function buildBlock(data, option = {}) {
             hydrationVar(ctx, el, n.start)
           }
           if (b?.first) binds.body.splice(firstBind, 0, b.bind)
+          else if (b?.last) lastBinds.push(b.bind)
           else if (b?.bind) binds.push(b.bind)
         })
+        for (const bind of lastBinds) binds.push(bind)
         n.classes.forEach((c) => el.class.add(c))
         // An element that arrives already stamped came out of Markdown, whose
         // template lines are not the file's: its value is the file's
@@ -7751,9 +7754,11 @@ export function constScope(ctx) {
   const outer = ctx._constScope
   const frame = ctx._constScope = []
   const plain = ctx._plainConsts
+  const sources = ctx._bindSources
   return () => {
     ctx._constScope = outer
     ctx._plainConsts = plain
+    ctx._bindSources = sources
     if (!ctx.accessors) return
     for (const { name, prev } of frame.reverse()) {
       if (prev === undefined) delete ctx.accessors[name]
@@ -7835,6 +7840,7 @@ export function constDeclaration(ctx, tagValue) {
     ctx._plainConsts = [...(ctx._plainConsts ?? []), ...names]
     lines = [`const ${pattern ? taken : names[0]} = ${code};`]
   }
+  enterBindSources(ctx, 'const', value, names.map((nm) => [nm, ctx.accessors?.[nm]]))
   return { names, value, code, lines }
 }
 
@@ -7852,6 +7858,9 @@ export function checkRender(ctx, { name, expr }, node) {
     )
   }
 }
+
+/** Whether what a `{@render}` calls is read through state, so it can be replaced while mounted. */
+export const readsState = (accessor, name) => !!accessor && accessor !== name
 
 export function makeRenderTag(data, label) {
   const ctx = this
@@ -7882,11 +7891,14 @@ export function makeRenderTag(data, label) {
   const varAccessor = !isLocalSnippet && (ctx.accessors?.[snippetName] ?? (scriptBinds(ctx, snippetName) ? snippetName : null))
 
   return xNode('render-tag', { label, snippetName, callArgs, isLocalSnippet, varAccessor, isOptional }, (w, n) => {
+    const swaps = !n.isLocalSnippet && readsState(n.varAccessor, n.snippetName)
     if (n.isLocalSnippet) {
       // Local {#snippet} — call directly
       w.writeLine(`${site(`$$snippet_${n.snippetName}`, n.label.name, n.callArgs)};`)
+    } else if (swaps) {
+      w.writeLine(`$$runtime.renderSnippet(${n.label.name}, () => ${n.varAccessor}, ($$at, $$sf) => ${site('$$sf', '$$at', n.callArgs)}${n.isOptional ? ', true' : ''});`)
     } else if (n.varAccessor) {
-      // Prop or variable holding a snippet function — read the signal, then call
+      // A plain variable holding a snippet function: it cannot change.
       const getter = n.varAccessor.endsWith('()') ? n.varAccessor : `${n.varAccessor}`
       const call = site('$$sf', n.label.name, n.callArgs)
       if (n.isOptional) {
@@ -7994,7 +8006,8 @@ export function eachFrame(ctx, header, rowSource) {
     ctx._eachPatternSeq = (ctx._eachPatternSeq ?? 0) + 1
     patFn = `$$pat${ctx._eachPatternSeq}`
   }
-  const prevSources = enterEachSources(ctx, isDestructure ? patNames : [itemName], arrayName)
+  const reads = isDestructure ? patNames.map((n) => [n, `${patFn}().${n}`]) : [[itemName, `${itemName}()`]]
+  const prevSources = enterBindSources(ctx, 'row', arrayName, reads)
   const prevAccessors = ctx.accessors ? { ...ctx.accessors } : null
   const outerLift = ctx.accessors?.[EACH_LIFT] ?? null
   let lift = null
@@ -8004,12 +8017,8 @@ export function eachFrame(ctx, header, rowSource) {
       rowSource,
     })
     Object.defineProperty(ctx.accessors, EACH_LIFT, { value: lift, configurable: true })
-    if (isDestructure) {
-      patNames.forEach(n => { ctx.accessors[n] = `${patFn}().${n}` })
-      ctx.accessors['$$item'] = '$$item()'
-    } else {
-      ctx.accessors[itemName] = `${itemName}()`
-    }
+    for (const [n, read] of reads) ctx.accessors[n] = read
+    if (isDestructure) ctx.accessors['$$item'] = '$$item()'
     if (indexName) ctx.accessors[indexName] = `${indexName}()`
   }
   // A write to a destructured name would land on the row's raw object and
@@ -8020,7 +8029,7 @@ export function eachFrame(ctx, header, rowSource) {
   }
   const restore = () => {
     ctx.setters = prevSetters
-    ctx._eachSources = prevSources
+    ctx._bindSources = prevSources
     if (!prevAccessors) return
     ctx.accessors = prevAccessors
     // The copy is a spread, which drops a non-enumerable key: an `{#each}`
@@ -8031,16 +8040,28 @@ export function eachFrame(ctx, header, rowSource) {
 }
 
 /**
- * Record, for a row's frame, which list each item name was drawn from, and
- * return the outer record for the frame's restore. `elementBindTarget` reads
- * it to find the `let` a write into a row's object has to notify.
+ * Record where the names a block binds were read from, as `[name, read]`
+ * pairs, and return the outer record for the block's restore. `bindOwner`
+ * reads it to find the `let` a write into one of them has to notify.
  */
-function enterEachSources(ctx, names, arrayName) {
-  const prev = ctx._eachSources ?? null
+function enterBindSources(ctx, kind, source, reads) {
+  const prev = ctx._bindSources ?? null
   const next = { ...prev }
-  for (const n of names) if (n) next[n] = arrayName
-  ctx._eachSources = next
+  for (const [n, read] of reads) if (n) next[n] = { kind, source, read }
+  ctx._bindSources = next
   return prev
+}
+
+/**
+ * What the open blocks bind `name` to: a row or an `{@const}` with the source
+ * it was read from, `{ kind: 'opaque' }` for a name with none (a snippet
+ * parameter, a `{:then}` value, a row's index), or null when no block binds it.
+ */
+function blockBinding(ctx, name) {
+  const from = ctx._bindSources?.[name]
+  // An inner block that binds the same name reads it another way.
+  if (from && ctx.accessors?.[name] === from.read) return from
+  return templateBinds(ctx, name) ? { kind: 'opaque' } : null
 }
 
 /**
@@ -8068,33 +8089,47 @@ function listRoot(source) {
 }
 
 /**
- * What a write into row `name`'s object has to notify: `{ owner }`, the
- * top-level `let` its list came from, followed through nested rows
+ * What a write into the object `name` holds has to notify: `{ owner }`, the
+ * top-level `let` it was read from, followed through rows and `{@const}`s
  * (`{#each g.items as item}` inside `{#each groups as g}` is `groups`);
- * `{ proxy: true }` when the list reads through a watch proxy, which notifies
- * on its own; `{ refusal }` when no write can reach the rows; null when `name`
- * is no row. Only a list read as a path qualifies: a row rebinds past its
- * equality guard only when the list comes back as the same array (RULE 43),
- * and `todos.filter(...)` or a derived `const` is a new array of the same
- * objects, so the count would update and the row would not.
+ * `{ proxy: true }` when that is read through a watch proxy, which notifies on
+ * its own; `{ refusal }` when the write would repaint nothing; null when the
+ * name comes to something that is no reactive state. Only a source read as a
+ * path is followed: a row rebinds past its equality guard only when the list
+ * comes back as the same array (RULE 43), and `todos.filter(...)` or a derived
+ * `const` is a new array of the same objects, so the count would update and
+ * the row would not.
  */
-function eachListOwner(ctx, name) {
-  if (ctx._eachSources?.[name] === undefined) return null
-  const row = name
+function bindOwner(ctx, name) {
+  const alias = name
   const seen = new Set()
-  while (ctx._eachSources?.[name] !== undefined && !seen.has(name)) {
+  let row = null
+  let from
+  while (!seen.has(name) && (from = blockBinding(ctx, name))) {
     seen.add(name)
-    const source = ctx._eachSources[name]
-    const list = listRoot(source)
+    if (from.kind === 'opaque') {
+      return { refusal: `'${name}' is handed in by the block around it (a snippet parameter, a {:then} value or a row's index), which does not say what state it came from, so nothing that shows it would update. Bind the \`let\` it comes from, or write the change in a handler that reassigns it.` }
+    }
+    const list = listRoot(from.source)
+    if (from.kind === 'row') row = name
+    if (!list.path && from.kind === 'row') {
+      return { refusal: `'${name}' is a row of \`${from.source.trim()}\`, which builds a new list on each read, so the row never sees the write. Bind on a row of the list itself (\`{#each ${list.name ?? 'list'} as ${name}}\`), or write the change in a handler that reassigns the list.` }
+    }
     if (!list.path) {
-      return { refusal: `'${row}' is a row of \`${source.trim()}\`, which builds a new list on each read, so the row never sees the write. Bind on a row of the list itself (\`{#each ${list.name ?? 'list'} as ${row}}\`), or write the change in a handler that reassigns the list.` }
+      return { refusal: `'${name}' is a {@const} of \`${from.source.trim()}\`, which is not a path into a \`let\`, so nothing that shows it would update. Bind the place it came from, or write the change in a handler that reassigns it.` }
     }
     name = list.name
   }
   const acc = ctx.accessors?.[name]
   if (acc === `$$runtime.get($$sig_${name})`) return { owner: name }
   if (isProxyAccessor(acc, name)) return { proxy: true }
-  return { refusal: `'${row}' is a row of \`${name}\`, which is not a top-level \`let\`, so the write has no list to notify. Bind on a row of the \`let\` it comes from, or write the change in a handler that reassigns it.` }
+  if (row) {
+    return { refusal: `'${row}' is a row of \`${name}\`, which is not a top-level \`let\`, so the write has no list to notify. Bind on a row of the \`let\` it comes from, or write the change in a handler that reassigns it.` }
+  }
+  const v = ctx.analysis?.vars?.[name]
+  if (v?.kind !== 'const' || !v.isDerived || v.isProp) return null
+  const through = name === alias ? '' : `'${alias}' is read from \`${name}\`, and `
+  return { refusal: `${through}\`const ${name}\` is derived, so a write into it does not reach the \`let\` it came from and nothing that shows it would update. Bind the \`let\` itself, or write the change in a handler that reassigns it.` }
 }
 
 /**
@@ -8992,22 +9027,19 @@ export function elementBindTarget(ctx, attr, varName) {
     // A write into the object a `let` holds notifies nobody, and the author
     // has no place to put the `obj = obj` that fixes it, so the setter ends
     // with it: `bind:value={pick[id]}` left `disabled={!pick[id]}` stale.
-    // A row's item is written the same way, so the notify goes to the `let`
-    // its list came from: `bind:checked={todo.done}` left `class:done` and
-    // every count over `todos` stale.
+    // A row or an `{@const}` holds a piece of that object, so its write
+    // notifies the `let` it was read from: `bind:checked={todo.done}` left
+    // `class:done` and every count over `todos` stale.
     const isMemberTarget = /[.[]/.test(varName)
     // `(u).n` is `u.n`, and its write notifies the same `let`.
-    const root = varName.match(/^[(\s]*([A-Za-z_$][\w$]*)/)?.[1]
-    const rootRead = root && ctx.analysis?.vars?.[root]?.kind === 'let' ? `$$runtime.get($$sig_${root})` : null
-    const row = isMemberTarget && root ? eachListOwner(ctx, root) : null
-    if (row?.refusal) {
-      ctx.analysis.errors.push(`bind:${attr}={${varName}} — cannot two-way bind: ${row.refusal}`)
+    const root = isMemberTarget ? varName.match(/^[(\s]*([A-Za-z_$][\w$]*)/)?.[1] : null
+    const to = root ? bindOwner(ctx, root) : null
+    if (to?.refusal) {
+      ctx.analysis.errors.push(`bind:${attr}={${varName}} — cannot two-way bind: ${to.refusal}`)
       return null
     }
-    const notify = isMemberTarget && rootRead && rw.replace(/^[(\s]+/, '').startsWith(rootRead)
-      ? ` $$runtime.set($$sig_${root}, ${rootRead}, true);`
-      : row?.owner
-      ? ` $$runtime.set($$sig_${row.owner}, $$runtime.get($$sig_${row.owner}), true);`
+    const notify = to?.owner
+      ? ` $$runtime.set($$sig_${to.owner}, $$runtime.get($$sig_${to.owner}), true);`
       : ''
     setter = `($$v) => { ${isMemberTarget ? rw : varName} = $$v;${notify} }`
   }
@@ -9801,7 +9833,9 @@ export function bindProp(prop, node, element) {
       this.detectDependency(src.raw)
     }
 
+    // `last`: a `style:` wins over a `style=` or a spread wherever it is written.
     return {
+      last: true,
       bind: xNode('bindStyle', { el: element.bindName(), styleProp, exp, live: ruledLive(verdict) }, (w, n) => {
         if (n.live === false) w.writeLine(`$$runtime.set_style(${n.el}, '${n.styleProp}', ${n.exp});`)
         else w.writeLine(`$$runtime.bindStyle(${n.el}, '${n.styleProp}', () => (${n.exp}));`)

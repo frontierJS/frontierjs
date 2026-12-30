@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { generateSigningKeys } from '@frontierjs/toolbelt/signature'
+import { generateSigningKeys, signRequest } from '@frontierjs/toolbelt/signature'
 import { readConfig } from '../src/config.js'
 import { createDocker, createInspector, EXPOSED_LABEL } from '../src/docker.js'
 import { settleBoot, shutdown } from '../src/lifecycle.js'
@@ -10,6 +10,7 @@ import { scrubbed } from '../src/release-cache.js'
 import { createReplicator } from '../src/replicate.js'
 import { createReporter } from '../src/report.js'
 import { answerLines, runRevert } from '../src/revert.js'
+import { createOutpostServer } from '../src/server.js'
 import { trafficOf } from '../src/status.js'
 import { createVitals } from '../src/vitals.js'
 
@@ -95,7 +96,7 @@ const outpost = createOutpostServer({ serverId: 's', hubKey: hub.publicKey, sign
   replicator: { apply: async () => { await slow(); return { replicating: [] } } } })
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: req => outpost.handle(req) })
 const path = '${route}', body = JSON.stringify(path === '/stop' ? { app_id: 'app-1' } : { replicas: [] })
-const headers = await signRequest({ privateKey: hub.privateKey, method: 'POST', path, body, timestamp: Math.floor(Date.now() / 1000), nonce: 'n1' })
+const headers = await signRequest({ privateKey: hub.privateKey, audience: 's', method: 'POST', path, body, timestamp: Math.floor(Date.now() / 1000), nonce: 'n1' })
 process.on('SIGTERM', async () => {
   await shutdown({ servers: [server, null], docker })
   process.exit(0)
@@ -126,6 +127,55 @@ test('a request that never answers does not hold the exit past the bound', async
   const hung = { stop: () => new Promise(() => {}) }
   const docker = { drain: async () => ({ drained: true, pending: [] }) }
   expect(await shutdown({ servers: [hung], docker, timeoutMs: 20 })).toEqual({ answered: false, drained: true, pending: [] })
+})
+
+// ─── who a command is for ───
+
+describe('who a command is for', () => {
+  // Every machine of a fleet pins the same hub key.
+  const fleet = async () => {
+    const hub  = await generateSigningKeys()
+    const ran  = []
+    const said = []
+    const machine = async (serverId) => {
+      const own = await generateSigningKeys()
+      return createOutpostServer({ serverId, hubKey: hub.publicKey, signingKey: own.privateKey, version: '1' }, {
+        docker: { exec: async () => { ran.push(serverId); return { exit_code: 0 } } },
+        inspector: {}, statics: {}, replicator: {}, releases: {},
+        log: { warn: (line) => said.push(line), error() {} },
+      })
+    }
+    const signed = async (path, audience) => {
+      const body    = JSON.stringify({ command: 'echo hi' })
+      const headers = await signRequest({
+        privateKey: hub.privateKey, audience, method: 'POST', path, body,
+        timestamp: Math.floor(Date.now() / 1000), nonce: crypto.randomUUID(),
+      })
+      return () => new Request(`http://outpost.test${path}`, { method: 'POST', headers, body })
+    }
+    return { a: await machine('srv-A'), b: await machine('srv-B'), ran, said, signed }
+  }
+
+  test('a command for one machine runs there and is refused by another', async () => {
+    const { a, b, ran, said, signed } = await fleet()
+    const make = await signed('/exec', 'srv-A')
+    expect((await b.handle(make())).status).toBe(401)
+    expect(said.join()).toContain('addressed to another receiver')
+    expect((await a.handle(make())).status).toBe(200)
+    expect(ran).toEqual(['srv-A'])
+  })
+
+  test('a hub-signed command that names no machine is refused', async () => {
+    const { a, ran, signed } = await fleet()
+    expect((await a.handle((await signed('/exec'))())).status).toBe(401)
+    expect(ran).toEqual([])
+  })
+
+  test('the route the box may sign still refuses a hub request for another machine', async () => {
+    const { b, said, signed } = await fleet()
+    expect((await b.handle((await signed('/revert', 'srv-A'))())).status).toBe(401)
+    expect(said.join()).toContain('addressed to another receiver')
+  })
 })
 
 // ─── release cache ───

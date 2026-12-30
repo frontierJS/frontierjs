@@ -57,7 +57,7 @@ the compiler runs in Node and the runtime in a tab, a terminal or a phone: the c
 - **React** ships production errors as a number and decodes it on
   [react.dev/errors](https://react.dev/errors) — a code chosen for bundle size, not reading.
 - **ReactiveScript** keeps Solid's names for its compile-time checks, so a compile error and
-  Solid's runtime finding for the same shape share a code (`spec/99-diagnostics.md`,
+  Solid's runtime finding for the same shape share a code (`99-diagnostics.md` in its spec folder,
   `solidjs/reactivescript@821a099`).
 
 ## Open questions

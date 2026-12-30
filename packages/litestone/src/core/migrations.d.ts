@@ -11,6 +11,8 @@ export declare function accept(db: unknown, file: string, dir?: string): { ok: b
 /** Records files as applied without running them, for a database that already holds what they build; refuses (`ok: false`) one that does not. */
 export declare function baseline(rawDb: unknown, parseResult: ParseResult, dir?: string, opts?: { pluralize?: boolean; dbName?: string; through?: string | null }): { ok: boolean; message?: string; recorded?: string[]; blocked?: boolean; summary?: string }
 export declare function migrationStatus(db: unknown, dir?: string): MigrationRow[]
+/** The tracking table's rows, by name: what this database has applied, whatever files exist. */
+export declare function appliedMigrations(db: unknown): { id: number; name: string; applied_at: string; checksum: string; class: string | null }[]
 /** Copies the database beside it, under `pre-migrate/`, when migrations are pending over applied ones; null when there was nothing to copy. Throws when the copy fails, so the caller migrates nothing. */
 export declare function copyBeforeMigrating(rawDb: unknown, dbPath: string, migrationsDir: string, log: { info(msg: string, meta?: object): void }): string | null
 /** The refusal `apply` owes a database that has run `applied` (names, in the order they ran): a pending file rebuilds or drops a table another migration has changed since the file was written. Null when there is none. */

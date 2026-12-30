@@ -280,7 +280,7 @@ const CONFIG = {
   releasesDir: mkdtempSync(join(tmpdir(), 'outpost-copies-')),
 }
 let nonces = 0
-const sign = (opts) => signRequest({ timestamp: Math.floor(Date.now() / 1000), nonce: `test-${++nonces}`, ...opts })
+const sign = (opts) => signRequest({ timestamp: Math.floor(Date.now() / 1000), nonce: `test-${++nonces}`, audience: CONFIG.serverId, ...opts })
 async function send(server, method, path, body, { key = HUB.privateKey, signPath } = {}) {
   const payload = body === undefined ? '' : JSON.stringify(body)
   const headers = new Headers({ 'content-type': 'application/json' })

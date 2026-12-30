@@ -250,14 +250,14 @@ line1
 `)
     expect(str).toBe(dom)
     // A directive that writes nothing creates no attribute; a spread's style
-    // is the CSSOM's text, replaces every directive before it and keeps an
-    // empty one unless a directive runs after.
+    // is the CSSOM's text, and every directive on the element wins over it
+    // wherever it is written (FJS-D2649).
     expect(str.replace(/ m[0-9a-z]+"/g, '"').replace(/<\/div>/g, '</div>\n').trim()).toBe(`<div class="c" id="x" aria-label="L" style="--a: 1;"></div>
-<div class="c" style="--a: 1;" id="x" aria-label="L"></div>
+<div class="c" id="x" aria-label="L" style="--a: 1; opacity: 0.5;"></div>
 <div class="c" id="x" aria-label="L" style="--a: 1; opacity: 0.5;"></div>
 <div id="x" class="c" style="--a: 1;"></div>
-<div id="x" class="c" style="--a: 1; left: 1px;"></div>
-<div id="x" class="c" style=""></div>
+<div id="x" class="c" style="--a: 1; opacity: 0.5; left: 1px;"></div>
+<div id="x" class="c"></div>
 <div id="x" class="c"></div>
 <div id="x" class="c"></div>
 <div id="x" style="" class="c"></div>`)

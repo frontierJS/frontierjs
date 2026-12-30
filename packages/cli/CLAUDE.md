@@ -121,7 +121,7 @@ ports.js preflight.js preview.js proofs.js prose.js prove.js proxy.js public-tun
 register-atlas.js register-check.js registers.js registry.js release.js release-preflight.js release-view.js repo.js 
 repo-map.js repo-rings.js repo-terms.html repo-work.js repro.js requires.js revert.js runnables.js 
 runtime.js scaffold-build.mjs schema-apply.js schema.lite scope.js scope.test.js seams.js server.js 
-shell.js shortcuts.js signatures.js site-surface.js stand-in.mjs tell.js tell-worker.js terms.js 
+shell.js shortcuts.js signatures.js site-surface.js spec-rules.js stand-in.mjs tell.js tell-worker.js terms.js 
 text.js tidy.js tldr.js top-history.js tree.js tty.js typecheck.js typecheck.mjs ui.js utils.js vaultwarden.js 
 vendor.js verbosity.js vite-ask-client.js vite-ask.js VOCABULARY.md web.js widget-surface.js 
 wireframe.js wireframe.md wireframe.test.js workbench.ts zip.js 

@@ -26,14 +26,14 @@ export function canonicalQuery(query?: any): string;
 /**
  * The string both sides run the HMAC over.
  *
- * `query` is the one part allowed to be empty — a request with no parameters
- * signs an empty line rather than omitting one, so the number of lines is
- * fixed and a query cannot be smuggled into the path.
+ * `query`, `serviceMethod` and `audience` may be empty — a request without one
+ * signs an empty line rather than omitting it, so the number of lines is fixed
+ * and a query cannot be smuggled into the path.
  *
- * @param {{method: string, path: string, query?: string|object, serviceMethod?: string, timestamp: string|number, nonce: string, bodyHash: string}} parts
+ * @param {{method: string, path: string, query?: string|object, serviceMethod?: string, timestamp: string|number, nonce: string, bodyHash: string, audience?: string}} parts
  * @returns {string}
  */
-export function canonicalRequest({ method, path, query, serviceMethod, timestamp, nonce, bodyHash }: {
+export function canonicalRequest({ method, path, query, serviceMethod, timestamp, nonce, bodyHash, audience }: {
     method: string;
     path: string;
     query?: string | object;
@@ -41,9 +41,11 @@ export function canonicalRequest({ method, path, query, serviceMethod, timestamp
     timestamp: string | number;
     nonce: string;
     bodyHash: string;
+    audience?: string;
 }): string;
 /**
- * Sign a request. Answers the three headers a receiver needs, under the given
+ * Sign a request. Answers the headers a receiver needs, three of them and an
+ * `Audience` when the request names who it is for, under the given
  * prefix (`X-Frontier` by default — the framework's one namespace, the one its
  * env vars carry as `FRONTIER_*`, `FJS-D1102`).
  *
@@ -55,11 +57,12 @@ export function canonicalRequest({ method, path, query, serviceMethod, timestamp
  *
  * @param {{
  *   secret?: string, privateKey?: string, method: string, path: string, query?: string|object,
- *   serviceMethod?: string, body?: string|Uint8Array, prefix?: string, timestamp: string|number, nonce: string
+ *   serviceMethod?: string, body?: string|Uint8Array, prefix?: string, timestamp: string|number, nonce: string,
+ *   audience?: string
  * }} opts
  * @returns {Promise<Record<string,string>>}
  */
-export function signRequest({ secret, privateKey, method, path, query, serviceMethod, body, prefix, timestamp, nonce }: {
+export function signRequest({ secret, privateKey, method, path, query, serviceMethod, body, prefix, timestamp, nonce, audience }: {
     secret?: string;
     privateKey?: string;
     method: string;
@@ -70,6 +73,7 @@ export function signRequest({ secret, privateKey, method, path, query, serviceMe
     prefix?: string;
     timestamp: string | number;
     nonce: string;
+    audience?: string;
 }): Promise<Record<string, string>>;
 /**
  * Verify one. Answers `{ ok: true }` or `{ ok: false, reason }` rather than a
@@ -94,16 +98,22 @@ export function signRequest({ secret, privateKey, method, path, query, serviceMe
  * until the old one is dropped. One header, several keys — the receiver-side
  * half of what Stripe and Svix do with several `v1=` values on the sender's side.
  *
+ * `audience` is who this verifier is. State it wherever one key signs for more
+ * than one receiver: a request addressed to another, or to none, is then
+ * refused. Without it the header is still part of what was signed, and nobody
+ * compares it with anything.
+ *
  * @param {{
  *   secret?: string, secrets?: string[], publicKey?: string, method: string, path: string, query?: string|object,
  *   body?: string|Uint8Array,
  *   headers: Record<string,string>|Headers, prefix?: string,
  *   toleranceSeconds?: number, now: number,
- *   seenNonce?: ((nonce: string) => boolean|Promise<boolean>)|null
+ *   seenNonce?: ((nonce: string) => boolean|Promise<boolean>)|null,
+ *   audience?: string
  * }} opts
  * @returns {Promise<{ok: true} | {ok: false, reason: string}>}
  */
-export function verifyRequest({ secret, secrets, publicKey, method, path, query, body, headers, prefix, toleranceSeconds, now, seenNonce, }: {
+export function verifyRequest({ secret, secrets, publicKey, method, path, query, body, headers, prefix, toleranceSeconds, now, seenNonce, audience, }: {
     secret?: string;
     secrets?: string[];
     publicKey?: string;
@@ -116,6 +126,7 @@ export function verifyRequest({ secret, secrets, publicKey, method, path, query,
     toleranceSeconds?: number;
     now: number;
     seenNonce?: ((nonce: string) => boolean | Promise<boolean>) | null;
+    audience?: string;
 }): Promise<{
     ok: true;
 } | {
@@ -235,5 +246,5 @@ export function readToken(token: string, { secret, purpose, macChars, now, ttlSe
     ok: false;
     reason: "malformed" | "forged" | "expired";
 }>;
-/** The scheme label the signature value carries. Bumped when the canonical string changes. */
+/** The scheme label the signature value carries. */
 export const SIGNATURE_VERSION: 1;

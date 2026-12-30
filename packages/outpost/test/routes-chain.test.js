@@ -77,7 +77,7 @@ const quiet = { warn() {}, error() {}, log() {}, info() {} }
 let n = 0
 async function request(method, path, body, { timestamp = Math.floor(Date.now() / 1000) } = {}) {
   const raw = body === undefined ? '' : JSON.stringify(body)
-  const headers = await signRequest({ privateKey: HUB.privateKey, method, path, query: '', body: raw, timestamp, nonce: `rc-${Date.now()}-${++n}` })
+  const headers = await signRequest({ privateKey: HUB.privateKey, audience: 'srv-1', method, path, query: '', body: raw, timestamp, nonce: `rc-${Date.now()}-${++n}` })
   return () => new Request(`http://box.test${path}`, { method, headers, body: raw || undefined })
 }
 async function send(server, method, path, body, opts) {

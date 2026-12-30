@@ -435,7 +435,7 @@ describe('posture reaches basecamp', () => {
     const headers = new Headers({ 'content-type': 'application/json' })
     if (key) {
       for (const [k, v] of Object.entries(await signRequest({
-        privateKey: key, method: 'POST', path, body: payload,
+        privateKey: key, audience: CONFIG.serverId, method: 'POST', path, body: payload,
         timestamp: Math.floor(Date.now() / 1000), nonce: `posture-${++nonces}`,
       }))) headers.set(k, v)
     }

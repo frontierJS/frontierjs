@@ -163,7 +163,7 @@ The full hazard catalog for `@frontierjs/conduit`, moved out of `CLAUDE.md`. The
   values of 8 characters and up: a signer's `v=2` would rewrite every `2` in the
   data. Bytes and stream chunks are not scrubbed.
 - **The HMAC signs the query, and the version is in the signature value.** The
-  canonical string is six lines and the third is the query: pairs sorted, RFC
+  canonical string is eight lines and the third is the query: pairs sorted, RFC
   3986 encoded, empty when there is none. It signed the pathname alone until
   `FJS-678`, so a captured `GET /transfer?to=alice` verified unchanged against
   `?to=mallory` and a receiver could not include the query even if it wanted to.

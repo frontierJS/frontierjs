@@ -544,7 +544,7 @@ test('directives: a bag with no { $auth } comes back as itself', function () {
 
 /* ── The vectors ───────────────────────────────────────────────────── */
 /*
- * `fixtures/directive-vectors.json` holds the cases every reader of the `$`
+ * `spec/directives/vectors.json` holds the cases every reader of the `$`
  * convention is graded against (`FJS-D2528`); junction's bridge reads the same
  * file. This is the kit's half: the split, the value grammars, and the reports
  * a boundary refuses on. A `needs: window` case is a refusal only a host that
@@ -552,7 +552,7 @@ test('directives: a bag with no { $auth } comes back as itself', function () {
  * passes the value on and reports nothing.
  */
 
-const VECTORS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'directive-vectors.json'), 'utf8'))
+const VECTORS = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'spec', 'directives', 'vectors.json'), 'utf8'))
 
 // Key order is not part of the answer: a bag is a map.
 const canon = (v) =>

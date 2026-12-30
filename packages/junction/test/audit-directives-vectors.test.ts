@@ -179,7 +179,7 @@ describe('a directive VALUE the grammar does not admit is refused by name, as an
 
 // ─── The shared vectors ───────────────────────────────────────────────────
 //
-// `packages/toolbelt/test/fixtures/directive-vectors.json` is one set of cases
+// `spec/directives/vectors.json` is one set of cases
 // for every reader of the `$` convention (`FJS-D2528`). Toolbelt's spec grades
 // the kit against it; this grades the request boundary, which is where a
 // refusal is a status and `errors` naming each `parameter`, and where the window the kit
@@ -202,7 +202,7 @@ interface Vector {
 }
 
 const vectors = JSON.parse(
-  readFileSync(join(import.meta.dir, '..', '..', 'toolbelt', 'test', 'fixtures', 'directive-vectors.json'), 'utf8'),
+  readFileSync(join(import.meta.dir, '..', '..', '..', 'spec', 'directives', 'vectors.json'), 'utf8'),
 ) as { count: number, core: string[], transport: string[], window: { default: number, max: number }, cases: Vector[] }
 
 // A navigation and the write direction are not a request this boundary answers.

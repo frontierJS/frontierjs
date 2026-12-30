@@ -220,7 +220,7 @@ async function race(second) {
     { docker: m.docker, log: { warn() {}, error() {} } })
   const post = async () => {
     const body = JSON.stringify({ app_id: 'app-1', source: { kind: 'git', repo: 'r' } })
-    const headers = await signRequest({ privateKey: hub.privateKey, method: 'POST', path: '/build', body,
+    const headers = await signRequest({ privateKey: hub.privateKey, audience: 's', method: 'POST', path: '/build', body,
       timestamp: Math.floor(Date.now() / 1000), nonce: `n${++nonce}` })
     return server.handle(new Request('http://o.test/build', { method: 'POST', headers, body }))
   }
@@ -271,4 +271,88 @@ test('a source path that is a link out of the clone is refused by name', async (
     .catch(e => e.message)
   expect(said).toContain('sub is a link that leads outside')
   expect(existsSync(`${outside}/Dockerfile.basecamp`)).toBe(false)
+})
+
+// ─── a pull that names a digest ──────────────────────────────────────────────
+
+const ASKED = 'sha256:' + 'aa'.repeat(32)
+const MOVED = 'sha256:' + 'bb'.repeat(32)
+
+/** A daemon under a registry whose tag now names MOVED. `brings` is the pull
+ *  that lands ASKED: by digest, by tag, or neither. */
+async function movedTagPull({ held = false, brings = null }) {
+  let holdsIt = held
+  const m = machine((argv) => {
+    if (argv[1] === 'pull') {
+      const byDigest = argv[2].includes('@')
+      if (brings === (byDigest ? 'digest' : 'tag')) holdsIt = true
+      return byDigest && brings !== 'digest' ? { exitCode: 1, stderr: 'manifest unknown' } : {}
+    }
+    if (argv[1] !== 'image') return
+    if (argv.at(-1) !== ASKED) return { stdout: MOVED }
+    return holdsIt ? { stdout: ASKED } : { exitCode: 1 }
+  })
+  const res = await m.docker.pull({ image: 'ghcr.io/x/y:latest', digest: ASKED }).catch(e => ({ refused: e.message }))
+  return { res, pulls: m.argv().filter(c => c.startsWith('docker pull')) }
+}
+
+test('a digest the registry still has is pulled by that digest', async () => {
+  const { res, pulls } = await movedTagPull({ brings: 'digest' })
+  expect(res).toEqual({ digest: ASKED })
+  expect(pulls).toEqual([`docker pull ghcr.io/x/y@${ASKED}`])
+})
+test('a digest only the tag can bring is answered once the daemon holds it', async () => {
+  const { res, pulls } = await movedTagPull({ brings: 'tag' })
+  expect(res).toEqual({ digest: ASKED })
+  expect(pulls).toEqual([`docker pull ghcr.io/x/y@${ASKED}`, 'docker pull ghcr.io/x/y:latest'])
+})
+test('a tag that moved past the asked digest is refused, naming both', async () => {
+  const { res } = await movedTagPull({})
+  expect(res.refused).toContain(ASKED)
+  expect(res.refused).toContain(MOVED)
+})
+test('a held digest is answered without a pull', async () => {
+  const { res, pulls } = await movedTagPull({ held: true })
+  expect(res).toEqual({ digest: ASKED })
+  expect(pulls).toEqual([])
+})
+
+// ─── where a site installs ───────────────────────────────────────────────────
+
+/** An API App's site/, published from a checkout holding `files`. */
+async function publishedInstall(path, files = []) {
+  const m = machine((argv) => {
+    if (argv.includes('--deploy')) return { stdout: 'https://s.k.workers.dev\n' }
+    if (argv.some(a => a.startsWith('label=fjs.app='))) return { stdout: 'fjs-app-1\n' }
+  })
+  const dir = `${m.workDir}/app-1.release`
+  const at  = path ? `${dir}/${path}` : dir
+  mkdirSync(`${at}/site/config`, { recursive: true })
+  writeFileSync(`${at}/site/config/vite.config.js`, '')
+  writeFileSync(`${at}/package.json`, '{}')
+  for (const file of files) writeFileSync(`${dir}/${file}`, '')
+  mkdirSync(`${dir}.db`)
+  writeFileSync(`${dir}.db/main.db`, '')
+  await m.docker.sitePublish({ appId: 'app-1', source: { kind: 'git', repo: 'r', ...(path ? { path } : {}) },
+    branch: 'main', commit: COMMIT, token: 't', accountId: 'a', app: { volumePath: '/db', env: {} } }).catch(() => {})
+  return m.argv().find(c => c.startsWith('docker run') && c.includes(' install'))
+}
+
+test('an app site publish installs where the app manifest is', async () => {
+  expect(await publishedInstall('apps/kos')).toContain('-w /src/apps/kos ')
+})
+test('an app at the repository root installs at /src', async () => {
+  expect(await publishedInstall(null)).toContain('-w /src ')
+})
+test('a workspace member whose lockfile is at the checkout root installs frozen', async () => {
+  expect(await publishedInstall('apps/kos', ['bun.lock'])).toEndWith('bun install --frozen-lockfile')
+})
+test('a checkout with no lockfile installs unfrozen', async () => {
+  expect(await publishedInstall('apps/kos')).toEndWith('bun install')
+})
+test('a site preview with a source path installs in that folder', async () => {
+  const m = machine()
+  await m.docker.sitePreview({ appId: 'app-1', source: { kind: 'git', repo: 'r', path: 'apps/kos' },
+    branch: 'draft', alias: 'spring', token: 't', accountId: 'a' }).catch(() => {})
+  expect(m.argv().find(c => c.includes(' install'))).toContain('-w /src/apps/kos ')
 })

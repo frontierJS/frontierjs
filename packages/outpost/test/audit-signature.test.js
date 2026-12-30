@@ -43,7 +43,7 @@ describe('FINDING — replay after the nonce is forgotten', () => {
     // The sender's clock is 300s ahead — inside the ±300s tolerance, so this
     // is a legitimate request as the verifier grades it.
     const signed = await signRequest({
-      privateKey: HUB.privateKey, method: 'POST', path: '/exec', body: payload,
+      privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'POST', path: '/exec', body: payload,
       timestamp: T0 + 300, nonce: 'audit-nonce-1',
     })
     const hit = () => handle(new Request('http://outpost.test/exec', {
@@ -93,7 +93,7 @@ describe('FINDING — /exec timeout_s: 0 disables the bound', () => {
     const { handle } = createOutpostServer(CONFIG, { docker, log: quiet })
     const payload = JSON.stringify({ command: 'sleep 1', timeout_s: 0 })
     const signed  = await signRequest({
-      privateKey: HUB.privateKey, method: 'POST', path: '/exec', body: payload,
+      privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'POST', path: '/exec', body: payload,
       timestamp: Math.floor(Date.now() / 1000), nonce: 'audit-timeout-0',
     })
     await handle(new Request('http://outpost.test/exec', {
@@ -139,7 +139,7 @@ describe('HOLDS — what a page on 8181 can do to the command port (FJS-D345)', 
   test('a signature over the same path and body, but for another method, does not verify', async () => {
     const payload = JSON.stringify({ command: 'id' })
     const signed  = await signRequest({
-      privateKey: HUB.privateKey, method: 'PUT', path: '/exec', body: payload,
+      privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'PUT', path: '/exec', body: payload,
       timestamp: Math.floor(Date.now() / 1000), nonce: 'audit-method',
     })
     const { handle } = server()
@@ -152,7 +152,7 @@ describe('HOLDS — what a page on 8181 can do to the command port (FJS-D345)', 
   test('a signed body that arrives one byte different is refused', async () => {
     const payload = JSON.stringify({ command: 'id' })
     const signed  = await signRequest({
-      privateKey: HUB.privateKey, method: 'POST', path: '/exec', body: payload,
+      privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'POST', path: '/exec', body: payload,
       timestamp: Math.floor(Date.now() / 1000), nonce: 'audit-body',
     })
     const { handle } = server()
@@ -168,7 +168,7 @@ describe('HOLDS — what a page on 8181 can do to the command port (FJS-D345)', 
     const { handle } = server()
     for (const ts of [now - 301, now + 301]) {
       const payload = JSON.stringify({ command: 'id' })
-      const signed  = await signRequest({ privateKey: HUB.privateKey, method: 'POST', path: '/exec', body: payload, timestamp: ts, nonce: `audit-skew-${ts}` })
+      const signed  = await signRequest({ privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'POST', path: '/exec', body: payload, timestamp: ts, nonce: `audit-skew-${ts}` })
       const res = await handle(new Request('http://outpost.test/exec', {
         method: 'POST', headers: { 'content-type': 'application/json', ...signed }, body: payload,
       }))
@@ -199,7 +199,7 @@ describe('FJS-1861 — an unsigned body is not read', () => {
     const T0 = 1_800_000_000
     setSystemTime(new Date(T0 * 1000))
     const { handle } = server()
-    const signed = await signRequest({ privateKey: HUB.privateKey, method: 'POST', path: '/exec', body: '', timestamp: T0 - 4000, nonce: 'stale-1' })
+    const signed = await signRequest({ privateKey: HUB.privateKey, audience: CONFIG.serverId, method: 'POST', path: '/exec', body: '', timestamp: T0 - 4000, nonce: 'stale-1' })
     const { pulled, req } = watched()
     expect((await handle(req(signed))).status).toBe(401)
     expect(pulled.n).toBeLessThan(5)  // the Request primes one chunk; a read-through pulls all 51

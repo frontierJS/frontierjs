@@ -2766,6 +2766,69 @@ describe('skill-pointer', () => {
 })
 
 
+describe('spec-rule-id', () => {
+
+  // An id nobody issued reads exactly like one that resolves. Each failure is
+  // beside the clean tree it was made from, so a rule that stopped reading
+  // `spec/` would fail the first test rather than pass them all.
+
+  const entry = (name, text, cases) => ({
+    [`spec/${name}/README.md`]: text,
+    ...(cases ? { [`spec/${name}/vectors.json`]: JSON.stringify({ count: cases.length, cases }) } : {}),
+  })
+  const envelope = 'r[envelope.window.total]\n`total` is the count.\n\nr[envelope.window.hasMore]\nWhether a row lies past it.\n'
+  const errors   = 'r[errors.body.data]\nThe payload, at `data.errors` on a 422. See `envelope.window.total` and `envelope.window`.\n'
+
+  test('ids issued once, a citation of a rule or of its group, and a case naming one are clean', () => {
+    const root = tree('spec-rule-ok', {
+      ...entry('envelope', envelope, [{ id: 'counted', rule: 'envelope.window.total' }, { id: 'untagged' }]),
+      ...entry('errors', errors),
+    })
+    expect(only(root, 'spec-rule-id', { scope: 'repo' }).findings).toEqual([])
+  })
+
+  test('an id issued twice is an error on the second', () => {
+    const root = tree('spec-rule-twice', entry('envelope', envelope + '\nr[envelope.window.total]\nAgain.\n'))
+    const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].severity).toBe('error')
+    expect(findings[0].line).toBe(7)
+    expect(findings[0].message).toMatch(/issued twice/)
+  })
+
+  test('an id outside the form is named with what is wrong with it', () => {
+    const root = tree('spec-rule-form', entry('envelope',
+      'r[errors.body.data]\nx\n\nr[envelope]\nx\n\nr[envelope.end-cursor]\nx\n\nr[envelope.Window]\nx\n'))
+    const said = only(root, 'spec-rule-id', { scope: 'repo' }).findings.map(f => f.message)
+    expect(said).toHaveLength(4)
+    expect(said[0]).toMatch(/starts with `errors`/)
+    expect(said[1]).toMatch(/no rule in it/)
+    expect(said[2]).toMatch(/`end-cursor`/)
+    expect(said[3]).toMatch(/`Window`/)
+  })
+
+  test('a citation of a rule nobody issues is an error on the citing entry', () => {
+    const root = tree('spec-rule-dead', {
+      ...entry('envelope', envelope),
+      ...entry('errors', errors + '\nAs `envelope.window.count` says.\n'),
+    })
+    const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].file).toMatch(/spec\/errors\/README\.md$/)
+    expect(findings[0].message).toMatch(/`envelope\.window\.count`/)
+  })
+
+  test('a case naming a rule nobody issues is an error on the vectors file', () => {
+    const root = tree('spec-rule-case', entry('envelope', envelope, [{ id: 'gone', rule: 'envelope.window.count' }]))
+    const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].file).toMatch(/spec\/envelope\/vectors\.json$/)
+    expect(findings[0].message).toMatch(/`gone`.*`envelope\.window\.count`/)
+  })
+
+})
+
+
 describe('threat-row', () => {
 
   // A renamed suite leaves a THREATS.md row reading as proved. Each failure

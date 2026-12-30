@@ -171,6 +171,7 @@ Match the file you are in first. The code rules load from `.claude/rules/code-st
 - **Starting cold** → `HANDOFF.md`.
 - **What is wrong** → `ISSUES.md` (closed rows age out to `ISSUES_ARCHIVE.md`). **What to work on next** → `fli next`.
 - **What is settled** → `DECISIONS.md`; check it before relitigating. **What waits on the owner** → `fli decisions`; write the options into the question's bullet (`**A** — …`, `**Recommend X** — why`) rather than answering in chat.
+- **What any implementation answers** → `spec/`, one folder per contract: the rules and their `vectors.json`, which junction, sierra and toolbelt tests read. A change to the envelope, the error body or a `$` parameter moves the entry and its cases with it.
 - **What is not started** → `IDEAS/`, never cited as behavior; `IDEAS/overview.md` ranks it.
 - **Mental model, axioms, defined words** → `ARCHITECT.md`, `PHILOSOPHY.md`, `VOCABULARY.md`. **How to know something is true** → `VERIFYING.md`.
 - **Testing, CI, ports, consistency, threats** → `docs/TESTING.md`, `docs/CI.md`, `docs/PORTS.md`, `docs/CONSISTENCY.md`, `THREATS.md`. **The workspace, read rather than described** → `fli ws:atlas` (`--as=report` is the runbook).

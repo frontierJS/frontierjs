@@ -74,7 +74,7 @@ export function fakeDaemon(initial = {}, { dials = 7300, refuses = [], copies = 
     }
     if (verb === 'run' && rest.includes('--entrypoint') && rest[rest.indexOf('--entrypoint') + 1] === 'sh') {
       const script = rest[rest.indexOf('-c') + 1]
-      if (script.startsWith('ls -1')) return ok(copies.join('\n'))
+      if (script.startsWith('find ')) return ok(copies.map(c => `/fjs-volume/pre-migrate/${c}`).join('\n'))
       log.push(`restore ${rest[rest.length - 2].split('/').pop()} over ${rest[rest.length - 1].split('/').pop()}`)
       if (refuses.includes('restore')) return no('cp: disk full')
       return ok()

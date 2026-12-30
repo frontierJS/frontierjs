@@ -1,5 +1,5 @@
 {
-  "about": "Conformance cases for the result envelope (IDEAS/spec-envelope.md, spine entry 7) and for the answer-level rules of Directives (IDEAS/spec-directives.md § 6). The origin of these cases; the prose states the rules and does not restate them. Read by junction's envelope-vectors.test.ts (the owner's functions, then a real app over HTTP, the browser client and the socket) and by sierra's envelope-vectors.test.js (FJS-D2528).",
+  "about": "Conformance cases for the result envelope (spec/envelope/README.md) and for the answer-level rules of Directives (spec/directives/README.md § 6). The origin of these cases; the prose states the rules and does not restate them. Read by junction's envelope-vectors.test.ts (the owner's functions, then a real app over HTTP, the browser client and the socket) and by sierra's envelope-vectors.test.js (FJS-D2644).",
   "count": 73,
   "members": {
     "always": ["kind", "object", "data", "errors"],

@@ -618,6 +618,14 @@ export function ifBlock(anchor?: any, condFn?: any, blocks?: any, noAnchor?: any
  * @param {boolean}  noAnchor  True when anchor is the parent element (root)
  */
 export function keyBlock(anchor: Comment, keyFn: Function, makeBlock: Function, noAnchor: boolean): void;
+/**
+ * `{@render name(args)}` where `name` is a prop or a variable: a snippet that
+ * is replaced takes the old one's content with it, as `<C/>` does. Read once,
+ * a snippet handed over after mount never appeared and a swapped one stayed.
+ * A null draws nothing, except that a `{@render name()}` with no `?.` still
+ * throws at mount, where the name was never given.
+ */
+export function renderSnippet(anchor?: any, read?: any, draw?: any, optional?: any): void;
 /** Resolve when every `{#await}` a server render started, and every one its
  *  settled branches started in turn, has mounted its branch; null when none
  *  is pending, so a render with no `{#await}` never yields — a yield lets an

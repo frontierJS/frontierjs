@@ -378,6 +378,7 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             moves: any[];
         }>;
         exclusive(appId: any, fn: any): any;
+        hold: (state: any) => () => void;
         drain(timeoutMs?: number): Promise<{
             drained: any;
             pending: any[];

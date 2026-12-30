@@ -1,6 +1,6 @@
 {
-  "about": "What a refusal answers: the origin of the error body's conformance cases (IDEAS/spec-errors.md, FJS-D2534 to FJS-D2540). The body is a profile of RFC 9457, sent as application/problem+json. Read by packages/junction/test/error-vectors.test.ts at the owner and against a real app over HTTP and as a socket frame. A case this file states and an implementation answers otherwise is fixed in the implementation or argued in the spec, never loosened in a reader.",
-  "count": 80,
+  "about": "What a refusal answers: the origin of the error body's conformance cases (spec/errors/README.md, FJS-D2534 to FJS-D2540). The body is a profile of RFC 9457, sent as application/problem+json. Read by packages/junction/test/error-vectors.test.ts at the owner and against a real app over HTTP and as a socket frame. A case this file states and an implementation answers otherwise is fixed in the implementation or argued in the spec, never loosened in a reader.",
+  "count": 103,
   "members": {
     "always": ["type", "title", "status", "detail", "kind", "retryable"],
     "sometimes": ["instance", "errors", "value", "max", "available", "data"]
@@ -10,6 +10,7 @@
     "pointers": "path is a place in the request body as a list of keys and indexes; pointer is the RFC 6901 string the body states for it.",
     "kinds": "What a status says when its thrower names no kind. given.retryable is what the thrower said of this request, absent when it said nothing.",
     "thrown": "A value raised inside the host, and the body it becomes before anything is withheld. refusal is one of the host's own refusals by status. error is a foreign failure object carrying those properties. value is anything else that was thrown. issues entries are { path, message } for the body and { parameter, message } for the query.",
+    "faults": "Every fault kind and the three answers about it: whether the same request could succeed, whether it says the other side is unwell (what a circuit breaker counts), and who acts: the caller is the program that sent the request, the user the person behind it, the operator runs one of the two ends. The first twelve are answers a host gives a caller and the rest are calls a host made to another system.",
     "said": "What may be said of a failure outside development. instance is the correlation id of the request.",
     "requests": "A request to the app of dataset, and what answers. headers are response headers that must be present; every refusal is also sent as application/problem+json. The body is graded without instance, which a refusal carries wherever its request was given a correlation id. wire names the wires a case is asked on, both when absent."
   },
@@ -48,6 +49,32 @@
     { "id": "kind-599",            "given": { "status": 599 },                    "kind": "internal",        "retryable": false, "title": "Server Error",           "why": "a 5xx with no kind of its own is this app's" },
     { "id": "kind-500-retryable",  "given": { "status": 500, "retryable": true }, "kind": "internal",        "retryable": true,  "title": "Internal Server Error",  "why": "what the thrower says of this request outranks the kind's own answer" }
   ],
+  "faults": [
+    { "id": "fault-invalid_request",    "kind": "invalid_request",   "retryable": false, "unwell": false, "audience": "caller" },
+    { "id": "fault-unauthenticated",    "kind": "unauthenticated",   "retryable": false, "unwell": false, "audience": "user" },
+    { "id": "fault-forbidden",          "kind": "forbidden",         "retryable": false, "unwell": false, "audience": "user" },
+    { "id": "fault-not_found",          "kind": "not_found",         "retryable": false, "unwell": false, "audience": "caller" },
+    { "id": "fault-contended",          "kind": "contended",         "retryable": true,  "unwell": false, "audience": "caller" },
+    { "id": "fault-duplicate",          "kind": "duplicate",         "retryable": false, "unwell": false, "audience": "user" },
+    { "id": "fault-refused",            "kind": "refused",           "retryable": false, "unwell": false, "audience": "user" },
+    { "id": "fault-rate_limited",       "kind": "rate_limited",      "retryable": true,  "unwell": false, "audience": "caller" },
+    { "id": "fault-timeout",            "kind": "timeout",           "retryable": true,  "unwell": true,  "audience": "caller" },
+    { "id": "fault-unavailable",        "kind": "unavailable",       "retryable": true,  "unwell": true,  "audience": "caller" },
+    { "id": "fault-not_implemented",    "kind": "not_implemented",   "retryable": false, "unwell": false, "audience": "caller" },
+    { "id": "fault-internal",           "kind": "internal",          "retryable": false, "unwell": true,  "audience": "operator" },
+    { "id": "fault-target_not_found",   "kind": "target_not_found",  "retryable": false, "unwell": false, "audience": "operator" },
+    { "id": "fault-connection_failed",  "kind": "connection_failed", "retryable": true,  "unwell": true,  "audience": "operator" },
+    { "id": "fault-auth_failed",        "kind": "auth_failed",       "retryable": false, "unwell": false, "audience": "operator" },
+    { "id": "fault-server_error",       "kind": "server_error",      "retryable": true,  "unwell": true,  "audience": "operator" },
+    { "id": "fault-stream_error",       "kind": "stream_error",      "retryable": false, "unwell": false, "audience": "operator" },
+    { "id": "fault-client_error",       "kind": "client_error",      "retryable": false, "unwell": false, "audience": "caller" },
+    { "id": "fault-invalid_response",   "kind": "invalid_response",  "retryable": false, "unwell": false, "audience": "operator" },
+    { "id": "fault-circuit_open",       "kind": "circuit_open",      "retryable": true,  "unwell": false, "audience": "caller" },
+    { "id": "fault-overloaded",         "kind": "overloaded",        "retryable": true,  "unwell": false, "audience": "caller" },
+    { "id": "fault-redirected",         "kind": "redirected",        "retryable": false, "unwell": false, "audience": "operator" },
+    { "id": "fault-aborted",            "kind": "aborted",           "retryable": true,  "unwell": false, "audience": "caller" }
+  ],
+
   "thrown": [
     { "id": "a-refusal",
       "thrown": { "refusal": { "status": 404, "message": "gone" } },

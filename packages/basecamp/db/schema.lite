@@ -2046,7 +2046,10 @@ model App {
   project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   name          String      @trim @length(1, 80)
-  slug          String      @trim @length(1, 64) @immutable
+  // The label a static App answers on, so only what a hostname can carry: the
+  // Outpost refuses any other at activation.
+  slug          String      @trim @immutable
+                            @regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "lowercase letters, digits and '-', starting and ending with a letter or digit, 63 characters at most")
   kind          AppKind     @default(container)
   // What the machine last reported — a deploy and a removal write it by naming
   // the column; a form that offered it would let a person claim `running`.

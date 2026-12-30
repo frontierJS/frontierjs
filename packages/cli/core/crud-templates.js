@@ -176,7 +176,9 @@ export function listPage(o) {
 
   const newButton = o.gate
     ? `<Button href="${o.basePath}create/" disabled={!canCreate}>${o.newLabel}</Button>`
-    : `<Button href="${o.basePath}create/">${o.newLabel}</Button>`
+    : `{#if ${o.res}.offers('create') && ${o.res}.can('create', session.level)}
+      <Button href="${o.basePath}create/">${o.newLabel}</Button>
+    {/if}`
 
   const rowDelete = o.rowDelete
     ? `

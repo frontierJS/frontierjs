@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import * as acorn from 'acorn'
 import { compile } from '../src/compiler.js'
 import * as runtime from '../src/runtime.js'
+import { quietSource } from '../src/clock.js'
 import { renderComponent } from '../src/render-component.js'
 import { EXAMPLES } from '../example/examples.js'
 
@@ -298,6 +299,21 @@ describe('|debounce belongs to its owner', () => {
 })
 
 describe('$.sleep (FJS-D2063)', () => {
+  it('a server render answers it on the next turn, so a poll lets I/O in', async () => {
+    let turns = 0
+    let io = false
+    setTimeout(() => { io = true })
+    while (!io && turns < 10_000) { turns++; await new Promise((done) => quietSource.after(5000, done, '$.sleep')) }
+    expect(io).toBe(true)
+  })
+
+  it('a server render cancels one that is still pending', async () => {
+    let fired = false
+    quietSource.after(5000, () => { fired = true }, '$.sleep')()
+    await new Promise((done) => setTimeout(done, 5))
+    expect(fired).toBe(false)
+  })
+
   it('resolves inside an async handler only once the clock passes ms', async () => {
     const v = virtualClock(0)
     clock.use(v)

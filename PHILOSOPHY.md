@@ -248,7 +248,7 @@ more from less knowledge.
 *(Axiom 1 pointed at the prose. `VERIFYING.md` records why: anything hand-maintained
 drifts, documents included.)*
 
-**Every document sits on one of four tiers, and the tier decides what a sentence
+**Every document sits on one of five tiers, and the tier decides what a sentence
 may say.**
 
 - **Guiding** — `PHILOSOPHY.md`, `ARCHITECT.md`, `VOCABULARY.md`, `VERIFYING.md`,
@@ -258,6 +258,11 @@ may say.**
   principle is not yet true about, and belongs in the register. A principle
   is true on the day it is written and on the day the code catches up; a number
   is true for an afternoon.
+- **Specification** — `spec/`, one folder per entry (`FJS-D2644`). What any
+  implementation answers, FrontierJS being one: the rules of one contract with
+  its cases beside them as data. A rule carries an id and is cited by it
+  (`FJS-D2646`). The cases are the origin, and a rule no case pins says so. No dates, no maturity words, no defect ids; a ruling may be
+  cited. Where FrontierJS stands against an entry is an assessment.
 - **Register** — `DECISIONS.md`, `ISSUES.md`. Dated and cited. A defect row is
   amended in place, and a closed one is archived verbatim. A ruling that has been
   replaced is deleted once its citations and any reason still worth having have
@@ -276,8 +281,8 @@ may say.**
   package's design notes. Carries a `status` and a date in its frontmatter and
   is never cited as behavior, whatever its status.
 
-**Precedence is stated once.** Invariant, then ruling, then map, then package
-document, then assessment. A ruling that must override an invariant amends the
+**Precedence is stated once.** Invariant, then ruling, then specification, then
+map, then package document, then assessment. A ruling that must override an invariant amends the
 invariant in the same commit or does not land. Where two documents of one tier
 disagree, the one with the later date wins and the earlier is corrected; an earlier
 ruling is folded into the later one.

@@ -680,6 +680,51 @@ describe('bind: to a member expression', () => {
     }
   })
 
+  // An `{@const}` holds a piece of the object, so a write through it lands and
+  // notifies nobody: `{home.city}` and `{user.home.city}` both stayed as they were.
+  const type = async (src, name) => {
+    const c = mount(await build(src, name))
+    const input = c.querySelector('input')
+    input.value = 'typed'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    $rt.flushSync()
+    const seen = [...c.querySelectorAll('b')].map((b) => b.textContent)
+    c.remove()
+    return seen
+  }
+  const USER = `<script>let user = { home: { city: 'x', tags: [{ n: 'x' }] } }</script>`
+  const ROWS = `<script>let rows = [{ at: { n: 'x' } }]</script>`
+
+  it.each([
+    ['a {@const}', `${USER}{#if user}{@const home = user.home}<input bind:value={home.city}><b>{home.city}</b><b>{user.home.city}</b>{/if}`],
+    ['a {@const} of a {@const}', `${USER}{#if user}{@const home = user.home}{@const tag = home.tags[0]}<input bind:value={tag.n}><b>{tag.n}</b><b>{home.tags[0].n}</b>{/if}`],
+    ['a pattern', `${USER}{#if user}{@const { home } = user}<input bind:value={home.city}><b>{home.city}</b><b>{user.home.city}</b>{/if}`],
+    ['a {@const} of a row', `${ROWS}{#each rows as row}{@const at = row.at}<input bind:value={at.n}><b>{at.n}</b>{/each}<b>{rows[0].at.n}</b>`],
+    ['a row of a {@const}', `${USER}{#if user}{@const tags = user.home.tags}{#each tags as tag}<input bind:value={tag.n}><b>{tag.n}</b>{/each}<b>{user.home.tags[0].n}</b>{/if}`],
+  ])('notifies the let behind %s', async (shape, src) => {
+    expect(await type(src, `Alias${shape.replace(/\W/g, '')}.mesa`)).toEqual(['typed', 'typed'])
+  })
+
+  it('reads an inner row by its own list when it takes the outer row\'s name', async () => {
+    const { analysis, result } = await compile(
+      `<script>let xs = [1]\n let o = { q: [{ n: 'x' }] }</script>{#each xs as x}{#each o.q as x}<input bind:value={x.n}>{/each}{/each}`)
+    expect(analysis.errors).toEqual([])
+    expect(result).toContain('$$runtime.set($$sig_o, $$runtime.get($$sig_o), true)')
+  })
+
+  it.each([
+    ['a derived const', `<script>let user = { n: 'x' }\n const me = user</script><input bind:value={me.n}>`, /`const me` is derived/],
+    ['a {@const} of a derived const', `<script>let user = { n: 'x' }\n const me = user</script>{#if me}{@const it = me}<input bind:value={it.n}>{/if}`, /'it' is read from `me`, and `const me` is derived/],
+    ['a {@const} of a new object', `${USER}{#if user}{@const copy = { ...user }}<input bind:value={copy.n}>{/if}`, /'copy' is a \{@const\} of `\{ \.\.\.user \}`/],
+    ['a snippet parameter', `${USER}{#snippet field(at)}<input bind:value={at.city}>{/snippet}{@render field(user.home)}`, /'at' is handed in by the block around it/],
+    ['a {:then} value', `<script>let wait = Promise.resolve({ n: 'x' })</script>{#await wait}{:then got}<input bind:value={got.n}>{/await}`, /'got' is handed in by the block around it/],
+  ])('refuses %s, on every target', async (shape, src, says) => {
+    for (const target of [undefined, 'server']) {
+      const { analysis } = await compileSource(src, { filename: 'T.mesa', css: false, target })
+      expect(analysis.errors.join('\n'), target ?? 'dom').toMatch(says)
+    }
+  })
+
   it('takes any member path as the list, nested brackets included', async () => {
     const { analysis, result } = await compile(
       `<script>let boards = [[{ items: [] }]]\n let at = [0]</script>{#each boards[at[0]][0]?.items as todo}<input type="checkbox" bind:checked={todo.done}>{/each}`)

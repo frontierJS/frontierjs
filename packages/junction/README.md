@@ -2225,7 +2225,7 @@ const hook = await app.webhooks.register(
 // hook.secret — show once; the receiver stores this to verify signatures
 ```
 
-Every delivery is signed with `@frontierjs/toolbelt/signature` under the `X-Webhook` prefix — `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Nonce` — over the method, path, query, timestamp, nonce and a hash of the body. The body is `{ id, event, timestamp, data }`; `id` is the delivery, stable across retries, and it is inside the signature where the `X-Webhook-Id` header is not — deduplicate on the body's. A receiver outside FrontierJS verifies with `verifyRequest({ prefix: 'X-Webhook', … })`.
+Every delivery is signed with `@frontierjs/toolbelt/signature` under the `X-Webhook` prefix — `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Nonce` — over eight lines: the method, path, query, service method, timestamp, nonce, a hash of the body and the audience, where a delivery leaves the service method and the audience empty. The body is `{ id, event, timestamp, data }`; `id` is the delivery, stable across retries, and it is inside the signature where the `X-Webhook-Id` header is not — deduplicate on the body's. A receiver outside FrontierJS verifies with `verifyRequest({ prefix: 'X-Webhook', … })`.
 
 **Receiving — a subscription** (`FJS-D1087`). The same scheme read the other way: a *subscriber* is the far side of a registration this app made, a *subscription* is this app's side of a registration a far app holds. The row carries the secrets the far app signs under, the route is `POST {apiPrefix}/webhooks/subscriptions/{id}`, and one `receive` says what to do:
 

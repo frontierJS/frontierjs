@@ -1,5 +1,5 @@
 {
-  "about": "What one bag of parameters means: which names are filters, which are directives, what each directive's value reads to, and which bags are refused. One set of cases for every reader of the $ convention (FJS-D2528): toolbelt's /directives and /query, read by test/specs/directives.spec.js; junction's bridge, read by packages/junction/test/audit-directives-vectors.test.ts over HTTP and the internal path; sierra's router, read by packages/sierra/test/page-query.test.js for the surface: url cases. A case any reader gets wrong is added here, so the others are asked it too. The prose is IDEAS/spec-directives.md.",
+  "about": "What one bag of parameters means: which names are filters, which are directives, what each directive's value reads to, and which bags are refused. One set of cases for every reader of the $ convention (FJS-D2644): toolbelt's /directives and /query, read by test/specs/directives.spec.js; junction's bridge, read by packages/junction/test/audit-directives-vectors.test.ts over HTTP and the internal path; sierra's router, read by packages/sierra/test/page-query.test.js for the surface: url cases. A case any reader gets wrong is added here, so the others are asked it too. The prose is spec/directives/README.md.",
 
   "count": 110,
 
