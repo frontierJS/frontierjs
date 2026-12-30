@@ -17,11 +17,11 @@ import { otherRunIsLive } from '../domain/job/singleton.ts'
 
 export default defineJob({
   handler: async (ctx) => {
-    const { app } = runsAsApp(ctx, 'release-sweep')
+    const { app, db } = runsAsApp(ctx, 'release-sweep')
     if (otherRunIsLive(ctx, 'release-sweep')) return
     const failed = await sweepStuckReleases(app)
     if (failed.length) console.warn(`[release-sweep] failed ${failed.length} release(s) no job was left running: ${failed.join(', ')}`)
-    const settled = await settleCutOffRuns(app)
+    const settled = await settleCutOffRuns(app, db)
     if (settled.length) console.warn(`[release-sweep] settled ${settled.length} run(s) a stopped process left in progress: ${settled.join(', ')}`)
   },
   // The fleet's own minute, as before the move: a slower sweep adds its whole

@@ -43,6 +43,7 @@ test('a WeakMap is refused', () => refused({ m: new WeakMap() }, 'data.m'))
 test('an instance whose state is all private is refused', () => refused({ token: new Token() }, 'data.token'))
 test('a URL is refused, as a Date is', () => refused({ link: new URL('https://example.com/a') }, 'data.link'))
 test('undefined in an array is refused, not turned into null', () => refused([1, undefined, 2], 'data[1]'))
+// biome-ignore lint/suspicious/noSparseArray: a sparse array is the input under test
 test('a hole in a nested array is refused', () => refused({ ids: [1, , 3] }, 'data.ids[1]'))
 })
 
@@ -54,7 +55,7 @@ async function post(stated: Record<string, unknown>) {
   const J: any = await junction()
   const seen: any[] = []
   let refused: string | null = null, id: string | undefined
-  const { app, jobs, port } = await mkApp({
+  const { port } = await mkApp({
     app: { system: { id: 'system', userType: 'system', authMethod: 'created', isAdmin: true, role: 'system' } },
     setup: (app: any, jobs: any) => {
       jobs.handle('who', async (ctx: any) => { seen.push({ user: ctx.user?.id ?? null, tenant: app.tenant() ?? null }) })

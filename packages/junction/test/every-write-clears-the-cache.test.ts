@@ -2,7 +2,7 @@ import { test, expect, afterEach, afterAll } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { J, mkApp, http, ws, sleep, stopAll } from './request-path-kit.ts'
+import { J, mkApp, http, ws, stopAll } from './request-path-kit.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'jhunt-cache-'))
 afterEach(stopAll)

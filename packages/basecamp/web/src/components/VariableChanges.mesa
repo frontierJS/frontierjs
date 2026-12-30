@@ -44,7 +44,7 @@
 
 {#if changes.length}
   <Callout tone="warning" id="app-variable-changes"
-           title={`${changes.length} ${changes.length === 1 ? 'variable differs' : 'variables differ'} from the current release`}>
+           title={changes.length === 1 ? '1 variable differs from the current release' : `${changes.length} variables differ from the current release`}>
     <p>The app keeps the values it was released with. Deploy to apply these.</p>
     <ul>
       {#each changes as c (c.key)}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, junction, litestone, mk, sleep, tmp, until } from './kit.ts'
+import { cleanup, junction, litestone, mk, tmp, until } from './kit.ts'
 
 afterEach(cleanup)
 

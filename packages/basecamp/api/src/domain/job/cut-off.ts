@@ -14,17 +14,16 @@ const CUT_OFF = 'interrupted — Basecamp stopped before this finished'
 
 type DeadJob = { finished_at: number | null, data: Record<string, any> }
 
-/** Settle every row a dead job left in progress. Answers what it settled, for the log. */
-export async function settleCutOffRuns(app: App): Promise<string[]> {
+/** Settle every row a dead job left in progress, through the system client the job holds. Answers what it settled, for the log. */
+export async function settleCutOffRuns(app: App, sys: any): Promise<string[]> {
   return [
-    ...await settlePatches(app),
-    ...await settleProvisions(app),
+    ...await settlePatches(app, sys),
+    ...await settleProvisions(app, sys),
     ...settlePreviews(app),
   ]
 }
 
-async function settlePatches(app: App): Promise<string[]> {
-  const sys     = (app.db as any).asSystem()
+async function settlePatches(app: App, sys: any): Promise<string[]> {
   const settled = []
   const runIds  = [...deadJobs(app, 'server:patch'), ...deadJobs(app, 'maintenance:run')].map(j => j.data.runId)
   if (!runIds.length) return []
@@ -52,8 +51,7 @@ async function settlePatches(app: App): Promise<string[]> {
 // The row keeps its status, as it does at the job's own deadline: a machine may
 // well exist at the provider, and a person has to decide. What is owed is the
 // event that says the wait is over, once.
-async function settleProvisions(app: App): Promise<string[]> {
-  const sys     = (app.db as any).asSystem()
+async function settleProvisions(app: App, sys: any): Promise<string[]> {
   const settled = []
   for (const { data } of deadJobs(app, 'server:provision')) {
     const server = await sys.server.findFirst({ where: { id: data.serverId, status: 'provisioning' }, select: { id: true, providerServerId: true } })

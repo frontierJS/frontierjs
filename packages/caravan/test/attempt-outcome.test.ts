@@ -392,7 +392,7 @@ const ended = (jobs: any, id: string) =>
   until(() => { const j = jobs.find(id); return ['done', 'dead'].includes(j?.status) && j })
 
 test("a handler that acts for a deleted person is not run a second time as the system, when the job's own actor exists", async () => {
-  const { app, jobs } = await boot()
+  const { jobs } = await boot()
   const ranAs: unknown[] = []
   jobs.handle('digest', async (ctx: any) => {
     ranAs.push(ctx.user.id)

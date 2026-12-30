@@ -5,7 +5,7 @@
  * drive helpers, source maps and the small helpers beside them. FJS-5112.
  */
 import { describe, test, expect, afterAll } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, } from 'fs'
 import { execFileSync } from 'child_process'
 import { tmpdir } from 'os'
 import path from 'path'

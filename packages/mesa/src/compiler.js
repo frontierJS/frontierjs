@@ -9048,13 +9048,13 @@ export function bindProp(prop, node, element) {
     // Read the value from the sibling attribute. A quoted value with holes
     // (`value="item-{id}"`) is a template, as it is on the attribute itself.
     const valAttr = node.attributes.find((a) => a.name === 'value')
-    const valueOf = () => {
+    const groupValue = () => {
       if (!valAttr) return `${element.bindName()}.value`
       if (valAttr.type === 'exp') return unwrapExp(valAttr.raw)
       const text = valAttr.value ?? ''
       return text.includes('{') ? parseText(text).result : JSON.stringify(htmlEntitiesToText(text))
     }
-    const valExp = valueOf()
+    const valExp = groupValue()
     const rewrittenVal = ctx.accessors ? rewriteExpr(valExp, ctx.accessors) : valExp
     return {
       bind: xNode('bindGroup', { el: element.bindName(), getter, setter, valExp: rewrittenVal }, (w, n) => {

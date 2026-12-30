@@ -98,7 +98,7 @@ function outboxTable(client: OutboxClient): OutboxTable {
  * client belongs to no tenant and only the row can say whose work it is.
  */
 function sharedByTenants(client: OutboxClient): boolean {
-  try { return client.$tenancy?.strategy === 'row' } catch { return false }
+  return client.$tenancy?.strategy === 'row'
 }
 
 /**

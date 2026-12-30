@@ -1,5 +1,5 @@
 import { test, expect, afterEach } from 'bun:test'
-import { J, LS, mkApp, http, ws, sleep, stopAll } from './request-path-kit.ts'
+import { J, LS, mkApp, http, ws, stopAll } from './request-path-kit.ts'
 afterEach(stopAll)
 
 const DB_SCHEMA = (resolve: string) => `

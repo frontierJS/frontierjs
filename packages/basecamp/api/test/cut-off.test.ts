@@ -49,12 +49,12 @@ describe('a run cut off with its process', () => {
     const lost = await make(), going = await make()
     const app = withDead({ name: 'server:patch', data: { runId: lost.id } })
 
-    expect(await settleCutOffRuns(app)).toEqual([`maintenance run ${lost.id}`])
+    expect(await settleCutOffRuns(app, sys)).toEqual([`maintenance run ${lost.id}`])
     expect(await sys.maintenanceRun.findUnique({ where: { id: lost.id } })).toMatchObject({ status: 'failed', error: expect.stringContaining('interrupted') })
     expect((await sys.maintenanceRun.findUnique({ where: { id: going.id } })).status).toBe('running')
     expect((await events(server.id, 'patchFailed')).map((e: any) => e.message)).toEqual([expect.stringContaining('may still be drained')])
 
-    expect(await settleCutOffRuns(app)).toEqual([])
+    expect(await settleCutOffRuns(app, sys)).toEqual([])
   })
 
   test('a provisioning says so once, and the row waits for a person', async () => {
@@ -62,8 +62,8 @@ describe('a run cut off with its process', () => {
     await sys.server.transition(lost.id, 'provision')
     const app  = withDead(...[lost, up].map(s => ({ name: 'server:provision', data: { serverId: s.id } })))
 
-    expect(await settleCutOffRuns(app)).toEqual([`provisioning of ${lost.id}`])
-    expect(await settleCutOffRuns(app)).toEqual([])
+    expect(await settleCutOffRuns(app, sys)).toEqual([`provisioning of ${lost.id}`])
+    expect(await settleCutOffRuns(app, sys)).toEqual([])
     expect((await sys.server.findUnique({ where: { id: lost.id } })).status).toBe('provisioning')
     expect((await events(lost.id, 'provisionTimeout')).length).toBe(1)
     expect(await events(up.id, 'provisionTimeout')).toEqual([])
@@ -87,7 +87,7 @@ describe('a run cut off with its process', () => {
         { name: 'site:preview', data: { appId: 'app1', draft: 'lost' }, finished_at: Date.now() + 1_000 },
         { name: 'site:preview', data: { appId: 'app1', draft: 'saved-again' }, finished_at: Date.now() - 60_000 })
 
-      expect(await settleCutOffRuns(app)).toEqual(['preview of app1 lost'])
+      expect(await settleCutOffRuns(app, sys)).toEqual(['preview of app1 lost'])
       expect(previewStatuses('app1')).toMatchObject({ 'lost': { state: 'failed' }, 'saved-again': { state: 'building' } })
     })
   })

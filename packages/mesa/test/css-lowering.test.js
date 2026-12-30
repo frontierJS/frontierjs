@@ -40,7 +40,7 @@ describe('variables for an email', () => {
 
   it('a kept media query does not name a variable that is gone', () => {
     const out = inlineCSS('<style>:root{--c:red}@media (max-width:600px){.a{color:var(--c)}}</style><p class="a">x</p>', '', {})
-    expect(out).toMatch(/@media[^]*color:\s*red/)
+    expect(out).toMatch(/@media[\s\S]*color:\s*red/)
   })
 })
 

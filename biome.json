@@ -15,6 +15,7 @@
       "!**/.jetty-cache",
       "!**/*.html",
       "!**/*.svelte",
+      "!**/*.workflow.js",
       "!brand/font",
       "!packages/litestone/src/tools/studio.css"
     ]

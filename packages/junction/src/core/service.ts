@@ -1068,7 +1068,7 @@ async function _callService(
         : answered
       settleFilterReads?.()
       if (isRead) settleDirectiveReads?.()
-      else try { settleDirectiveReads?.() } catch (error) { unread = { error } }
+      else try { settleDirectiveReads?.() } catch (error) { unread = { error } }   // held: refuseUnreadDirective throws it
       // The method returned, so any write it made is real. Recorded here rather
       // than inferred from `pipelineError` below, because with no transaction
       // open a LATER hook throwing does not undo it (`FJS-688`).

@@ -1,6 +1,6 @@
 // a refused $ parameter on a write answers 400 with the write already made.
 import { test, expect, afterEach } from 'bun:test'
-import { J, mkApp, http, ws, sleep, stopAll } from './request-path-kit.ts'
+import { J, mkApp, http, ws, stopAll } from './request-path-kit.ts'
 afterEach(stopAll)
 
 const SCHEMA = `

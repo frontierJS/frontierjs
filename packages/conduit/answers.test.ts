@@ -114,7 +114,7 @@ describe('an empty idempotency key', () => {
   }, 8000)
 
   test("an empty key never leads to a second POST without an Idempotency-Key", async () => {
-    const { keys, error } = await run('')
+    const { keys } = await run('')
     // Replaying is only licensed when the key goes on the wire.
     expect(keys.length > 1 && keys.some(k => k === null)).toBe(false)
   }, 8000)
