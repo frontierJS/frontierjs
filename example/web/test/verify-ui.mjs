@@ -749,8 +749,10 @@ try {
 
   await key('Enter', 'Enter', 13)
   t('palette.runsCommand', await evaluate(`
-    await waitFor(() => location.pathname !== '/');
-    return { path: location.pathname, open: !!document.querySelector('.fjs-cp-panel, [role="dialog"] input') };
+    // The panel plays its exit before it goes.
+    const panel = () => !!document.querySelector('.fjs-cp-panel, [role="dialog"] input');
+    await waitFor(() => location.pathname !== '/' && !panel());
+    return { path: location.pathname, open: panel() };
   `))
 
   // ─── clean up the order this drive created ───────────────────────────────
