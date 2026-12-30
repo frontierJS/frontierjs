@@ -1,0 +1,6 @@
+<script>
+let n = 2
+</script>
+
+Hello <b>World</b>, bye
+<select value={n}><option value="1">One</option><option value="2">Two</option></select>

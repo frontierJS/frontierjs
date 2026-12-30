@@ -116,10 +116,11 @@ function makeT(rows, tmp) {
       await arrived
       await settle()
     },
-    /** A left press and release on the first cell of `text` in the current frame. */
-    click: async (text) => {
+    /** A press and release on the first cell of `text` in the current frame,
+     *  with the left button unless told otherwise. */
+    click: async (text, button) => {
       const { x, y } = await t.at(text)
-      await need().setup.mockMouse.click(x, y)
+      await need().setup.mockMouse.click(x, y, button)
       await settle()
     },
     /** The pointer moved onto the first cell of `text`, no button held. */

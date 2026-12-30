@@ -158,7 +158,8 @@ class FieldArea extends TextareaRenderable {
   }
   handleKeyPress(key) { return this.#edited(() => super.handleKeyPress(key)) }
   handlePaste(event) { this.#edited(() => super.handlePaste(event)) }
-  insertText(text) { joined(this, text, (s) => super.insertText(s)) }
+  insertText(text) { const cut = fits(this, text); if (cut) joined(this, cut, (s) => super.insertText(s)) }
+  newLine() { return fits(this, '\n') ? super.newLine() : false }
   #edited(run) {
     const before = this.plainText
     const out = run()
@@ -174,6 +175,16 @@ class FieldArea extends TextareaRenderable {
     super.blur()
   }
 }
+
+// Every way the engine takes text away, which `readonly` closes too.
+const REMOVALS = ['deleteCharBackward', 'deleteChar', 'deleteLine', 'deleteWordBackward', 'deleteWordForward', 'deleteToLineStart', 'deleteToLineEnd', 'undo', 'redo']
+const holdReadonly = (Class) => {
+  for (const name of REMOVALS) {
+    const own = Class.prototype[name]
+    Class.prototype[name] = function (...args) { return this.__readonly ? true : own.apply(this, args) }
+  }
+}
+holdReadonly(FieldArea)
 
 /**
  * `<select>`: one row showing the chosen option's text, padded to the widest
@@ -216,6 +227,17 @@ function joined(field, text, insert) {
   insert(last + text)
 }
 
+/** What of `text` a person may add: nothing to a `readonly` control, and
+ *  never past `maxlength`, counted as a browser counts it. A program's write
+ *  of `value` is held by neither. */
+function fits(field, text) {
+  if (field.__readonly) return ''
+  if (field.__max == null) return text
+  const room = field.__max - field.plainText.length + (field.getSelectedText?.().length ?? 0)
+  const cut = text.slice(0, Math.max(0, room))
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
 /**
  * `<input>` as a text field: the engine's, with `password` drawn as a browser
  * draws it. The engine has no mask, so the field holds the real text, edits
@@ -246,7 +268,7 @@ class Field extends InputRenderable {
     }
     this.requestRender()
   }
-  insertText(text) { joined(this, text, (s) => super.insertText(s)) }
+  insertText(text) { const cut = fits(this, text); if (cut) joined(this, cut, (s) => super.insertText(s)) }
   renderSelf(buffer) {
     super.renderSelf(buffer)
     const { char, attributes } = buffer.buffers
@@ -265,6 +287,8 @@ class Field extends InputRenderable {
     for (let i = 0; i < cells; i++) char[at + i] = 0x2022
   }
 }
+
+holdReadonly(Field)
 
 /**
  * `<input type="file">`: a terminal has no picker, so the control is a field
@@ -327,11 +351,15 @@ async function choose(node, text) {
       const type = f.type.split(';')[0]
       files = [new File([bytes], at.split(/[\\/]/).pop(), { type: type === 'application/octet-stream' ? '' : type })]
     } catch {
-      if (pick === node.__picks) node.say('', `no file at ${path}`)
+      if (pick !== node.__picks) return
+      node.say('', `no file at ${path}`)
+      // The emptied field commits `''` when left, which is not a clear.
+      node.__missed = true
       return
     }
   }
-  if (pick !== node.__picks || node.isDestroyed) return
+  if (pick !== node.__picks || node.isDestroyed || (!path && node.__missed)) return
+  node.__missed = false
   if (!files.length && !node.__files.length) return
   node.__files = files
   node.placeholder = node.__placeholder
@@ -343,6 +371,7 @@ async function choose(node, text) {
  *  focus back to what opened it rather than submitting the form. */
 function fileSource(node) {
   node.on('change', (text) => void choose(node, text))
+  node.on('input', () => { if (!node.__muted) node.__missed = false })
   node.on('enter', () => { if (node.__hidden) node.blur() })
 }
 
@@ -700,6 +729,7 @@ function attach(parent, node, before = null) {
   if ((parent.__ink ?? null) !== (node.__ink ?? null)) ink(node, parent.__ink ?? null)
   const anchor = before ?? parent.__tail ?? null
   anchor ? parent.insertBefore(node, anchor) : parent.add(node)
+  if (fenced(node)) refocusable(node)
   // Text arriving in an element inside a button renames the button too.
   if (parent.__announce) announce(parent)
   else reannounce(parent)
@@ -1002,6 +1032,10 @@ export function set_attribute(node, name, value) {
       return
     }
   }
+  if (node instanceof Field || node instanceof FieldArea) {
+    if (name === 'readonly') { node.__readonly = present; return }
+    if (name === 'maxlength') { const n = present ? parseInt(value, 10) : -1; node.__max = n >= 0 ? n : null; return }
+  }
   if (node.__kind) {
     // The renderable was chosen by the `type` the node was built with, so a
     // live one may move only within that kind: text to `password` or `date`
@@ -1027,7 +1061,8 @@ export function set_attribute(node, name, value) {
     if (name === 'multiple' && present) throw new Error('[Mesa] <select multiple> has no terminal lowering')
     // The DOM path writes an absent value as `el.value = ''`, which chooses
     // the option whose value is empty.
-    if (name === 'value') { node.__wanted = present ? value : ''; return }
+    // `el.value = 2` is the string "2" to a browser.
+    if (name === 'value') { node.__wanted = !present ? '' : typeof value === 'object' ? value : String(value); return }
   }
   if (name === TERMINAL_TAGS[node.__tag]?.text) {
     const str = present ? String(value) : ''
@@ -1050,8 +1085,30 @@ export function set_attribute(node, name, value) {
   if (name === 'disabled') {
     // A disabled control takes no focus and no activation, and gives up the
     // focus it holds, as a browser's does.
-    node.focusable = node.__canFocus && !present
-    if (present && node.focused) node.blur()
+    refocusable(node)
+  }
+}
+
+/** Whether `node` is a form control inside a `<fieldset disabled>`, outside
+ *  that fieldset's first `<legend>`. */
+function fenced(node) {
+  for (let below = node, n = up(node); n; below = n, n = up(n)) {
+    if (n.__tag === 'fieldset' && disabled(n) && below !== n.getChildren().find((c) => c.__tag === 'legend')) return true
+  }
+  return false
+}
+
+const CONTROLS = new Set(['button', 'input', 'select', 'textarea'])
+
+const inert = (node) => disabled(node) || (CONTROLS.has(node.__tag) && fenced(node))
+
+/** Set focus eligibility over `node` and everything under it: a fieldset's
+ *  `disabled` reaches controls that carry no attribute of their own. */
+function refocusable(node) {
+  for (const n of [node, ...descendants(node, (c) => c.__canFocus)]) {
+    if (n.__canFocus === undefined) continue
+    n.focusable = n.__canFocus && !inert(n)
+    if (inert(n) && n.focused) n.blur()
   }
 }
 
@@ -1198,28 +1255,56 @@ export function text(value) {
   return new TextRenderable(needRenderer('text'), { content: value == null ? '' : String(value) })
 }
 
-// The tags whose end starts a new line in `innerText`, and the ones whose
+// The tags whose edges break a line in `innerText`, and the ones whose
 // contents it never reads: a script, a stylesheet, and an inline icon, which
 // a browser draws rather than writes.
-const BLOCK_END = /<\/(?:p|div|li|dt|dd|h[1-6]|tr|pre|blockquote|section|article|header|footer|ul|ol|dl|table)\s*>/gi
+const BLOCKS = 'p|div|li|dt|dd|h[1-6]|tr|pre|blockquote|section|article|header|footer|ul|ol|dl|table|caption|figure|figcaption|main|aside|nav|form|fieldset|address|summary|details|dialog|hr'
+const BLOCK_EDGE = new RegExp(`</?(?:${BLOCKS})(?=[\\s/>])[^>]*>`, 'gi')
+const BLOCK_END = new RegExp(`</(?:${BLOCKS})\\s*>`, 'gi')
+const CELL_END = /<\/t[dh]\s*>/gi
+const PRE = /<pre(?=[\s>])[^>]*>([\s\S]*?)<\/pre\s*>/gi
 const UNREAD = /<(script|style|svg)\b[\s\S]*?<\/\1\s*>/gi
 
 /**
  * `{@html}` markup as the text a browser's `innerText` reads from it: tags
- * gone, a `<br>` or the end of a block a line break, references decoded.
- * Outside a `<pre>` a run of whitespace is one space and a line holds no
- * edge spaces, as the page lays it out; inside one, the whitespace stays.
+ * gone, a `<br>` or the edge of a block a line break, a table cell a space
+ * from the next, references decoded. Outside a `<pre>` a run of whitespace is
+ * one space and a line holds no edge spaces, as the page lays it out, though
+ * the space at either end stays for the text beside it; inside one, the
+ * whitespace stays.
+ *
+ * @returns {string}
  */
 export function markupText(html, pre) {
   if (html == null) return ''
   let s = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(UNREAD, '')
-  if (!pre) s = s.replace(/\s+/g, ' ')
-  s = s.replace(/<br\s*\/?>/gi, '\n').replace(BLOCK_END, '\n').replace(/<[^>]*>/g, '')
+  if (!pre) {
+    const parts = s.split(PRE)
+    if (parts.length > 1) {
+      // Odd parts are what a `<pre>` held: a browser drops one newline at each end.
+      return parts.map((p, i) => i % 2 ? markupText(p.replace(/^\n/, ''), true).replace(/\n$/, '') : markupText(p, false))
+        .filter((p) => p.trim()).join('\n')
+    }
+    s = s.replace(/\s+/g, ' ')
+  }
+  s = s.replace(/<br\s*\/?>/gi, '\n')
+  s = pre ? s.replace(BLOCK_END, '\n') : s.replace(CELL_END, ' ').replace(BLOCK_EDGE, '\u0001')
+  s = s.replace(/<[^>]*>/g, '')
   // A tag between two spaces leaves both; collapsed before `&nbsp;` is decoded.
   if (!pre) s = s.replace(/ {2,}/g, ' ')
   s = htmlEntitiesToText(s)
   if (pre) return s
-  return s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
+  const out = s
+    // The `<br>` that ends a block's text is not a line of its own, and one
+    // standing between two blocks is.
+    .replace(/(?<=[^\n\u0001 ] ?)\n(?= ?(?:\u0001|$))/g, '')
+    .replace(/\u0001 ?\n ?(?=\u0001)/g, '\u0001\n\n')
+    .split('\n').map((l) => l.split('\u0001').map((w) => w.trim()).filter(Boolean).join('\n'))
+    .join('\n').replace(/\n$/, '')
+  if (!out) return s === ' ' ? ' ' : ''
+  const lead = /^ (?![\n\u0001])/.test(s) ? ' ' : ''
+  const trail = /(?<![\n\u0001]) $/.test(s) ? ' ' : ''
+  return lead + out + trail
 }
 
 /** The text of `{@html}`: `markupText` has laid its white space out already,
@@ -1451,7 +1536,8 @@ const DOM_KEY = {
   return: 'Enter', enter: 'Enter', escape: 'Escape', tab: 'Tab', space: ' ',
   backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown',
   left: 'ArrowLeft', right: 'ArrowRight', home: 'Home', end: 'End',
-  pageup: 'PageUp', pagedown: 'PageDown',
+  pageup: 'PageUp', pagedown: 'PageDown', insert: 'Insert',
+  ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`f${i + 1}`, `F${i + 1}`])),
 }
 
 // What a browser's `e.code` calls the engine's key: the physical key, not the
@@ -1562,6 +1648,10 @@ function dispatch(target, type, extra = {}) {
 // to. Every focusable node is a source whether or not a listener is on it,
 // because the listener may be on an ancestor.
 
+// The node the last blur left, per renderer, while focus is on its way to
+// another: what that one's `focus` names as `relatedTarget`.
+const leaving = new WeakMap()
+
 /** Focus and blur, each followed by its bubbling twin, from a node that can
  *  hold focus; its keys arrive through `keys`. The engine blurs the node
  *  losing focus before it marks the next one focused, so the four arrive in
@@ -1571,15 +1661,20 @@ function focusSource(node) {
   node.__focusSource = true
   node.on('focused', () => {
     if (node.__still) return
-    dispatch(node, 'focus')
-    dispatch(node, 'focusin')
+    const relatedTarget = leaving.get(node.ctx) ?? null
+    leaving.delete(node.ctx)
+    dispatch(node, 'focus', { relatedTarget })
+    dispatch(node, 'focusin', { relatedTarget })
   })
   // `destroy` blurs a node it has already marked destroyed; a browser fires
   // nothing at an element removed while focused.
   node.on('blurred', () => {
     if (node.isDestroyed || node.__still) return
-    dispatch(node, 'blur')
-    dispatch(node, 'focusout')
+    // The renderer names the next node before it blurs this one.
+    const relatedTarget = node.ctx.currentFocusedRenderable ?? null
+    relatedTarget ? leaving.set(node.ctx, node) : leaving.delete(node.ctx)
+    dispatch(node, 'blur', { relatedTarget })
+    dispatch(node, 'focusout', { relatedTarget })
   })
 }
 
@@ -1661,7 +1756,9 @@ function onKey(r, k) {
   if (types(fields) && dispatch(target, 'keypress', fields).defaultPrevented) { k.preventDefault(); return }
   if (k.name === 'tab') { k.preventDefault(); k.shift ? focusPrev() : focusNext(); return }
   if (fields.key === 'Escape' && closeRequest(r)) { k.preventDefault(); k.stopPropagation(); return }
-  if (k.name in PAGE_KEYS && !(target instanceof TextareaRenderable) && turnPage(r, PAGE_KEYS[k.name])) { k.preventDefault(); return }
+  // A one-line field is a textarea to the engine, and has no page to turn.
+  const multiline = target instanceof TextareaRenderable && !(target instanceof InputRenderable)
+  if (k.name in PAGE_KEYS && !multiline && turnPage(r, PAGE_KEYS[k.name])) { k.preventDefault(); return }
   if (target.__window) return
   if (target.__keyAction?.(k.name)) { k.preventDefault(); return }
   if (!target.__activatable || target instanceof TextareaRenderable) return
@@ -1739,6 +1836,8 @@ export function onWindow(event, handler, { capture = false, once = false } = {})
   if (!handler) return
   const r = needRenderer('onWindow')
   if (event === 'mouseenter' || event === 'mouseleave') hoverSource(r)
+  if (event === 'mousedown' || event === 'click') rootPress(r)
+  if (event === 'mousemove') rootMove(r)
   const list = (windowOf(r).__listeners[event] ??= [])
   const entry = { fn: handler, capture, once }
   list.push(entry)
@@ -1766,6 +1865,12 @@ function documentOf(r) {
   doc = new ScrollBoxRenderable(r, { width: '100%', height: '100%', viewportCulling: false })
   // Focused, the engine's box takes the arrow keys a field or a select is owed.
   doc.focusable = false
+  // What is mounted at the top is laid out in lines, as a `<body>`'s is.
+  const page = doc.content
+  page.__runs = new Map()
+  page.__direction = null
+  page.onLifecyclePass = () => flow(page)
+  r.registerLifecyclePass(page)
   r.root.add(doc)
   documents.set(r, doc)
   let focused = null
@@ -2022,7 +2127,7 @@ function enterTopLayer(r, dialog) {
     e.preventDefault()
     const { fields } = pointer(dialog, e)
     dispatch(dialog, 'mousedown', fields)
-    dispatch(dialog, 'click', fields)
+    if (fields.button === 0) dispatch(dialog, 'click', fields)
   }
   backdrop.add(dialog)
   r.root.add(backdrop)
@@ -2071,7 +2176,7 @@ function activatable(node) {
   if (node.__activatable) return
   node.__activatable = true
   node.__canFocus = true
-  node.focusable = !disabled(node)
+  node.focusable = !inert(node)
   focusSource(node)
   pressSource(node)
 }
@@ -2092,7 +2197,10 @@ function pressSource(node) {
     if (!dispatch(target, 'mousedown', fields).defaultPrevented) {
       for (let n = target; n; n = up(n)) if (n.focusable) { n.focus(); break }
     }
+    // Only the left button clicks.
+    if (fields.button !== 0) return
     for (let n = target; n; n = n.parent) if (n.__activatable) { activate(n, fields); return }
+    dispatch(target, 'click', fields)
   }
 }
 
@@ -2104,6 +2212,23 @@ function moveSource(node) {
   if (node.__moveSource) return
   node.onMouseMove = node.__moveSource = (e) => {
     const { target, fields } = pointer(node, e)
+    dispatch(target, 'mousemove', fields)
+  }
+}
+
+// A press or a move over nothing that listens reaches only the root, which
+// the window hears it from; a node that is a source stops it on the way.
+function rootPress(r) {
+  r.root.onMouseDown = (e) => {
+    const { target, fields } = pointer(windowOf(r), e)
+    if (dispatch(target, 'mousedown', fields).defaultPrevented) e.preventDefault()
+    if (fields.button === 0) dispatch(target, 'click', fields)
+  }
+}
+
+function rootMove(r) {
+  r.root.onMouseMove = (e) => {
+    const { target, fields } = pointer(windowOf(r), e)
     dispatch(target, 'mousemove', fields)
   }
 }
@@ -2156,21 +2281,33 @@ const mouseFields = (e) => ({
   altKey: !!e.modifiers?.alt, metaKey: false, raw: e,
 })
 
-/** `click`, and then its default: a link is followed, a button submits its
- *  form. */
+/** `click`, and then its default, which is that of the nearest node from the
+ *  clicked one up that has one: a link is followed, a summary toggles, a
+ *  button submits its form. */
 function activate(node, extra) {
-  if (disabled(node)) return
+  if (inert(node)) return
   if (node instanceof CheckBox) { toggle(node, extra); return }
   if (dispatch(node, 'click', extra).defaultPrevented) return
-  if (node.__link) { follow(node); return }
-  if (node.__tag === 'summary') {
-    const details = node.parent
-    if (details instanceof DetailsBox && details.__summary === node) details.open = !details.open
+  let own = node
+  while (own && !own.__link && own.__tag !== 'summary' && own.__tag !== 'button') own = up(own)
+  if (!own || inert(own)) return
+  if (own.__link) { follow(own); return }
+  if (own.__tag === 'summary') {
+    const details = own.parent
+    if (details instanceof DetailsBox && details.__summary === own) details.open = !details.open
     return
   }
-  if (node.__tag !== 'button' || !submits(node)) return
-  const form = formOf(node)
-  if (form) dispatch(form, 'submit', { submitter: node })
+  if (!submits(own)) return
+  const form = formOf(own)
+  if (form) submit(form, own)
+}
+
+/** `submit`, and for a `method="dialog"` form its default: the dialog around
+ *  it closes, with the submitter's `value` as its `returnValue`. */
+function submit(form, submitter) {
+  if (dispatch(form, 'submit', { submitter }).defaultPrevented) return
+  if (String(form.__attrs.method).toLowerCase() !== 'dialog') return
+  for (let n = up(form); n; n = up(n)) if (n instanceof DialogBox) { n.close(submitter?.__attrs.value); return }
 }
 
 /**
@@ -2287,7 +2424,7 @@ function implicitSubmit(field) {
   if (!form) return
   const [button] = descendants(form, (n) => n.__tag === 'button' && submits(n))
   if (button) { activate(button, {}); return }
-  if (descendants(form, (n) => n instanceof Field).length === 1) dispatch(form, 'submit', { submitter: null })
+  if (descendants(form, (n) => n instanceof Field).length === 1) submit(form, null)
 }
 
 /**
@@ -2304,10 +2441,10 @@ export function bind(node, name, get, set, value) {
     throw new Error(`[Mesa] bind:${name} on <${node.__tag}${type}> has no terminal lowering`)
   }
   if (node instanceof CheckBox) { bindCheck(node, name, get, set, value); return }
+  const numeric = () => node.__attrs.type === 'number' || node.__attrs.type === 'range'
   const read = () => {
     if (node instanceof SelectBox) { const o = chosen(node); return o ? optionValue(o) : null }
-    const type = node.__attrs.type
-    if (type !== 'number' && type !== 'range') return node.value
+    if (!numeric()) return node.value
     const n = Number(node.value)
     return node.value.trim() === '' || Number.isNaN(n) ? undefined : n
   }
@@ -2317,7 +2454,9 @@ export function bind(node, name, get, set, value) {
   createEffect(() => {
     const v = get()
     if (node instanceof SelectBox) node.__wanted = v
-    else set_attribute(node, 'value', v ?? '')
+    // A number box holding `-` or `1e` already reads as `v`; writing `''`
+    // over it would wipe what is being typed.
+    else if (!(numeric() && Object.is(read(), v))) set_attribute(node, 'value', v ?? '')
   })
 }
 

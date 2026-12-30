@@ -1,0 +1,11 @@
+<script>
+export let log = () => {}
+</script>
+
+<mesa:window onkeydown={(e) => log(e.key)}/>
+
+<div onfocusout={(e) => log(e.relatedTarget?.name ?? 'out')}>
+  <input name="first" onfocus={(e) => log('came:' + (e.relatedTarget?.name ?? 'none'))}>
+  <input name="second">
+</div>
+<ul>{#each Array(20) as _, i}<li>row {i}</li>{/each}</ul>

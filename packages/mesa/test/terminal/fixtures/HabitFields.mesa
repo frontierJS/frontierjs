@@ -1,0 +1,14 @@
+<script>
+export let log = () => {}
+let locked = true
+let n = -5
+</script>
+
+<input readonly={locked} value="ro">
+<input maxlength="2">
+<input type="number" bind:value={n}>
+<fieldset disabled><button onclick={() => log('off')}>off</button></fieldset>
+<button onclick={() => locked = false}>unlock</button>
+<button onclick={() => n = null}>empty</button>
+<input type="file">
+<p>n is {n}</p>

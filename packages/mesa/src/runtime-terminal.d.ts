@@ -19,9 +19,13 @@ export function spread(node?: any, fn?: any): void;
 export function text(value?: any): any;
 /**
  * `{@html}` markup as the text a browser's `innerText` reads from it: tags
- * gone, a `<br>` or the end of a block a line break, references decoded.
- * Outside a `<pre>` a run of whitespace is one space and a line holds no
- * edge spaces, as the page lays it out; inside one, the whitespace stays.
+ * gone, a `<br>` or the edge of a block a line break, a table cell a space
+ * from the next, references decoded. Outside a `<pre>` a run of whitespace is
+ * one space and a line holds no edge spaces, as the page lays it out, though
+ * the space at either end stays for the text beside it; inside one, the
+ * whitespace stays.
+ *
+ * @returns {string}
  */
 export function markupText(html?: any, pre?: any): string;
 /** The text of `{@html}`: `markupText` has laid its white space out already,

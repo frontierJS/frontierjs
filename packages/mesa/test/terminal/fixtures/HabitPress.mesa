@@ -1,0 +1,13 @@
+<script>
+export let log = () => {}
+</script>
+
+<mesa:window onmousedown={() => log('down')} onclick={() => log('window')} onmousemove={() => log('move')}/>
+
+<p>plain</p>
+<a href="/x"><span onclick={() => log('icon')}>icon</span> go</a>
+<form onsubmit={(e) => { e.preventDefault(); log('submit') }}>
+  <button onclick={() => log('click')}><span onclick={() => log('save')}>save</span></button>
+</form>
+<details><summary><span onclick={() => log('more')}>more</span></summary><p>hidden words</p></details>
+<dialog open><form method="dialog" onsubmit={(e) => log(e.currentTarget.contains(e.submitter))}><button value="ok">OK</button></form></dialog>
