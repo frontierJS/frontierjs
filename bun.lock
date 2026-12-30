@@ -692,7 +692,7 @@
     },
     "packages/mcp": {
       "name": "@frontierjs/mcp",
-      "version": "0.0.11",
+      "version": "0.0.12",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
         "@modelcontextprotocol/client": "^2.3.1",
@@ -710,7 +710,7 @@
     },
     "packages/mesa": {
       "name": "@frontierjs/mesa",
-      "version": "0.1.22",
+      "version": "0.1.23",
       "dependencies": {
         "@frontierjs/toolbelt": "workspace:*",
         "acorn": "^8.0.0",
@@ -891,7 +891,7 @@
     },
     "packages/site-kit": {
       "name": "@frontierjs/site-kit",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "bin": {
         "site-kit": "./bin/site-kit.js",
       },

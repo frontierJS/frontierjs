@@ -290,7 +290,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./components/*.mesa (import)` | `components/*.mesa` | 22 files |
 | main | `main` | `index.js` | yes |
 
-- peers — `@frontierjs/mesa`: `^0.1.22`
+- peers — `@frontierjs/mesa`: `^0.1.23`
 
 ## `@frontierjs/jetty`
 
@@ -315,7 +315,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | bin | `jetty` | `bin/jetty.js` | yes |
 | main | `main` | `src/index.js` | yes |
 
-- peers — `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/sierra`: `^0.1.23`
+- peers — `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/sierra`: `^0.1.23`
 
 ## `@frontierjs/junction`
 
@@ -367,7 +367,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./resource/*.mesa` | `resource/*.mesa` | 4 files |
 | main | `main` | `src/index.ts` | yes |
 
-- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mcp`: `^0.0.11` · `@frontierjs/conduit-anthropic`: `^0.0.5` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/claude`: `^0.0.5` · `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/ui`: `^0.1.20`
+- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mcp`: `^0.0.12` · `@frontierjs/conduit-anthropic`: `^0.0.5` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/claude`: `^0.0.5` · `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/ui`: `^0.1.20`
 
 ## `@frontierjs/litestone`
 
@@ -489,7 +489,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./resource/*.mesa` | `resource/*.mesa` | 2 files |
 | main | `main` | `index.ts` | yes |
 
-- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/ui`: `^0.1.20`
+- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/ui`: `^0.1.20`
 
 ## `@frontierjs/orion`
 
@@ -549,7 +549,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./print.css` | `src/print.css` | yes |
 | exports | `./package.json` | `package.json` | yes |
 
-- peers — `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/junction`: `^0.1.23`
+- peers — `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/junction`: `^0.1.23`
 
 ## `@frontierjs/sierra`
 
@@ -608,7 +608,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./tui (default)` | `src/tools/tui.js` | yes |
 | bin | `sierra` | `src/tools/cli.js` | yes |
 
-- peers — `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/litestone`: `^1.1.30`
+- peers — `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/litestone`: `^1.1.30`
 
 ## `@frontierjs/site-kit`
 
@@ -635,7 +635,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./package.json` | `package.json` | yes |
 | bin | `site-kit` | `bin/site-kit.js` | yes |
 
-- peers — `@frontierjs/caravan`: `^0.1.15` · `@frontierjs/claude`: `^0.0.5` · `@frontierjs/conduit`: `^0.1.15` · `@frontierjs/conduit-cloudflare`: `^0.1.4` · `@frontierjs/css`: `^0.16.18` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.22` · `@frontierjs/sierra`: `^0.1.23` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/ui`: `^0.1.20`
+- peers — `@frontierjs/caravan`: `^0.1.15` · `@frontierjs/claude`: `^0.0.5` · `@frontierjs/conduit`: `^0.1.15` · `@frontierjs/conduit-cloudflare`: `^0.1.4` · `@frontierjs/css`: `^0.16.18` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/sierra`: `^0.1.23` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/ui`: `^0.1.20`
 
 ## `@frontierjs/testing`
 
@@ -646,7 +646,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `.` | `src/index.ts` | yes |
 | exports | `./drive` | `src/drive.ts` | yes |
 
-- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/litestone`: `^1.1.30` · `@frontierjs/mesa`: `^0.1.22`
+- peers — `@frontierjs/junction`: `^0.1.23` · `@frontierjs/litestone`: `^1.1.30` · `@frontierjs/mesa`: `^0.1.23`
 
 ## `@frontierjs/toolbelt`
 
@@ -780,7 +780,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./stores/*` | `stores/*.js` | 3 files |
 | exports | `./components/*.mesa` | `components/*.mesa` | 106 files |
 
-- peers — `@frontierjs/css`: `^0.16.18` · `@frontierjs/mesa`: `^0.1.22`
+- peers — `@frontierjs/css`: `^0.16.18` · `@frontierjs/mesa`: `^0.1.23`
 
 ## `create-frontier`
 
