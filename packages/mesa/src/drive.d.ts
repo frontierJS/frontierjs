@@ -100,5 +100,8 @@ export function findChrome(world?: {
 export function openChrome(options?: ChromeOptions): Promise<Chrome>
 export function createNetwork(browser: Chrome): Promise<Network>
 
+/** An expression a drive evaluates on a rendered page; answers its findings. */
+export const PAGE_AUDIT: string
+
 /** A `pgrep -f` pattern for the Chrome that holds this profile directory, and no other. */
 export function holderPattern(profile: string): string

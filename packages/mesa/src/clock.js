@@ -21,13 +21,27 @@
  * page, which is why it imports nothing.
  */
 
+// A timer holds a signed 32-bit delay and fires a longer one after 1 ms, so a
+// longer wait is armed in pieces. Infinity is never reached.
+const LONGEST = 2147483647
+
 const domSource = {
   now: () => Date.now(),
   after(ms, fn) {
-    const id = setTimeout(fn, ms)
+    let id
+    const arm = (left) => {
+      id = left > LONGEST ? setTimeout(arm, LONGEST, left - LONGEST) : setTimeout(fn, left)
+    }
+    arm(ms)
     return () => clearTimeout(id)
   },
   every(ms, fn) {
+    if (ms > LONGEST) {
+      let cancel
+      const arm = () => { cancel = domSource.after(ms, () => { arm(); fn() }) }
+      arm()
+      return () => cancel()
+    }
     const id = setInterval(fn, ms)
     return () => clearInterval(id)
   },
@@ -95,20 +109,21 @@ function yieldTask() {
 /**
  * A source that holds time still until `advance(ms)` moves it. Every timer due
  * on the way fires at its own virtual time, in fire-time-then-creation order;
- * an `every` re-arms from its scheduled time; delay 0 armed inside a callback
- * lands at `now + 1`, which keeps zero-delay recursion finite; a frame lands
+ * an `every` re-arms from its scheduled time; delay 0 armed while a run is under way,
+ * after an `await` included, lands at `now + 1`, which keeps zero-delay
+ * recursion finite; a frame lands
  * on the 16 ms grid. Fakes no page global — that is the drive's (`FJS-D2061`).
  */
 export function virtualClock(startMs = Date.now()) {
   let now = startMs
   let seq = 0
-  let firing = false
+  let running = 0
   const timers = new Map()
 
   function arm(kind, delay, fn, label, interval) {
     const id = ++seq
     const ms = Math.max(0, Number(delay) || 0)
-    const at = now + (ms || (firing ? 1 : 0))
+    const at = now + (ms || (running ? 1 : 0))
     timers.set(id, { id, kind, at, fn, label, interval })
     return () => { timers.delete(id) }
   }
@@ -126,19 +141,21 @@ export function virtualClock(startMs = Date.now()) {
     now = t.at
     if (t.kind === 'every') t.at += t.interval
     else timers.delete(t.id)
-    firing = true
-    try { t.fn(now) } finally { firing = false }
+    t.fn(now)
   }
 
   // A thrown callback does not stop the timers after it; the first throw is
   // the answer once the run ends.
   async function runTo(to, count) {
     let error = null
-    for (let t = next(to); t; t = next(to)) {
-      try { fire(t) } catch (e) { error ??= e }
-      count?.()
-      await yieldTask()
-    }
+    running++
+    try {
+      for (let t = next(to); t; t = next(to)) {
+        try { fire(t) } catch (e) { error ??= e }
+        count?.()
+        await yieldTask()
+      }
+    } finally { running-- }
     if (error) throw error
   }
 

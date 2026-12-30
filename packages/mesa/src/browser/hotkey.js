@@ -11,7 +11,8 @@
  * With `scope`, on the nearest delegation root above it (Invariant 11), so it
  * answers only while focus is inside that mounted tree; without, on
  * `document`. The root is read at the call, so a scoped hotkey is bound from
- * an attachment or `onMount`, once the element is in the tree.
+ * an attachment or `onMount`, once the element is in the tree. A `scope` with
+ * no root above it is listened on itself, never page-wide.
  *
  * ─── Two on one key ──────────────────────────────────────────────────────
  *
@@ -47,7 +48,7 @@ export function hotkey(chord, fn, { scope, when } = {}) {
   if (owned) throw new TypeError(`hotkey(${JSON.stringify(chord)}): ${owned.reason}`)
   if (!live('hotkey()')) return () => {}
 
-  const root = scope ? delegationRootOf(scope) ?? document : document
+  const root = scope ? delegationRootOf(scope) ?? scope : document
   let entry = _roots.get(root)
   if (!entry) {
     const bindings = []

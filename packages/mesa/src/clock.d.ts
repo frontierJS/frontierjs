@@ -2,8 +2,9 @@
 /**
  * A source that holds time still until `advance(ms)` moves it. Every timer due
  * on the way fires at its own virtual time, in fire-time-then-creation order;
- * an `every` re-arms from its scheduled time; delay 0 armed inside a callback
- * lands at `now + 1`, which keeps zero-delay recursion finite; a frame lands
+ * an `every` re-arms from its scheduled time; delay 0 armed while a run is under way,
+ * after an `await` included, lands at `now + 1`, which keeps zero-delay
+ * recursion finite; a frame lands
  * on the 16 ms grid. Fakes no page global — that is the drive's (`FJS-D2061`).
  */
 export function virtualClock(startMs?: number): {
@@ -30,7 +31,7 @@ export namespace clock {
     function use(source?: any): {
         now: () => number;
         after(ms: any, fn: any): () => void;
-        every(ms: any, fn: any): () => void;
+        every(ms: any, fn: any): () => any;
         frame(fn: any): () => void;
     };
 }

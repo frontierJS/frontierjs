@@ -6362,6 +6362,8 @@ export function watchPath(obj, path, label) {
   const target = held ? held.raw : obj
 
   _warnAccessorWatch(target, path)
+  // A source that only listens once read (`tab`) is told a watch is on it.
+  target[Symbol.for('mesa.watched')]?.()
   if (!held && !_signalRegistry.has(target)) _signalRegistry.set(target, _watchNode(null))
   // An empty path is the whole-object watch, which is simply the root node —
   // no sentinel key needed once paths are segments.

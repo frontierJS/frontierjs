@@ -45,13 +45,13 @@ process.
 
 | Member | Does |
 |---|---|
-| `navigate(url, ready?)` | Loads `url` as a new document. `ready` is an expression polled until it is truthy |
+| `navigate(url, ready?)` | Loads `url` as a new document; throws when no server answers. `ready` is an expression polled until it is truthy |
 | `evaluate(body)` | Runs the body of an async function in the page. `return` answers it. Never return a bare `null`; wrap it in an object |
 | `waitFor(expr, { ms, every, label })` | Polls until `expr` is truthy and answers its value |
-| `clickAt(selector)` | A trusted click at the element's center |
+| `clickAt(selector)` | A trusted click at the element's center, scrolled into view first; throws on an element with no box |
 | `hoverAt(selector)` | Moves the pointer onto the element |
 | `fill(selector, text)` | Replaces a field's text through the keyboard |
-| `type(text)` | Types into the focused element |
+| `type(text)` | Types into the focused element; a line break presses `Enter` |
 | `press(key, modifiers?)` | A key press, such as `'Enter'` |
 | `key(key, options?)` | A key press with `code`, `keyCode`, `modifiers` and `text` set by hand |
 | `shot(path)` | Writes a PNG and answers the path |

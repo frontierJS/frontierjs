@@ -179,21 +179,25 @@ function sweepLaunched() {
 // finishing (`FJS-1658`). When another listener owns the event, it decides
 // whether and when the process ends, and the 'exit' sweep still takes the
 // browsers with it.
-const hostOwns = (event) => process.listenerCount(event) > 1
+// Another copy of this module in the process is not a host: two copies each
+// deferring to the other ignored SIGTERM and swallowed every uncaught error.
+const OURS = Symbol.for('mesa.drive.sweep')
+const hostOwns = (event) => process.listeners(event).some((fn) => !fn[OURS])
+const ours = (fn) => Object.assign(fn, { [OURS]: true })
 
 function installSweep() {
   if (sweepInstalled) return
   sweepInstalled = true
   process.on('exit', sweepLaunched)
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-    process.on(sig, () => { if (hostOwns(sig)) return; sweepLaunched(); process.exit(sig === 'SIGINT' ? 130 : 143) })
+    process.on(sig, ours(() => { if (hostOwns(sig)) return; sweepLaunched(); process.exit(sig === 'SIGINT' ? 130 : 143) }))
   }
   // Without this an unhandled rejection prints and leaves Chrome up: the
   // default handler exits without running an ordinary exit path on every
   // runtime here. A host that listens for these has chosen to survive them,
   // which adding a listener at all already overrode.
-  process.on('uncaughtException',  (e) => { if (hostOwns('uncaughtException')) return; sweepLaunched(); console.error(e); process.exit(1) })
-  process.on('unhandledRejection', (e) => { if (hostOwns('unhandledRejection')) return; sweepLaunched(); console.error(e); process.exit(1) })
+  process.on('uncaughtException',  ours((e) => { if (hostOwns('uncaughtException')) return; sweepLaunched(); console.error(e); process.exit(1) }))
+  process.on('unhandledRejection', ours((e) => { if (hostOwns('unhandledRejection')) return; sweepLaunched(); console.error(e); process.exit(1) }))
 }
 
 /** Whether a pid names a running process. EPERM is a process somebody else
@@ -201,6 +205,17 @@ function installSweep() {
 function alive(pid) {
   try { process.kill(pid, 0); return true }
   catch (e) { return e.code === 'EPERM' }
+}
+
+/** The kept profile a dead launcher's browser still holds, named in that
+ *  launch's TMPDIR. Only while that very browser runs: once it is gone the
+ *  directory may be a live drive's. */
+function keptHolder({ profile: tmp }) {
+  try {
+    const { pid, profile } = JSON.parse(readFileSync(join(tmp, 'holds'), 'utf8'))
+    const cmdline = spawnSync('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+    return new RegExp(holderPattern(profile)).test(cmdline) ? [{ profile }] : []
+  } catch { return [] }
 }
 
 function reapOrphanedProfiles() {
@@ -214,7 +229,7 @@ function reapOrphanedProfiles() {
   }
   if (!orphans.length) return
   // Kill first, wait, then remove — the order sweepLaunched() explains.
-  killAndWait(orphans)
+  killAndWait([...orphans, ...orphans.flatMap(keptHolder)])
   for (const { profile } of orphans) {
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) } catch { /* a concurrent drive got there first */ }
   }
@@ -352,16 +367,17 @@ ${clockSource}
 
   // Real time flowing into virtual time: a timer's throw is reported as the
   // page's own uncaught error, which is what it would have been unfaked.
-  let ticker = null, last = 0, busy = false;
-  const tick = async () => {
-    if (busy) return;
-    busy = true;
-    try { const t = NativeDate.now(); const d = t - last; last = t; await vc.advance(d); }
-    catch (e) { native.setTimeout(() => { throw e; }, 0); }
-    finally { busy = false; }
+  let ticker = null, last = 0, flight = null;
+  const tick = () => {
+    if (flight) return;
+    const t = NativeDate.now(); const d = t - last; last = t;
+    flight = vc.advance(d)
+      .catch((e) => { native.setTimeout(() => { throw e; }, 0); })
+      .finally(() => { flight = null; });
   };
   vc.real = () => { if (!ticker) { last = NativeDate.now(); ticker = native.setInterval(tick, 20); vc.running = true; } return vc.now(); };
-  vc.hold = () => { if (ticker) { native.clearInterval(ticker); ticker = null; vc.running = false; } return vc.now(); };
+  // An advance already under way still moves time, so hold answers after it.
+  vc.hold = async () => { if (ticker) { native.clearInterval(ticker); ticker = null; vc.running = false; } await flight; return vc.now(); };
   if (running) vc.real();
   globalThis.__fjsClock = vc;
 })()`
@@ -398,8 +414,13 @@ async function holdPageClock({ clock, bootstrap, cmd, evaluate, opener }) {
     const on = `if (!globalThis.__fjsClock) throw new Error('page.clock(): no clock in this document');`
     try {
       if (verb === undefined) return await evaluate(`${on} return __fjsClock.now()`)
-      if (typeof verb === 'number')
+      if (typeof verb === 'number') {
+        // A page that reloads itself mid-verb must not open on an earlier time,
+        // so the next document is registered at the verb's end first.
+        held.at = await evaluate(`${on} return __fjsClock.now() + ${Math.max(0, Number(verb) || 0)}`)
+        await register()
         return await evaluate(`${on} await __fjsClock.advance(${Number(verb)}); return __fjsClock.now()`)
+      }
       if (verb === 'real' || verb === 'hold') {
         held.running = verb === 'real'
         return await evaluate(`${on} return __fjsClock.${verb}()`)
@@ -506,6 +527,7 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
 
   const entry = { chrome, profile, tmp: chromeTmp, keep: !!kept }
   launched.add(entry)
+  if (kept) writeFileSync(join(chromeTmp, 'holds'), JSON.stringify({ pid: chrome.pid, profile }))
 
   // A launch that fails leaves no browser and no temp profile behind.
   const abandon = (e) => {
@@ -654,10 +676,11 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     // console.warn, and carries on drawing something wrong: a keyed list given
     // one key twice left an orphaned node on screen per render, which every
     // assertion about the current page walked straight past (`FJS-315`). Only
-    // [Mesa] is promoted; a page's own warnings are its business.
+    // [Mesa] and [Mesa <area>] are promoted; a page's own warnings are its
+    // business.
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'warning') {
       const text = msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ')
-      if (text.startsWith('[Mesa]')) errors.push('console.warn: ' + text)
+      if (/^\[Mesa[\] ]/.test(text)) errors.push('console.warn: ' + text)
     }
     // The browser's own favicon probe is not a request the page made.
     if (msg.method === 'Network.responseReceived') {
@@ -733,7 +756,11 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     }
     const moved = once('Page.navigatedWithinDocument')
     try {
-      const { loaderId } = await call('Page.navigate', { url })
+      const { loaderId, errorText } = await call('Page.navigate', { url })
+      // No server answered. An aborted load (a download, a 204) and an empty
+      // error response are a server that did.
+      if (errorText && !/ERR_ABORTED|ERR_HTTP_RESPONSE_CODE_FAILURE/.test(errorText))
+        throw new Error(`navigate: ${url} did not load: ${errorText}`)
       if (loaderId) return
       await moved.heard
     } finally { moved.off() }
@@ -800,10 +827,18 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     ArrowRight: { code: 'ArrowRight', keyCode: 39 },
     ArrowDown:  { code: 'ArrowDown',  keyCode: 40 },
     Backspace:  { code: 'Backspace',  keyCode: 8 },
+    PageUp:     { code: 'PageUp',     keyCode: 33 },
+    PageDown:   { code: 'PageDown',   keyCode: 34 },
+    Insert:     { code: 'Insert',     keyCode: 45 },
+    Delete:     { code: 'Delete',     keyCode: 46 },
   }
+  for (let n = 1; n <= 12; n++) KEYS[`F${n}`] = { code: `F${n}`, keyCode: 111 + n }
 
   const press = (k, modifiers = 0) => key(k, { ...(KEYS[k] ?? {}), modifiers })
-  const type  = async (text) => { for (const ch of text) await key(ch) }
+  // Chrome drops a key named "\n"; a line break is the Enter key.
+  const type  = async (text) => {
+    for (const ch of String(text).replace(/\r\n?/g, '\n')) await (ch === '\n' ? press('Enter') : key(ch))
+  }
 
   /** A real click at an element's center, through the input pipeline.
    *
@@ -856,6 +891,9 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
         if ((now === was && !moving()) || n.Date.now() > until) break;
         was = now;
       }
+      // No box at all (display: none) measures 0,0 and would press the corner.
+      if (!el.getClientRects().length)
+        throw new Error('clickAt: ' + ${JSON.stringify(selector)} + ' has no box, so there is nothing to press');
       // A press is dispatched at viewport coordinates, so an element below the
       // fold is clicked at a point that is off-screen — the event lands on
       // whatever is at those coordinates, or nowhere, and the assertion
@@ -872,12 +910,23 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
       let r = el.getBoundingClientRect();
       const at = () => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       let p = at();
+      // An inner scroller can clip the point away and leave only an ancestor
+      // painted there.
+      const clipped = () => {
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+          if (getComputedStyle(a).overflow === 'visible') continue;
+          const c = a.getBoundingClientRect();
+          if (p.x < c.left || p.x > c.right || p.y < c.top || p.y > c.bottom) return true;
+        }
+        return false;
+      };
       const covered = () => {
         const top = document.elementFromPoint(p.x, p.y);
-        return !top || !(el.contains(top) || top.contains(el));
+        return !top || (!el.contains(top) && (!top.contains(el) || clipped()));
       };
       if (p.x < 0 || p.x > innerWidth || p.y < 0 || p.y > innerHeight || covered()) {
-        el.scrollIntoView({ block: 'center', inline: 'center' });
+        // instant: a page's smooth scrolling is still moving when the box is read.
+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         await new Promise((res) => n.setTimeout(res, 50));
         r = el.getBoundingClientRect();
         p = at();
@@ -917,7 +966,11 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
    *  field reads the old one. */
   async function fill(selector, text) {
     await clickAt(selector)
-    await evaluate(`document.querySelector(${JSON.stringify(selector)}).select?.(); return true`)
+    await evaluate(`
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (el.select) el.select();
+      else if (el.isContentEditable) getSelection().selectAllChildren(el);
+      return true`)
     await press('Backspace')
     await type(text)
   }
@@ -1176,7 +1229,9 @@ export async function createNetwork(browser) {
 export const PAGE_AUDIT = `(() => {
   const out = []
   if (!document.documentElement.getAttribute('lang')) out.push('no lang on <html>')
-  const mains = document.querySelectorAll('main')
+  // A hidden element and a closed <dialog>'s content are not on the page.
+  const all = (s) => [...document.querySelectorAll(s)].filter(el => !el.checkVisibility || el.checkVisibility())
+  const mains = all('main')
   if (mains.length !== 1) out.push('<main> count = ' + mains.length)
   const skips = document.querySelectorAll('.skip-link')
   if (skips.length !== 1) out.push('skip link count = ' + skips.length)
@@ -1188,10 +1243,10 @@ export const PAGE_AUDIT = `(() => {
     if (!target) out.push('skip link target #' + id + ' is not on the page')
     else if (!target.hasAttribute('tabindex')) out.push('skip link target #' + id + ' cannot take focus: no tabindex')
   }
-  const navs = [...document.querySelectorAll('nav')]
+  const navs = all('nav')
   if (navs.length > 1) for (const n of navs)
     if (!n.getAttribute('aria-label') && !n.getAttribute('aria-labelledby')) out.push('one of ' + navs.length + ' navs has no name')
-  const hs = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => +h.tagName[1])
+  const hs = all('h1,h2,h3,h4,h5,h6').map(h => +h.tagName[1])
   const h1s = hs.filter(n => n === 1).length
   if (h1s !== 1) out.push('h1 count = ' + h1s)
   for (let i = 1; i < hs.length; i++)

@@ -50,7 +50,13 @@ function clockFor(every) {
       align = source.after(every - (source.now() % every), () => {
         align = undefined
         tick()
-        interval = source.every(every, tick, `now({ every: ${every} })`)
+        interval = source.every(every, () => {
+          tick()
+          // The wall clock moved against the timer (sleep, an NTP step), and an
+          // interval keeps its old phase for good.
+          const past = clock.at % every
+          if (Math.min(past, every - past) > 50) { park(); run() }
+        }, `now({ every: ${every} })`)
       }, `now({ every: ${every} }) align`)
     }
     // No update() on the first run: start runs inside the first reader's

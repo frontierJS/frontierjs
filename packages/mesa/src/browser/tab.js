@@ -15,9 +15,9 @@
  * listener writes through the proxy, which is what fires the watches, and a
  * caller writing one is refused — the browser says these, not the app.
  *
- * ─── Armed by the first read, held for the tab ──────────────────────────
+ * ─── Armed by the first read or watch, held for the tab ─────────────────
  *
- * The listeners go on when a fact is first read, not at import, so a page that
+ * The listeners go on when a fact is first read or watched, not at import, so a page that
  * imports the kit for `persisted()` adds none; once on they stay for the life
  * of the tab, one set shared by every reader — a watch keeps no reader count to
  * stop them by. Every event re-reads all three facts, so a tab restored from
@@ -78,6 +78,7 @@ function put(key, v) {
 // every import of the kit index — sierra's `setPrefix` among them — shipped
 // this module and its listeners.
 export const tab = {
+  [Symbol.for('mesa.watched')]() { arm() },
   get online()   { return get('online') },
   set online(v)  { put('online', v) },
   get visible()  { return get('visible') },
