@@ -36,8 +36,7 @@ the kit (8 components) more than from apps.
 Already filed, and not repeated here:
 
 - [`list-motion.md`](list-motion.md) covers a moved keyed row, which the
-  reconcile owns. `FJS-D531` named it `$.flip`, and it is unbuilt. It also
-  covers a keyed row's exit that may never play.
+  reconcile owns. `FJS-D531` named it `$.flip`, and it is unbuilt.
 - `FJS-2257` / `FJS-D1235` (owed) ask what spring and travel tokens the kit
   adds.
 
@@ -89,7 +88,7 @@ layout measured only when flagged), not of API.
 | complexity | The problem's own: reduced motion for WAAPI cannot be done in CSS, and a hydration replay only the runtime can see. Physics stays outside |
 | predictability | Knowing `--motion-enter` predicts what every kit overlay does, and `data-motion="still"` stops all of it |
 | derived | Durations derive from tokens. Reduced motion derives from `reducedMotion()` (`mesa/src/browser/media.js`), which already exists |
-| owner | Timing and reduced motion: the one door (Q1). Moves: `$$eachBlock`. Enter and exit: `__mesa_exit`. Physics: the library the app chose |
+| owner | Timing and reduced motion: the one door (Q1). Moves: `$$eachBlock`. Enter and exit: `_leave`. Physics: the library the app chose |
 | boundary | `$.entrance`'s `in`/`out` signature is the boundary a library crosses, unchanged |
 | failure | Cosmetic, except the hydration replay (Q2), which is a visible flash on every prerendered page that uses one |
 | silence | Must stay true: under `prefers-reduced-motion: reduce` and under `data-motion="still"`, no kit component moves. Fails: a drive that emulates the media query, opens each of the 8 components and reads `getAnimations()`. Until then: none |

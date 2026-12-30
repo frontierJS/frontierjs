@@ -871,9 +871,13 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
     await cmd('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y, button: 'none', buttons: 0 })
   }
 
+  // An element playing its exit is still in the page, and inert: a press meant
+  // for the menu that just opened would land on the one leaving.
+  const pressable = (selector) => `((all) => all.find((e) => !e.closest('[inert]')) ?? all[0])([...document.querySelectorAll(${JSON.stringify(selector)})])`
+
   async function settledCenter(selector) {
     return await evaluate(`
-      const el = document.querySelector(${JSON.stringify(selector)});
+      const el = ${pressable(selector)};
       if (!el) throw new Error('clickAt: no element for ' + ${JSON.stringify(selector)});
       // A held page clock fakes these globals; CSS animations run on real time,
       // so the wait has to watch real frames or it never returns.
@@ -967,7 +971,7 @@ export async function openChrome({ windowSize = '1280,900', bootstrap, profile: 
   async function fill(selector, text) {
     await clickAt(selector)
     await evaluate(`
-      const el = document.querySelector(${JSON.stringify(selector)});
+      const el = ${pressable(selector)};
       if (el.select) el.select();
       else if (el.isContentEditable) getSelection().selectAllChildren(el);
       return true`)

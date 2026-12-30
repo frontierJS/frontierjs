@@ -1723,7 +1723,7 @@ Radios — the signal is a scalar:
 A cleanup may answer the promise too, which is what `$.entrance({ out })` does. The
 element is held wherever a block takes it out: an `{#if}` branch, an `{#each}` row, a
 `{#key}`, an `{#await}` branch, a boundary's branch or a `<mesa:portal>`. What stays is
-drawn and nothing more: its effects are disposed when the exit begins.
+drawn and nothing more: its effects are disposed and it is `inert` when the exit begins.
 
 ### 10.7 Raw HTML — `{@html}`
 

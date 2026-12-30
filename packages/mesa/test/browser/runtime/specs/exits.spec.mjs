@@ -20,5 +20,6 @@ export async function run(t) {
   `)
   BLOCKS.forEach((block, i) => t.ok(mid[i] > 0 && mid[i] < 1, `${block}: part way through its fade`))
 
+  t.is(await t.evaluate(`return ['if', 'portal'].map((c) => document.querySelector('.' + c).inert).join();`), 'true,true', 'a leaving element takes no press')
   await t.eventually(`[...document.querySelectorAll('.if, .each, .key, .portal')].map((e) => e.textContent).join()`, '2,2', 'and each is gone after it')
 }

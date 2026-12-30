@@ -6,8 +6,8 @@ dated: 2026-09-23
 
 # Idea — a keyed `{#each}` that animates a row it moves
 
-**Status: proposed.** Mesa animates a row appearing (`$.fade`, `$.fly`) and
-means to animate one leaving (`__mesa_exit`), but a row that MOVES jumps. Every
+**Status: proposed.** Mesa animates a row appearing and a row
+leaving (`$.fade`, `$.fly`), but a row that MOVES jumps. Every
 reorder does it: a sorted table re-sorting, a live store inserting at the top, and
 most visibly `@frontierjs/ui`'s `dndzone`, where the rows displaced by the
 placeholder snap from slot to slot instead of sliding out of its way. Svelte
@@ -30,10 +30,12 @@ implementation built from guesses about when the first one runs.
 Mesa already settled how animation is spelled: there are no `transition:` or
 `animate:` directives, and animation is an attachment built by a `$` helper
 ([`FJS-D132`](../DECISIONS.md#fjs-d132) names them as the `$` namespace). Exit animation crosses from the attachment to
-the runtime through one element flag: the cleanup leaves a promise on
-`el.__mesa_exit`, and block removal waits on it.
+the runtime through the cleanup's own answer: it returns a promise, and `_leave`
+in `runtime.js` holds the node until it settles.
 
-A move is the same shape in the other direction:
+A move is asked for the same way. Nothing it could answer reaches the reconcile
+in time, though, so it needs an element flag, which has no sibling in the runtime:
+whoever builds this rechecks that part.
 
 ```html
 {#each rows as row (row.id)}
@@ -85,28 +87,22 @@ under a pointer:
 
 Where the answer is *animate this whole change*, `$.transition` stays the answer.
 
-## 5. Measure first — a keyed row's exit may never play
+## 5. Settled — a keyed row's exit plays
 
-In `$$eachBlock`, a removed key runs `removeElements(…)` and THEN
-`dispose()`. The attachment's cleanup (where `$.fade`'s exit sets `__mesa_exit`)
-runs inside the dispose, after the element has already left the DOM. `ifBlock`
-collects `__mesa_exit` before removing. Read that way, `{@attach $.fade()}` on an
-each row fades in and never fades out. **This is a reading, not a measurement.**
-Drive it first. If it holds, it is an `FJS-` row of its own and lands before
-`$.move`, since both touch the same function and a list that animates moves but
-not exits looks worse than one that animates neither.
+A removed row is held in place until its exit settles, as every block's content
+is. `packages/mesa/test/browser/runtime/specs/exits.spec.mjs` drives it.
 
 ## 6. Against the nine questions
 
 | § V | Answer |
 | --- | --- |
 | origin | No new origin. Only the reconcile knows a move happened; the attachment states only that it wants one animated |
-| concept | One helper in an existing family (`$.fade`, `$.slide`, `$.fly`), and one flag in the protocol `__mesa_exit` already established. No directive namespace |
+| concept | One helper in an existing family (`$.fade`, `$.slide`, `$.fly`), and one element flag, the first of its kind (§ 2). No directive namespace |
 | complexity | The problem's own: FLIP needs the pre-mutation position, and only the reconciler holds it. Cost is two layout reads per update, only for a list that opted in |
 | predictability | The exit protocol pointed at moves, so knowing `$.fade` predicts `$.move` |
 | derived | An attachment cannot derive it (§ 1). `$.transition` can for a different case (§ 4) |
 | owner | `$$eachBlock`'s keyed reconcile, which already owns every move. `dndzone` must not grow a FLIP of its own |
-| boundary | An element flag read by one function, the same boundary as `__mesa_exit` |
+| boundary | An element flag read by one function |
 | failure | Cosmetic, so it warns. `$.move` on an element that is not a keyed row's root does nothing, and says so once through a `[Mesa]` warning, which a drive treats as a failure |
 | silence | What must stay true: a kept row that moved starts from its old position. Fails: a spec in mesa's runtime browser drive that reorders a flagged list and reads `getAnimations()` off the moved rows. Until then: `none` |
 

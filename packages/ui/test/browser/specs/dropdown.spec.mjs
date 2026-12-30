@@ -512,10 +512,10 @@ export async function run(t) {
   t.is(await t.evaluate(`return ${menus};`), 3, 'three panels are open')
   await t.press('ArrowLeft')
   await t.eventually(focusId, 'sub-more', 'ArrowLeft closes one level and gives the row its focus back')
-  t.is(await t.evaluate(`return ${menus};`), 2, 'the level above stays')
+  await t.eventually(menus, 2, 'the level above stays')
   await t.press('Escape')
   await t.eventually(focusId, 'sub-export', 'Escape closes the submenu only')
-  t.is(await t.evaluate(`return ${menus};`), 1, 'the menu stays open')
+  await t.eventually(menus, 1, 'the menu stays open')
 
   await t.press('ArrowRight')
   await t.eventually(focusId, 'sub-pdf', 'it reopens')

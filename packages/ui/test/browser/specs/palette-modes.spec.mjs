@@ -261,7 +261,7 @@ export async function run(t) {
   await t.eventually(`document.querySelector('#ran').textContent`, 'theme', 'clicking a row runs it')
   await t.eventually(`document.querySelector('#closes').textContent`, '1',
     'and closes the palette, which is what closeOnSelect defaults to')
-  t.is(await t.evaluate(`return ${panels};`), 0, 'the panel goes with it')
+  await t.eventually(panels, 0, 'the panel goes with it')
 
   await t.mount('palette-modes', { closeOnSelect: false })
 

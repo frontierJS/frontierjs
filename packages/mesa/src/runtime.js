@@ -1661,6 +1661,8 @@ const _takeOut = (nodes, exits) => {
   }
   for (const n of nodes) {
     if (!held.has(n)) { n.remove(); continue }
+    // Its handlers are gone, so it takes no press and no focus while it leaves
+    n.inert = true
     _leaving++
     Promise.allSettled(held.get(n)).then(() => { _leaving--; n.remove() })
   }
