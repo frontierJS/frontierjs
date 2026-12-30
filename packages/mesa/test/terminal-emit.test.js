@@ -330,7 +330,7 @@ describe('terminal target', () => {
     expect(at("$$host.set_attribute($$el0, 'value'")).toBeGreaterThan(at('$$host.spread($$el0'))
   })
 
-  it('merges a spread under the written props and pushes the whole object', async () => {
+  it('merges a spread and the written props in order and pushes the whole object', async () => {
     const { result } = await terminal(`<script>
   import Card from './Card.mesa'
   let card = { title: 'S' }
@@ -338,7 +338,7 @@ describe('terminal target', () => {
 <Card title="W" {...card} />
 `, 'P.mesa')
     expect(() => acorn.parse(result, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
-    const props = "Object.assign({}, ($$runtime.get($$sig_card)), {title: 'W'})"
+    const props = "Object.assign({}, {title: 'W'}, $$runtime.componentSpread(($$runtime.get($$sig_card))))"
     expect(result).toContain(`Card($$m0, ${props});`)
     expect(result).toContain(`$$runtime.registerComponentAnchor($$m0);\n    $$runtime.createEffect(() => { $$runtime.pushProps($$m0, ${props}); });`)
   })

@@ -35,7 +35,7 @@
  * come too late, which is why the DOM builder makes its own at build time.
  */
 
-import { xNode, Q, PRESERVE_WHITESPACE, CHEAP_PROP, contentFallback, liveBinding, bindingKey, hydrationSite, dynamicElementBlock, LOC_ATTR } from '../compiler.js'
+import { xNode, Q, PRESERVE_WHITESPACE, CHEAP_PROP, contentFallback, componentPropsObject, liveBinding, bindingKey, hydrationSite, dynamicElementBlock, LOC_ATTR } from '../compiler.js'
 import { htmlEntitiesToText } from '../entities.js'
 import { eachNode } from '../ir.js'
 import { esc, attrs as attrString, VOID } from '../runtime-server.js'
@@ -242,7 +242,9 @@ const elementOffenses = (t, n, add) => {
 // `passive` promises a browser the handler never prevents a scroll; a
 // terminal scrolls nothing, so it has no listener option to become.
 const listenerOptions = (h) => {
-  const opts = h.modifiers.filter((m) => m.name === 'capture' || m.name === 'once').map((m) => `${m.name}: true`)
+  // Beside `self` or `trusted`, `once` is kept inside the handler.
+  const filtered = h.modifiers.some((m) => m.name === 'self' || m.name === 'trusted')
+  const opts = h.modifiers.filter((m) => m.name === 'capture' || (m.name === 'once' && !filtered)).map((m) => `${m.name}: true`)
   return opts.length ? `, { ${opts.join(', ')} }` : ''
 }
 
@@ -1006,9 +1008,7 @@ export function buildHost(ctx, t) {
       line(ind, `const ${memo} = $$runtime.trackDerived(() => (${values[i]}));`)
       values[i] = `$$runtime.get(${memo})`
     })
-    const props = n.props.map((p, i) => `${keyOf(p.name)}: ${values[i]}`)
-    // Spreads first and the written props last, so a written prop wins, as
-    // on the DOM path.
+    const props = n.props.map((p, i) => ({ text: `${keyOf(p.name)}: ${values[i]}`, after: p.after }))
     for (const e of n.spreads) dep(e)
     // A snippet passed to a component is declared in the calling scope, which
     // it closes over, under a name of its own: two calls may each take a `row`.
@@ -1018,13 +1018,10 @@ export function buildHost(ctx, t) {
       const name = `$$snip${seq.s++}_${s.name}`
       emitSnippet(s, name, ind, true)
       const written = n.props.findIndex((p) => p.name === s.name)
-      if (written === -1) props.push(`${keyOf(s.name)}: ${name}`)
-      else props[written] = `${keyOf(s.name)}: ${contentFallback(values[written], name)}`
+      if (written === -1) props.push({ text: `${keyOf(s.name)}: ${name}` })
+      else props[written] = { ...props[written], text: `${keyOf(s.name)}: ${contentFallback(values[written], name)}` }
     }
-    const literal = `{${props.join(', ')}}`
-    const obj = n.spreads.length
-      ? `Object.assign({}, ${n.spreads.map((e) => `(${e.code})`).join(', ')}, ${literal})`
-      : literal
+    const obj = componentPropsObject(props, n.spreads.map((e) => `(${e.code})`))
     const called = (code) => (hyd ? `$$host.call($$out, ${idVar}, ${keyOf36(n)}, () => ${code});` : `${code};`)
     // Under the flag a `client:*` site is bounded like a `{@render}` site, so
     // a mismatch when its trigger attaches it re-renders that range alone

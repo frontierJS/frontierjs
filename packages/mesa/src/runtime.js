@@ -3128,6 +3128,14 @@ export function liveHandler(read) {
   return function (...args) { return current()?.apply(this, args) }
 }
 
+/** A spread onto a component: the child takes `class` as `$class`, and a key
+ *  left under its own name reaches neither `{class}` nor `$attributes`. */
+export function componentSpread(props) {
+  if (!props || !('class' in props)) return props
+  const { class: $class, ...rest } = props
+  return { ...rest, $class }
+}
+
 export function mergeEvents(...cbs) {
   cbs = cbs.filter(Boolean)
   if (!cbs.length) return null

@@ -430,7 +430,7 @@ export function liveEventHandler(rawHand, code) {
  * `ctx` is the compile context: the reactive arg of debounce/throttle is
  * rewritten against its accessors and registered as a dependency.
  */
-export function applyEventModifiers(ctx, modifiers, event, handler) {
+export function applyEventModifiers(ctx, modifiers, event, handler, { component = false } = {}) {
   const listenerOpts = {}   // once, passive, capture → addEventListener options
   const wrapMods = []       // debounce, throttle → wrap handler at runtime
   const guardMods = []      // preventDefault, stopPropagation, self, trusted → inline guards
@@ -457,7 +457,14 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
   }
 
   // Behind a guard the timer is built once, so it reads the handler at each call.
-  if (guardMods.length && wrapMods.length) handler = `($$e) => (${handler})($$e)`
+  // A component's callback may be called with more than one argument.
+  const args = component ? '$$e, ...$$a' : '$$e'
+  if (guardMods.length && wrapMods.length) handler = `(${args}) => (${handler})(${args})`
+
+  // The native option spends the listener on an event the filter then drops.
+  const filtered = guardMods.includes('self') || guardMods.includes('trusted')
+  const guardedOnce = listenerOpts.once && filtered
+  if (guardedOnce) delete listenerOpts.once
 
   for (const mod of wrapMods) {
     let msArg
@@ -471,8 +478,18 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
       const rewritten = ctx.accessors ? rewriteExpr(inner, ctx.accessors) : inner
       ctx.detectDependency(inner)
       msArg = `() => (${rewritten})`
-    } else {
+    } else if (/^\d[\d_]*(\.\d+)?$/.test(mod.arg)) {
       msArg = mod.arg
+    } else if (isExpression(mod.arg)) {
+      // A bare name is read as `{name}`: emitted as it is, a `let` is its signal.
+      msArg = `() => (${ctx.accessors ? rewriteExpr(mod.arg, ctx.accessors) : mod.arg})`
+      ctx.detectDependency(mod.arg)
+    } else {
+      ctx.analysis.errors.push(
+        `'|${mod.name}(${mod.arg})' on '${event}' is not a duration. Write milliseconds as a ` +
+        `number, |${mod.name}(300), or an expression, |${mod.name}({delay}).`
+      )
+      continue
     }
     handler = `$$runtime.${mod.name}(${handler}, ${msArg})`
   }
@@ -491,9 +508,12 @@ export function applyEventModifiers(ctx, modifiers, event, handler) {
     }).join(' ')
     // A timer keeps its state between events, so it is made once, outside the
     // listener: one made per event has no earlier call to cancel or count from.
+    const spent = guardedOnce ? 'if ($$done) return; ' : ''
+    const mark = guardedOnce ? ' $$done = true;' : ''
     handler = wrapMods.length
-      ? `(($$h) => ($$e) => { ${guards} $$h($$e); })(${handler})`
-      : `($$e) => { ${guards} (${handler})($$e); }`
+      ? `(($$h, $$done) => (${args}) => { ${spent}${guards}${mark} $$h(${args}); })(${handler})`
+      : `(${args}) => { ${spent}${guards}${mark} (${handler})(${args}); }`
+    if (guardedOnce && !wrapMods.length) handler = `(($$done) => ${handler})()`
   }
 
   const hasListenerOpts = Object.keys(listenerOpts).length > 0
@@ -995,6 +1015,13 @@ function scopeInside(n, scope) {
 // `scope` is the local names visible around `expr`; the recursion below passes
 // it so a right-hand side sliced out on its own still knows its handler's locals.
 export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new Set()) {
+  // A lifted comparison is a memo, which answers from before a write made
+  // earlier in the same call, so a handler that can write lifts nothing.
+  const frame = accessorMap?.[EACH_LIFT]
+  if (frame && !frame.off && WRITING_FUNCTION.test(expr)) {
+    frame.off = true
+    try { return rewriteExpr(expr, accessorMap, setterMap, fireFns, scope) } finally { frame.off = false }
+  }
   if (!accessorMap || !expr) return expr
 
   // A binding named `valueOf` or `constructor` with no accessor must not find
@@ -1306,7 +1333,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
   }
 
   walk(ast, null, scope)
-  const lift = accessorMap[EACH_LIFT]
+  const lift = frame?.off ? null : frame
   if (!patches.length) return lift ? liftKeyedEquals(expr, lift) : expr
 
   patches.sort((a, b) => b.start - a.start)
@@ -1375,6 +1402,9 @@ export function eachLiftFrame(ctx, { getters, rowSource }) {
     next: () => `$$sel${(ctx._eachLiftSeq = (ctx._eachLiftSeq ?? 0) + 1)}`,
   }
 }
+
+// A function literal with a block body, or one that assigns.
+const WRITING_FUNCTION = /^\s*(async\s+)?(function\b|(\([^)]*\)|[\w$]+)\s*=>(\s*\{|[\s\S]*(?<![=!<>])=(?![=>])))/
 
 function liftKeyedEquals(code, frame) {
   if (!code.includes('===') && !code.includes('!==')) return code
@@ -6502,7 +6532,7 @@ export function buildBlock(data, option = {}) {
             const hasFailedLocal  = bodySnippets.some(s => s.name === 'failed')
 
             // Global snippets in top-level DOM body (fallback)
-            const globalSnippets = (ctx.DOM.body || []).filter(nd => nd.type === 'snippet')
+            const globalSnippets = scopeSnippets(ctx.DOM.body)
             const hasPendingGlobal = !hasPendingLocal && globalSnippets.some(s => s.name === 'pending')
             const hasFailedGlobal  = !hasFailedLocal  && globalSnippets.some(s => s.name === 'failed')
 
@@ -7424,7 +7454,7 @@ export function makeSnippet(data) {
  */
 export function parseRenderTag(value) {
   const expr = value.slice('@render '.length).trim()
-  const callMatch = expr.match(/^(\w+)\s*(\??\.)?\s*\((.*)\)$/s)
+  const callMatch = expr.match(/^([\w$]+)\s*(\??\.)?\s*\((.*)\)$/s)
   const rawArgs = callMatch ? callMatch[3].trim() : ''
   return {
     expr,
@@ -7534,6 +7564,21 @@ export function constDeclaration(ctx, tagValue) {
   return { names, value, code, lines }
 }
 
+/** Refuse a `{@render}` that would call something other than what it names. */
+export function checkRender(ctx, { name, expr }, node) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) {
+    ctx.analysis.errors.push(
+      `{@render ${expr}} -- {@render} takes a name. Name the snippet first: ` +
+      `\`{@const row = o.row}{@render row(x)}\`. — ${ctx.posOf(node.start)}`
+    )
+  } else if (node.slot && shadowsSnippet(ctx, name)) {
+    ctx.analysis.errors.push(
+      `${node.slot} is inside a block that binds '${name}', so it would render that value and not ` +
+      `the slot's content. Rename the slot or the name the block binds. — ${ctx.posOf(node.start)}`
+    )
+  }
+}
+
 export function makeRenderTag(data, label) {
   const ctx = this
   hydrationSite(ctx, 'site', data.start)
@@ -7544,7 +7589,9 @@ export function makeRenderTag(data, label) {
   const site = (callee, anchor, args) => hyd
     ? `$$runtime.hydRender(${anchor}, ($$a) => ${callee}($$a${args ? ', ' + args : ''}))`
     : `${callee}(${args ? `${anchor}, ${args}` : anchor})`
-  const { expr, name: snippetName, optional: isOptional, rawArgs: rawCallArgs, args } = parseRenderTag(data.value)
+  const parsed = parseRenderTag(data.value)
+  const { expr, name: snippetName, optional: isOptional, rawArgs: rawCallArgs, args } = parsed
+  checkRender(ctx, parsed, data)
 
   // Rewrite any reactive variable reads in the args, then hand each one over as
   // a GETTER — see makeSnippet. A value read here would be read once, when the
@@ -7691,7 +7738,14 @@ export function eachFrame(ctx, header, rowSource) {
     }
     if (indexName) ctx.accessors[indexName] = `${indexName}()`
   }
+  // A write to a destructured name would land on the row's raw object and
+  // notify nobody. Listing it as a setter is what gets the write refused.
+  const prevSetters = ctx.setters
+  if (isDestructure && ctx.setters) {
+    ctx.setters = { ...ctx.setters, ...Object.fromEntries(patNames.map((n) => [n, n])) }
+  }
   const restore = () => {
+    ctx.setters = prevSetters
     ctx._eachSources = prevSources
     if (!prevAccessors) return
     ctx.accessors = prevAccessors
@@ -7729,6 +7783,9 @@ function listRoot(source) {
   for (;;) {
     if (node.type === 'ChainExpression') node = node.expression
     else if (node.type === 'MemberExpression') node = node.object
+    // `rows ?? []` is `rows` whenever there is a row to write to.
+    else if (node.type === 'LogicalExpression' && node.operator !== '&&' &&
+      node.right.type === 'ArrayExpression' && !node.right.elements.length) node = node.left
     else if (node.type === 'CallExpression') { path = false; node = node.callee }
     else break
   }
@@ -7969,7 +8026,13 @@ function parseVirtualOptions(right, raw) {
   const parts = []
   const OPT_RE = /([A-Za-z_$][\w$]*)\s*=\s*("[^"]*"|'[^']*'|[^\s]+)/g
   let m
-  while ((m = OPT_RE.exec(right.slice(cut)))) {
+  const options = right.slice(cut)
+  assert(
+    !options.replace(OPT_RE, '').trim(),
+    `{#virtual each}: '${options.replace(OPT_RE, '').trim()}' follows an option and would be dropped, ` +
+    `in '${raw}' — write the key before the options: \`as row (row.id) height=40\``
+  )
+  while ((m = OPT_RE.exec(options))) {
     const [, name, rawValue] = m
     if (name === 'height') {
       assert(
@@ -7980,6 +8043,10 @@ function parseVirtualOptions(right, raw) {
     } else {
       // A bare `viewport=500px` is not a JS string; quote whatever was written.
       const value = /^["'].*["']$/.test(rawValue) ? rawValue.slice(1, -1) : rawValue
+      assert(
+        !value.includes('{') && !/^\d+(\.\d+)?$/.test(value) || value === '0',
+        `{#virtual each} viewport is a CSS length written out, as \`viewport="400px"\`, got '${rawValue}' in '${raw}'`
+      )
       parts.push(`viewport: ${JSON.stringify(value)}`)
     }
   }
@@ -8197,10 +8264,10 @@ export function lowerSlots(ctx, body) {
     const fallback = trimEmptyNodes(n.body ?? [])
       .filter((c) => c.type !== 'comment' || ctx.config?.preserveComments)
     lowerList(fallback)
-    if (!fallback.length) return { type: 'systag', value: `@render ${prop}?.()`, start: n.start }
+    if (!fallback.length) return { type: 'systag', value: `@render ${prop}?.()`, slot: tag, start: n.start }
     return {
       type: 'if',
-      parts: [{ value: `#if ${prop}`, body: [{ type: 'systag', value: `@render ${prop}()`, start: n.start }] }],
+      parts: [{ value: `#if ${prop}`, body: [{ type: 'systag', value: `@render ${prop}()`, slot: tag, start: n.start }] }],
       elsePart: fallback,
       start: n.start,
     }
@@ -8494,10 +8561,11 @@ export function componentAttributes(node) {
       continue
     } else if (name.startsWith('client:')) {
       out.push({ kind: 'island', name, attr })
-    } else if (eventAttribute(name)?.modifiers.length) {
+    } else if (eventAttribute(name)?.modifiers.length || /^on[A-Z][\w-]*\|/.test(name)) {
       // A guard or a timer compiles into the value, so it survives the child
       // forwarding it to an element; a listener option has no listener here.
-      const { event, modifiers } = eventAttribute(name)
+      const { directive, modifiers } = parseModifiers(name)
+      const event = directive.slice(2)
       const options = modifiers.filter((m) => LISTENER_OPTIONS.has(m.name)).map((m) => m.name)
       if (options.length) {
         refuse(
@@ -8506,7 +8574,7 @@ export function componentAttributes(node) {
           `inside the component, or handle it in the callback.`
         )
       } else {
-        out.push({ kind: 'prop', name: `on${event}`, attr, event, modifiers })
+        out.push({ kind: 'prop', name: directive, attr, event, modifiers })
       }
     } else if (name.startsWith('{...') && name.endsWith('}')) {
       out.push({ kind: 'spread', name, attr, expr: name.slice(4, -1) })
@@ -8521,6 +8589,11 @@ export function componentAttributes(node) {
         kind: 'bind', name: raw === 'class' ? '$class' : raw, attr,
         target: attr.value ? unwrapExp(attr.value) : raw,
       })
+    } else if (name.startsWith('let:')) {
+      refuse(
+        `<${node.name} ${name}> -- there is no \`let:\`: it would pass a prop literally named "${name}". ` +
+        `To take a value from the component, write a snippet: \`{#snippet children(${name.slice(4)})}\`.`
+      )
     } else if (name.startsWith('class:') || name.startsWith('part:') || name.startsWith('style:')) {
       // On an element `class:x={cond}` toggles a class; on a component it
       // would be a prop literally named "class:x" that no child reads.
@@ -8680,6 +8753,16 @@ export function bindSetter(ctx, a, at) {
   return null
 }
 
+// `mesa:boundary` parses as the name `mesa` with an `elArg`, and opens a block.
+const isPlainElement = (n) => n.type === 'node' && !n.elArg && n.name !== 'mesa' && /^[a-z][\w-]*$/.test(n.name ?? '')
+
+/** The snippets of a body and of the elements in it: what `pending` and
+ *  `failed` declared outside a `<mesa:boundary>` are looked for among. */
+export function scopeSnippets(body) {
+  return (body ?? []).flatMap((n) =>
+    n.type === 'snippet' ? [n] : isPlainElement(n) ? scopeSnippets(n.body) : [])
+}
+
 /**
  * A `{#snippet}` may not share its name with anything the script declares
  * (`FJS-D2400`). Expressions resolved the script's name and `{@render}` the
@@ -8691,14 +8774,28 @@ export function bindSetter(ctx, a, at) {
  */
 function checkSnippetNames(ctx) {
   const snippets = []
-  ;(function walk(v, inComponent) {
+  ;(function walk(v, inComponent, scope) {
     if (!v || typeof v !== 'object') return
-    if (Array.isArray(v)) return v.forEach((c) => walk(c, inComponent))
-    if (v.type === 'snippet' && !inComponent && v.name) snippets.push(v)
+    if (Array.isArray(v)) {
+      const own = scope ?? new Set()
+      return v.forEach((c) => walk(c, inComponent, own))
+    }
+    if (v.type === 'snippet' && !inComponent && v.name) {
+      snippets.push(v)
+      // An element opens no JavaScript scope, so two of a name across sibling
+      // elements are one `const` declared twice.
+      if (scope?.has(v.name) && v.name !== 'pending' && v.name !== 'failed') {
+        ctx.analysis.errors.push(
+          `{#snippet ${v.name}()} is declared twice in one block; an element does not open a new ` +
+          `one. Rename one of them.` + placeOf(ctx, v)
+        )
+      }
+      scope?.add(v.name)
+    }
     const component = v.type === 'node' && (v.name === 'component' || /^[A-Z]/.test(v.name ?? ''))
     for (const k of Object.keys(v)) {
       if (k === 'attributes') continue
-      walk(v[k], component && k === 'body')
+      walk(v[k], component && k === 'body', isPlainElement(v) && k === 'body' ? scope : null)
     }
   })(ctx.DOM)
   if (!snippets.length) return
@@ -8991,7 +9088,7 @@ export function makeComponent(node, option = {}) {
         const readExpr = ctx.accessors ? rewriteExpr(a.target, ctx.accessors) : a.target
         ctx.detectDependency(a.target)
         // Parent → child goes through the ordinary prop path…
-        allProps.push({ name: a.name, value: readExpr, isStatic: false })
+        allProps.push({ name: a.name, value: readExpr, isStatic: false, after: spreadProps.length })
         reactiveProps.push({ name: a.name, value: readExpr })
         // …and child → parent through bindProp.
         twoWayProps.push({ name: a.name, setter })
@@ -9000,10 +9097,10 @@ export function makeComponent(node, option = {}) {
       case 'prop': {
         const ip = ctx.inspectProp(a.attr)
         if (a.modifiers) {
-          ip.value = applyEventModifiers(ctx, a.modifiers, a.event, ip.value).handler
+          ip.value = applyEventModifiers(ctx, a.modifiers, a.event, ip.value, { component: true }).handler
           ip.static = false
         }
-        allProps.push({ name: a.name, value: ip.value, isStatic: ip.static })
+        allProps.push({ name: a.name, value: ip.value, isStatic: ip.static, after: spreadProps.length })
         // Non-static props need a $push effect to stay live when deps change.
         if (!ip.static) reactiveProps.push({ name: a.name, value: ip.value })
         break
@@ -9052,15 +9149,8 @@ export function makeComponent(node, option = {}) {
   // `{aria-label: '…'}` — a syntax error in generated code, with nothing said
   // at compile time.
   const key = (name) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name))
-  const buildPropsObj = (props, spreads) => {
-    if (!props.length && !spreads.length) return '{}'
-    if (spreads.length) {
-      const staticObj = props.length ? `{${props.map(p => `${key(p.name)}: ${p.value}`).join(', ')}}` : '{}'
-      const parts = ['{}', ...spreads.map(s => `(${s})`), staticObj]
-      return `Object.assign(${parts.join(', ')})`
-    }
-    return `{${props.map(p => `${key(p.name)}: ${p.value}`).join(', ')}}`
-  }
+  const buildPropsObj = (props, spreads) =>
+    componentPropsObject(props.map((p) => ({ text: `${key(p.name)}: ${p.value}`, after: p.after })), spreads)
 
   const hasReactive = reactiveProps.length > 0
   const hasSpreads  = spreadProps.length > 0
@@ -9178,6 +9268,21 @@ export function makeComponent(node, option = {}) {
   )
 
   return { makeBind, reference: null }
+}
+
+/** The object a component is called with. A prop's `after` is how many
+ *  spreads were written before it, so the later of the two wins, as on an
+ *  element; one without it comes last. */
+export function componentPropsObject(props, spreads) {
+  const literal = (list) => `{${list.map((p) => p.text).join(', ')}}`
+  if (!spreads.length) return literal(props)
+  const parts = ['{}']
+  for (let i = 0; i <= spreads.length; i++) {
+    const own = props.filter((p) => (p.after ?? spreads.length) === i)
+    if (own.length) parts.push(literal(own))
+    if (i < spreads.length) parts.push(`$$runtime.componentSpread(${spreads[i]})`)
+  }
+  return `Object.assign(${parts.join(', ')})`
 }
 
 // A prop value re-read for nothing but a signal or a name: no memo earns its keep.

@@ -432,6 +432,9 @@ export function makeEmitter($option?: any): (name: any, detail: any) => void;
  * dependency moves, so a factory call in it is not made again for every event.
  */
 export function liveHandler(read?: any): (...args: any[]) => any;
+/** A spread onto a component: the child takes `class` as `$class`, and a key
+ *  left under its own name reaches neither `{class}` nor `$attributes`. */
+export function componentSpread(props?: any): any;
 export function mergeEvents(...cbs: any[]): any;
 export function mergeAllEvents($events?: any, local?: any): any;
 /**

@@ -99,7 +99,9 @@ export function liveEventHandler(rawHand?: any, code?: any): any;
  * `ctx` is the compile context: the reactive arg of debounce/throttle is
  * rewritten against its accessors and registered as a dependency.
  */
-export function applyEventModifiers(ctx?: any, modifiers?: any, event?: any, handler?: any): {
+export function applyEventModifiers(ctx?: any, modifiers?: any, event?: any, handler?: any, { component }?: {
+    component?: boolean;
+}): {
     handler: any;
     optsStr: string;
     hasListenerOpts: boolean;
@@ -379,6 +381,11 @@ export function constDeclaration(ctx?: any, tagValue?: any): {
     lines: string[];
     error?: undefined;
 };
+/** Refuse a `{@render}` that would call something other than what it names. */
+export function checkRender(ctx?: any, { name, expr }?: {
+    name: any;
+    expr: any;
+}, node?: any): void;
 export function makeRenderTag(data?: any, label?: any): xNode;
 /**
  * The `{#each}` header, taken apart: `#each ITEMS as ITEM[, INDEX] [(KEY)]`.
@@ -621,6 +628,9 @@ export function elementBindTarget(ctx?: any, attr?: any, varName?: any): {
  * errors carry.
  */
 export function bindSetter(ctx?: any, a?: any, at?: any): any;
+/** The snippets of a body and of the elements in it: what `pending` and
+ *  `failed` declared outside a `<mesa:boundary>` are looked for among. */
+export function scopeSnippets(body?: any): any;
 /**
  * `<C/>` where `C` is state (`const C = on ? A : B`, a component prop), as the
  * `{#key C}<C/>{/key}` that swaps it: a call alone reads `C` once and keeps the
@@ -639,6 +649,10 @@ export function makeComponent(node?: any, option?: {}): {
     makeBind: (anchorName: any) => xNode;
     reference: any;
 };
+/** The object a component is called with. A prop's `after` is how many
+ *  spreads were written before it, so the later of the two wins, as on an
+ *  element; one without it comes last. */
+export function componentPropsObject(props?: any, spreads?: any): string;
 export function bindProp(prop?: any, node?: any, element?: any): {
     bind: xNode;
     first?: undefined;

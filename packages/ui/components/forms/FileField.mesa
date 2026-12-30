@@ -116,12 +116,12 @@
   preview follows the control for that reason -- the label stays on top.
 -->
 <FileUpload
+  {...$attributes}
   {name}
   accept={resolvedAccept}
   multiple={resolvedMultiple}
   files={listed}
   onchange={choose}
-  {...$attributes}
 />
 
 {#if picked}

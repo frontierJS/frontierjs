@@ -183,6 +183,7 @@
 -->
 <CodeInput
   bind:this={el}
+  {...$attributes}
   id={areaId}
   language="json"
   value={text}
@@ -204,7 +205,6 @@
   onblur={handleBlur}
   onfocus={onfocus}
   {class}
-  {...$attributes}
 />
 
 {#if parseError && !wrapped}

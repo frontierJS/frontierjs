@@ -601,7 +601,7 @@
 {:else if isEmpty}
   <p class="fjs-json-empty" {class} {...$attributes}>{empty}</p>
 {:else if mode === 'raw'}
-  <Code {text} language="json" {copy} {class} {...$attributes} />
+  <Code {...$attributes} {text} language="json" {copy} {class} />
 {:else}
   <!-- The shortcut is bound HERE rather than on the document: a page may have
        an undo of its own, and taking ⌘Z off it from inside a component is the

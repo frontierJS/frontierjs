@@ -25,7 +25,7 @@
 
 import {
   rewriteExpr, rewriteTextResult, extractKeywords, eventAttribute, applyEventModifiers,
-  unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource, isOneHole, trimEmptyNodes,
+  unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, scopeSnippets, checkRender, styleSource, classSource, isOneHole, trimEmptyNodes,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
   withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templateValue, templatePart, ruledLive,
   shadowsSnippet, scriptBinds, heldComponent, liveEventHandler,
@@ -237,7 +237,7 @@ function lowerComponent(ctx, n) {
       case 'bind': {
         const setter = bindSetter(ctx, a, ` — ${at}`)
         if (!setter) break
-        props.push({ name: a.name, value: { kind: 'binding', expr: read(ctx, a.target), to: 'prop' } })
+        props.push({ name: a.name, value: { kind: 'binding', expr: read(ctx, a.target), to: 'prop' }, after: spreads.length })
         binds.push({ name: a.name, setter })
         break
       }
@@ -252,13 +252,13 @@ function lowerComponent(ctx, n) {
           // picks a handler is read at each call.
           const hand = write(ctx, rawHand).code
           const late = isHandlerLiteral(rawHand) ? hand : `(...$$a) => (${hand})?.(...$$a)`
-          const code = applyEventModifiers(ctx, a.modifiers, a.event, late).handler
+          const code = applyEventModifiers(ctx, a.modifiers, a.event, late, { component: true }).handler
           value = { kind: 'binding', expr: expr(ctx, rawHand, code), to: 'prop' }
         } else if (p.value === undefined) value = true
         else if (p.type === 'exp') value = { kind: 'binding', expr: boundWrite(ctx, unwrapExp(p.raw)), to: 'prop' }
         else if (p.value.includes('{')) value = { kind: 'binding', expr: boundInterpolated(ctx, p.value), to: 'prop' }
         else value = htmlEntitiesToText(p.value)
-        props.push({ name: a.name, value })
+        props.push({ name: a.name, value, after: spreads.length })
         break
       }
     }
@@ -326,6 +326,7 @@ function splitParams(raw) {
  */
 function lowerRender(ctx, n) {
   const r = parseRenderTag(n.value)
+  checkRender(ctx, r, n)
   const local = ctx._irSnippets?.has(r.name) && !shadowsSnippet(ctx, r.name)
   const accessor = !local && (ctx.accessors?.[r.name] ?? (scriptBinds(ctx, r.name) ? r.name : null))
   let callee, guard
@@ -526,7 +527,7 @@ function lowerBoundary(ctx, n) {
   const body = n.body ?? []
   const asyncVars = Object.values(ctx.analysis?.vars ?? {}).filter((v) => v.isAsync)
   const has = (list, name) => (list ?? []).some((c) => c.type === 'snippet' && c.name === name)
-  const snippet = (name) => (has(body, name) || has(ctx.DOM?.body, name) ? `$$snippet_${name}` : null)
+  const snippet = (name) => (has(body, name) || has(scopeSnippets(ctx.DOM?.body), name) ? `$$snippet_${name}` : null)
   return {
     kind: 'boundary',
     start: n.start,
