@@ -569,6 +569,15 @@ $: userId, (id, prevId) => load(id, prevId)
 $: (a, b), ([a, b], [prevA, prevB]) => …       // multi dep gives arrays
 ```
 
+A dependency may be an expression. The handler receives its value and runs only when that
+value differs, as it would over a `const` holding the same expression. Like that `const`, it
+is computed at mount:
+
+```js fragment
+$: count * 2, (now, was) => …                  // now is count * 2
+$: cart.items.length > 0, (any) => …           // runs when the answer flips
+```
+
 Deferring is what makes `prev` meaningful — the first invocation *is* the first change,
 so there is always a real previous value rather than `undefined`.
 
@@ -636,6 +645,9 @@ $: {
 Handlers fire in declaration order, once per reactive flush. A group is deferred, as
 `$: dep, fn` is: no handler runs on mount. Handlers that must also run on mount are an
 auto-tracked block, `$: { resetPage(query); fetchData(query) }`.
+
+Each handler receives `(value, prev)`, and its return value and `$.onCleanup` are its cleanup,
+as in §4.2. A block is all `dep, handler` lines or all code; one mixing them is a compile error.
 
 > **RULE 52** — Inside a `$: { }` block the handler must be an **inline function**. The
 > reference shorthand (`$: dep, syncFn`) is available only on the unbraced form, because
@@ -790,6 +802,9 @@ $: { cart.total }    // error — reads, does nothing; and registers no path wat
 Effects do not drive renders in Mesa — a template's `{a}` tracks its own reads — so an
 effect with no side effect is unobservable. Every form above is someone reaching for
 braces to express a watch. The error names the form they wanted.
+
+A computed key is not a path, so `$: items[0].n` is an error that names `$: items`, which covers
+everything beneath it (RULE 46).
 
 `$: if (…) { }`, `$: for (…) { }` and other statement forms are also errors; wrap the
 body in a block instead.
@@ -1087,7 +1102,8 @@ var   theme = $context.theme    // snapshot at mount — non-reactive
 | Multiple instances | Each tree is isolated | All share the same state |
 | Use case | Theme, locale, auth within a subtree | App-wide cart, session |
 
-> **RULE 25** — `$context` provides and consumes must be at the top level of the script block.
+> **RULE 25** — `$context` provides and consumes must be at the top level of the script block,
+> and a component provides a key once.
 
 > **RULE 25a** — `const` context consumers always track the provider. `let` consumers
 > initialize from context at mount and are independent thereafter. `var` consumers snapshot
@@ -1954,7 +1970,9 @@ Renders the `failed` snippet if any throws.
 **It waits on the async values its body reads, and on nothing else** (`FJS-D378`).
 A body that reads none shows at once; one that renders a snippet defined elsewhere
 (`{@render}`) waits on every async value in the component, since those reads are not
-in its subtree. Holding a whole template until everything has loaded is
+in its subtree. A derived `const` the body names, and a function it calls while it renders,
+count as reads of what they read. `pending` and `failed` show while the value is missing, so
+reading it there is a compile error, as it is outside a boundary. Holding a whole template until everything has loaded is
 `<mesa:mounted>`.
 
 **It also catches a throw during a flush** (`FJS-D372`) — a render, a block, a

@@ -722,7 +722,7 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   const destructured = (v) => {
     if (!v._syntheticInit) return null
     if (!synthetic.has(v.name)) {
-      const src = v._syntheticInit.replace(/\$\$pattern_\d+/g, (t) => (vars[t] && !vars[t].isAsync ? `(${vars[t].initRaw})` : t))
+      const src = v._syntheticInit.replace(/\$\$items_\w+/g, (t) => vars[t]?.takesFrom ?? t).replace(/\$\$pattern_\d+/g, (t) => (vars[t] && !vars[t].isAsync ? `(${vars[t].initRaw})` : t))
       synthetic.set(v.name, parseExpression(src))
     }
     return synthetic.get(v.name)

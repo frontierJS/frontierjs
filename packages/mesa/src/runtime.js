@@ -5667,7 +5667,10 @@ export function spreadAttributes(el, fn, later) {
  * Creating the group subscribes every entry and runs no handler: like the
  * unbraced `$: dep, handler`, a group answers changes, not the mount.
  *
- * @param {Array<{ deps: Function[], handler: Function }>} entries
+ * A handler that takes the value gets `(value, prev)`, and its cleanup runs
+ * before its next run and when the group goes.
+ *
+ * @param {Array<{ deps: Function[], handler: Function, value?: Function }>} entries
  */
 export function orderedGroup(entries) {
   let scheduled = false
@@ -5679,9 +5682,7 @@ export function orderedGroup(entries) {
     const toRun = entries.filter((e) => dirty.has(e))
     dirty.clear()
     batch(() => {
-      for (const entry of toRun) {
-        untrack(entry.handler)
-      }
+      for (const entry of toRun) entry.node._run()
     })
   }
 
@@ -5698,6 +5699,13 @@ export function orderedGroup(entries) {
   let mounting = true
 
   for (const entry of entries) {
+    // Never run by the queue: it owns what the handler registers.
+    let next, prev
+    entry.node = _makeNode(() => untrack(() => {
+      const was = prev
+      prev = next
+      return entry.handler(next, was)
+    }))
     createEffect(() => {
       // Read all deps to subscribe this effect node to their signals.
       // A dep is a read function (watchPath) or a tracked object (track) —
@@ -5705,7 +5713,9 @@ export function orderedGroup(entries) {
       // each. Calling dep() directly threw "dep is not a function" on mount
       // for every `$: { dep, () => … }` group with a local signal dep.
       for (const dep of entry.deps) get(dep)
-      if (!mounting) schedule(entry)
+      next = entry.value?.()
+      if (mounting) prev = next
+      else schedule(entry)
     })
   }
 

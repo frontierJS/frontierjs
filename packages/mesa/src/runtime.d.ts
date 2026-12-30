@@ -695,11 +695,15 @@ export function spreadAttributes(el?: any, fn?: any, later?: any): void;
  * Creating the group subscribes every entry and runs no handler: like the
  * unbraced `$: dep, handler`, a group answers changes, not the mount.
  *
- * @param {Array<{ deps: Function[], handler: Function }>} entries
+ * A handler that takes the value gets `(value, prev)`, and its cleanup runs
+ * before its next run and when the group goes.
+ *
+ * @param {Array<{ deps: Function[], handler: Function, value?: Function }>} entries
  */
 export function orderedGroup(entries: Array<{
     deps: Function[];
     handler: Function;
+    value?: Function;
 }>): void;
 export function warnDestructuredAccessors(source?: any, keys?: any, site?: any): void;
 /** Test seam: the destructure warning is once per site per process. */

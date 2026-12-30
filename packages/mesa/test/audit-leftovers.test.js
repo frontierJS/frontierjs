@@ -107,7 +107,7 @@ describe('a write that resizes a watched array', () => {
     expect(t.text('p')).toBe('2')
   })
   it('length = 0 takes the elements', async () => {
-    const t = await show(`<script>let s = { items: [{ n: 'a' }] }\n$: s.items[0]?.n\n$: s.items.length\nconst go = () => { s.items.length = 0 }</script><button onclick={go}>b</button><p>{s.items.length}</p>`)
+    const t = await show(`<script>let s = { items: [{ n: 'a' }] }\n$: void s.items[0]?.n\n$: s.items.length\nconst go = () => { s.items.length = 0 }</script><button onclick={go}>b</button><p>{s.items.length}</p>`)
     t.click()
     expect(t.text('p')).toBe('0')
   })

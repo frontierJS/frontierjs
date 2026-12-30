@@ -532,7 +532,7 @@ function lowerBoundary(ctx, n) {
     kind: 'boundary',
     start: n.start,
     loc: ctx.posOf(n.start),
-    states: boundaryWatchSet(asyncVars, body).map((v) => `$$async_${v.name}`),
+    states: boundaryWatchSet(asyncVars, body, ctx).map((v) => `$$async_${v.name}`),
     pending: snippet('pending'),
     failed: snippet('failed'),
     children: lowerChildren(ctx, body),

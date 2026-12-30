@@ -229,7 +229,7 @@ export function parseText(source?: any, options?: {}): {
     getResult(): string;
 };
 export function templateSource(node?: any, out?: any[]): any[];
-export function boundaryWatchSet(asyncVars?: any, body?: any): any;
+export function boundaryWatchSet(asyncVars?: any, body?: any, ctx?: any): any;
 export function analyzeScript(raw?: any, ast?: any, config?: {}): {
     reactiveNames: any[];
     opaqueValues: any[];

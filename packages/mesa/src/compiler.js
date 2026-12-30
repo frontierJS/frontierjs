@@ -3337,16 +3337,57 @@ export function templateSource(node, out = []) {
 // One fallback to the whole-component union, because under-watching shows
 // content before its data arrived: a body that renders a snippet defined
 // elsewhere (`@render`), whose reads are not in this subtree.
-export function boundaryWatchSet(asyncVars, body) {
+//
+// A derived `const` or a function the body calls is read through: `{label}`
+// over `user.name` needs `user` as much as `{user.name}` does.
+export function boundaryWatchSet(asyncVars, body, ctx) {
   if (!asyncVars.length) return asyncVars
   const scanned = (body || []).filter(
     nd => !(nd.type === 'snippet' && (nd.name === 'pending' || nd.name === 'failed'))
   )
-  const src = templateSource(scanned).join('\n')
+  const pieces = templateSource(scanned)
+  const src = pieces.join('\n')
   if (src.includes('@render')) return asyncVars
   const names = new Set(src.match(/[A-Za-z_$][\w$]*/g) || [])
+  const vars = ctx.analysis.vars
+  const fnOf = (name) => (isFunctionNode(vars[name]?.initNode) ? vars[name].initNode
+    : ctx.script?.ast?.body.map((n) => n.declaration ?? n).find((n) => n?.type === 'FunctionDeclaration' && n.id.name === name))
+  const called = new Set(pieces.flatMap((p) => [...(p.includes('{') ? mustaches(p) : []), p]).flatMap(callsNow))
+  for (const name of called) {
+    const fn = fnOf(name)
+    if (!fn) continue
+    for (const n of collectRefs(fn)) names.add(n)
+    for (const n of calledNames(fn)) called.add(n)
+  }
+  for (const name of names) {
+    const v = vars[name]
+    if (v?.kind === 'const' && !v.isAsync && !isFunctionNode(v.initNode)) for (const d of v.deps) names.add(d)
+  }
   return asyncVars.filter(v => names.has(v.name) || v.bound?.some(n => names.has(n)))
 }
+
+// Whether a function handed to `call` runs before the call returns.
+const runsCallbackNow = (call) =>
+  call?.callee.type === 'MemberExpression' && !call.callee.computed && EAGER_CALLBACK_METHODS.has(call.callee.property.name)
+
+/** The names a piece of template code calls as it renders, not from a handler it only hands over. */
+function callsNow(src) {
+  const code = codeOnly(src.replace(BLOCK_WORD, ''))
+  if (!/=>|\bfunction\b/.test(code)) return [...code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1])
+  const node = wholeExpression(src) && parseExpression(src)
+  const out = []
+  const walk = (n, call) => {
+    if (!n || typeof n !== 'object') return
+    if (isFunctionNode(n) && !runsCallbackNow(call)) return
+    if (n.type === 'CallExpression' && n.callee.type === 'Identifier') out.push(n.callee.name)
+    for (const k of Object.keys(n)) for (const c of [n[k]].flat()) if (c?.type) walk(c, k === 'arguments' ? n : null)
+  }
+  walk(node, null)
+  return out
+}
+
+// A block's own word: `#if`, `:else if`, `@html`.
+const BLOCK_WORD = /^\s*[#:@](?:else\s+if\b|\w+)/
 
 function memberPath(node) {
   if (!node) return null
@@ -3381,9 +3422,27 @@ function flattenSeq(exprs) {
 function watchDeps(exprs) {
   return flattenSeq(exprs).flatMap((e) => {
     const p = memberPath(e)
-    return p ? [p] : [...collectRefs(e)]
+    if (p) return [p]
+    const called = calledNames(e)
+    return [...collectRefs(e)].filter((name) => !called.has(name))
   })
 }
+
+// What each dep hands the handler: a path, or the expression to compute.
+const watchReads = (exprs, raw) =>
+  flattenSeq(exprs).map((e) => memberPath(e) ?? { node: e, src: raw.slice(e.start, e.end) })
+
+const NO_VALUE = new Set(['AssignmentExpression', 'UpdateExpression', 'AwaitExpression', 'ArrowFunctionExpression', 'FunctionExpression'])
+
+// Refuses a dep that is a statement rather than a value; true when one was.
+function refuseValuelessDeps(exprs, raw, errors) {
+  const bad = flattenSeq(exprs).filter((e) => NO_VALUE.has(e.type))
+  for (const e of bad) errors.push({ message: namesNoValue(raw.slice(e.start, e.end)), pos: e.start })
+  return bad.length > 0
+}
+
+const namesNoValue = (src) => `'$: …' watches values, and '${src}' names none. Every element before the ` +
+  `handler must be a variable, a dotted path or an expression with a value.`
 
 /**
  * The twelve builtins are reachable only through `$` (FJS-D132 phase 4).
@@ -3512,50 +3571,93 @@ function asyncStateReads(scriptAST, source) {
   return reads
 }
 
+/** The names a parameter list binds, as source: `user, { id = 1 }`. */
+function paramNames(src) {
+  const fn = src.trim() ? parseExpression(`(${src}) => 0`) : null
+  return fn ? patternBindingNames(fn.params) : []
+}
+
+/** The names `const …` source binds. */
+function constNames(src) {
+  try { return patternBindingNames(acorn.parse(src, { ecmaVersion: 'latest' }).body[0].declarations.map((d) => d.id)) }
+  catch { return [] }
+}
+
+/** The names one piece of template code reads: not a callback's parameter, an object's key or a property. */
+function namesRead(piece) {
+  const src = piece.replace(BLOCK_WORD, '').trim()
+  if (src && wholeExpression(src)) return collectRefs(parseExpression(src))
+  // `{@const a = b}` and anything else that is no expression: every word but one after a dot.
+  return codeOnly(src).match(/(?<![\w$])(?<!(?<!\.\.)\.)[A-Za-z_$][\w$]*/g) || []
+}
+
 /**
  * The names the template reads outside every node `holds` accepts — by default
  * a `<mesa:boundary>` that has a `failed` to mount, where a rejected load has
  * somewhere to show. A top-level snippet counts only when something counted
  * renders it, so one rendered solely inside a holding boundary is not a read.
  * Prose in a text node is not a read; a name after a `.` is a property, and a
- * string literal names nothing.
+ * string literal names nothing. A name a block binds (`{#each users as user}`)
+ * is that block's own, whatever the script calls by the same name.
  */
-function uncaughtTemplateReads(body, catching = [], holds = null) {
+function uncaughtTemplateReads(body, catching = [], holds = null, args = '') {
   const top = body || []
   const globalFailed = top.some((n) => n.type === 'snippet' && n.name === 'failed')
   const catches = holds || ((n) => isBoundary(n) &&
     (globalFailed || (n.body || []).some((c) => c.type === 'snippet' && c.name === 'failed')))
-  const code = (node, out) => {
-    if (Array.isArray(node)) { for (const n of node) code(n, out); return out }
+  const code = (node, out, bound) => {
+    if (Array.isArray(node)) {
+      const consts = node.filter((n) => n?.type === 'systag' && /^@const\s/.test(n.value)).map((n) => n.value.replace(/^@const\s+/, 'const '))
+      const inner = consts.length ? new Set([...bound, ...consts.flatMap(constNames)]) : bound
+      for (const n of node) code(n, out, inner)
+      return out
+    }
     if (!node || typeof node !== 'object' || node.type === 'comment') return out
     if (catches(node)) { catching.push(node); return out }
-    if (node.type === 'text') { out.push(...mustaches(node.value || '')); return out }
+    const read = (parts, scope = bound) => { for (const p of parts) for (const n of namesRead(p)) if (!scope.has(n)) out.add(n) }
+    const within = (params) => new Set([...bound, ...paramNames(params)])
+    if (node.type === 'text') { read(mustaches(node.value || '')); return out }
+    if (node.type === 'each' || node.type === 'virtual-each') {
+      const [, list, rest] = node.value.match(/^#each\s+(.+)\s+as\s+(.+)$/s) ?? []
+      const h = parseEachHeader(node.type === 'each' ? node.value : `#each ${list} as ${parseVirtualOptions(rest.trim(), node.value).rest}`)
+      const row = `${h.destructurePattern ?? h.itemName}${h.indexName ? `, ${h.indexName}` : ''}`
+      const inner = within(row)
+      read([h.arrayName, `(${row}) => 0`])
+      if (h.keyName) read([h.keyName], inner)
+      code(node.mainBlock, out, inner)
+      return code(node.elseBlock, out, bound)
+    }
+    if (node.type === 'await') {
+      read([node.value])
+      code(node.parts.main, out, bound)
+      code(node.parts.then, out, within(node.parts.thenValue?.replace(BLOCK_WORD, '') ?? ''))
+      return code(node.parts.catch, out, within(node.parts.catchValue?.replace(BLOCK_WORD, '') ?? ''))
+    }
+    if (node.type === 'snippet') return code(node.body, out, within(node.rawArgs ?? ''))
     if (node.type === 'node') {
-      for (const a of node.attributes || []) out.push(...mustaches(a.raw ?? a.value ?? ''), ...attributeNameReads(a))
-      return code(node.body, out)
+      const isLet = (a) => /^let:/.test(a.name ?? '')
+      const lets = (node.attributes || []).filter(isLet).map((a) => mustaches(a.raw ?? '')[0] ?? a.name.slice(4))
+      const inner = lets.length ? within(lets.join(', ')) : bound
+      for (const a of node.attributes || []) if (!isLet(a)) read([...mustaches(a.raw ?? a.value ?? ''), ...attributeNameReads(a)], inner)
+      return code(node.body, out, inner)
     }
     for (const k of Object.keys(node)) {
       if (k === 'content' || k === 'openTag' || k === 'type' || k === 'name') continue
       const v = node[k]
-      if (typeof v === 'string') out.push(v)
-      else if (v && typeof v === 'object') code(v, out)
+      if (typeof v === 'string') read([v])
+      else if (v && typeof v === 'object') code(v, out, bound)
     }
     return out
   }
-  const namesIn = (parts) => new Set(
-    // A block's own word (`@html`, `#key`) is not a name; after a spread's dots, one is.
-    parts.map((p) => codeOnly(p.replace(/^\s*[#:@]\w+/, ''))).join('\n')
-      .match(/(?<![\w$])(?<!(?<!\.\.)\.)[A-Za-z_$][\w$]*/g) || []
-  )
   const snippets = top.filter((n) => n.type === 'snippet' && n.name !== 'failed' && n.name !== 'pending')
-  const names = namesIn(code(top.filter((n) => n.type !== 'snippet'), []))
+  const names = code(top.filter((n) => n.type !== 'snippet'), new Set(), new Set(paramNames(args)))
   const counted = new Set()
   for (let grew = true; grew;) {
     grew = false
     for (const s of snippets) {
       if (counted.has(s) || !names.has(s.name)) continue
       counted.add(s)
-      for (const n of namesIn(code(s.body, []))) names.add(n)
+      code(s, names, new Set())
       grew = true
     }
   }
@@ -3576,7 +3678,7 @@ function refuseUnhandledFailures(ctx, reads) {
   if (!awaited.length) return unshown
   const catching = []
   const read = uncaughtTemplateReads(ctx.DOM?.body, catching)
-  const caught = new Set(catching.flatMap((b) => boundaryWatchSet(awaited, b.body)))
+  const caught = new Set(catching.flatMap((b) => boundaryWatchSet(awaited, b.body, ctx)))
   const errorRead = (name) => {
     const r = reads.get(name)
     return r && (r.errorInTemplate || r.fields.has('error') || r.fields.has('status'))
@@ -3635,7 +3737,18 @@ const isBoundary = (n) => n.type === 'node' && n.name === 'mesa' && n.elArg === 
 function refuseUnheldLoads(ctx, reads) {
   const awaited = Object.values(ctx.analysis.vars || {}).filter((v) => v.isAsync && v.kind === 'const')
   if (!awaited.length) return
-  const read = uncaughtTemplateReads(ctx.DOM?.body, [], isBoundary)
+  const boundaries = []
+  const read = uncaughtTemplateReads(ctx.DOM?.body, boundaries, isBoundary)
+  // A boundary's own `pending` shows while the value is missing and its
+  // `failed` when it never came, so neither holds a read. A boundary inside
+  // one adds itself to the list.
+  const standIns = (nodes) => (nodes ?? []).filter((n) => n.type === 'snippet' && (n.name === 'pending' || n.name === 'failed'))
+  const early = new Set()
+  const waits = (snippets) => {
+    for (const s of snippets) for (const n of uncaughtTemplateReads(s.body, boundaries, isBoundary, s.rawArgs ?? '')) early.add(n)
+  }
+  waits(standIns(ctx.DOM?.body))
+  for (const b of boundaries) waits(standIns(b.body))
   for (const { name, bound } of awaited) {
     const r = reads.get(name)
     if (r && ['loading', 'pending', 'status'].some((f) => r.fields.has(f))) continue
@@ -3644,6 +3757,14 @@ function refuseUnheldLoads(ctx, reads) {
       ctx.analysis.errors.push(
         `ASYNC_OUTSIDE_LOADING_BOUNDARY: the template reads '${held}', destructured from an awaited \`const\`, ` +
         `outside a <mesa:boundary>, and it is \`undefined\` until the load lands. Read it inside a <mesa:boundary> (RULE 16).`
+      )
+    }
+    const inStandIn = [name, ...(bound ?? [])].find((n) => early.has(n))
+    if (inStandIn) {
+      ctx.analysis.errors.push(
+        `ASYNC_OUTSIDE_LOADING_BOUNDARY: a boundary's 'pending' or 'failed' snippet reads '${inStandIn}', which comes from an ` +
+        `awaited \`const\`. Those show while the load has not landed, so it is \`undefined\` there. Read it in the ` +
+        `boundary's own body (RULE 16).`
       )
     }
     if (!read.has(name)) continue
@@ -3912,10 +4033,15 @@ function refuseCompiledDoorInTemplate(source) {
   // Both spellings, because the sugar (`FJS-D135`) did not make the sugar-ness
   // go away: `$context.k` in a template is the same silent `undefined` that
   // `$.context.k` was, and the bare form is the one people will now write.
-  const hit = template.match(/(?<![\w$])\$\.?context\.(\w+)/)
-  if (hit && hit[1] !== 'use' && hit[1] !== 'provide') {
-    return `'$context.${hit[1]}' is compiled and the compile step is script-only. ` +
-      `Read it once in the script — 'const ${hit[1]} = $context.${hit[1]}' — and use that name in the template.`
+  const hit = template.match(/(?<![\w$])\$\.?context(?:\??\.(\w+)|\s*(?:\?\.)?\[\s*(?:(['"])(\w+)\2)?)/)
+  const key = hit?.[1] ?? hit?.[3]
+  if (hit && !key) {
+    return `'$context[…]' is compiled and the compile step is script-only, and it takes a key by name. ` +
+      `Read it once in the script with '$context.use(key)' and call what that returns in the template.`
+  }
+  if (hit && key !== 'use' && key !== 'provide') {
+    return `'$context.${key}' is compiled and the compile step is script-only. ` +
+      `Read it once in the script — 'const ${key} = $context.${key}' — and use that name in the template.`
   }
 
   return null
@@ -4171,6 +4297,9 @@ const isProxyAccessor = (acc, root) => acc === `$$proxy_${root}` || acc === `$$p
 const watchRootsOf = (paths) => new Set(paths.map((path) => splitWatchPath(path).root))
 
 
+// Methods that answer an array on everything that has them, so `date.split('-')` needs no iterable read.
+const LIST_METHODS = new Set(['split', 'slice', 'concat', 'sort'])
+
 /** Pass of analyzeScript: the destructuring expanders and the redeclaration guard the declaration scan shares. */
 function declarationHelpers(raw, st) {
   const { vars, errors, warnings, passthroughDeclStarts } = st
@@ -4343,9 +4472,11 @@ function declarationHelpers(raw, st) {
    * two list handles from one `r.tethered()`, two record views from one
    * `r.record(id)` with `release` freeing only the second (`FJS-2138`).
    */
-  const patternSource = (init, extra, node) => {
+  const patternSource = (init, extra, node, pattern) => {
     const src = raw.slice(init.start, init.end)
-    if (init.type === 'Identifier' || memberPath(init)) return src
+    if (init.type === 'Identifier' || memberPath(init)) {
+      return pattern.type === 'ArrayPattern' && vars[src]?.initNode?.type === 'NewExpression' ? arraySource(src, pattern, node) : src
+    }
     const name = `$$pattern_${init.start}`
     vars[name] = {
       name,
@@ -4358,6 +4489,33 @@ function declarationHelpers(raw, st) {
       isAsync: false,
       isProp: false,
       ...extra,
+      nodeStart: node.start,
+      nodeEnd: node.end
+    }
+    const isList = pattern.type !== 'ArrayPattern' || init.type === 'ArrayExpression' || init.type === 'AwaitExpression' ||
+      (init.type === 'CallExpression' && LIST_METHODS.has(init.callee.property?.name))
+    return isList ? name : arraySource(name, pattern, node)
+  }
+
+  // `[a, b]` takes from any iterable, and a Set or a generator has no `[0]`.
+  // Destructured once, for only as many as the pattern names: a second pass
+  // over a generator starts where the first stopped, and one may never end.
+  const arraySource = (src, pattern, node) => {
+    const name = `$$items_${node.start}_${pattern.start}`
+    const slots = pattern.elements.map((_, i) => `$$${i}`).join(', ')
+    const take = `Array.isArray(${src}) || !${src}?.[Symbol.iterator] ? ${src} : (([${slots}]) => [${slots}])(${src})`
+    vars[name] = {
+      name,
+      kind: 'const',
+      takesFrom: src,
+      initRaw: take,
+      initNode: null,
+      _syntheticInit: take,
+      deps: [],
+      isExport: false,
+      isDerived: false,
+      isAsync: false,
+      isProp: false,
       nodeStart: node.start,
       nodeEnd: node.end
     }
@@ -4481,6 +4639,13 @@ function collectDeclaration(node, raw, st, helpers) {
   ) {
     const key     = node.expression.left.property.name
     const initRaw = raw.slice(node.expression.right.start, node.expression.right.end)
+    if (contextProvides.some((c) => c.key === key)) {
+      errors.push({
+        message: `'$context.${key}' is provided twice. One component provides a key once, and the value ` +
+          `follows what it reads: write the whole of it on one line.`,
+        pos: node.start,
+      })
+    }
     // initNode is what lets the emitter run rewriteAssignments over the value.
     contextProvides.push({ key, initRaw, initNode: node.expression.right, nodeStart: node.start })
     passthroughDeclStarts.add(node.start)
@@ -4574,7 +4739,7 @@ function collectDeclaration(node, raw, st, helpers) {
       if (!name) {
         // Pattern declarator — attempt to expand into flat identifier vars.
         if (d.id.type === 'ObjectPattern' || d.id.type === 'ArrayPattern') {
-          const initExpr = d.init ? patternSource(d.init, { snapshot: node.kind === 'var', declaredAs: node.kind, written: raw.slice(d.id.start, d.id.end) }, node) : 'undefined'
+          const initExpr = d.init ? patternSource(d.init, { snapshot: node.kind === 'var', declaredAs: node.kind, written: raw.slice(d.id.start, d.id.end) }, node, d.id) : 'undefined'
           // The bound temporary is what a dev build inspects for getters (FJS-D667).
           if (d.id.type === 'ObjectPattern' && vars[initExpr] && !vars[initExpr].destructured) {
             const keys = d.id.properties
@@ -4649,7 +4814,7 @@ function collectLabelBlock(body, debugName, raw, st) {
   // every statement is a SequenceExpression ending in a function.
   // If any statement is a bare expression, treat the whole block as
   // an auto-tracked side effect instead.
-  const allAreWatchPairs = body.body.every((stmt) => {
+  const isWatchPair = (stmt) => {
     if (stmt.type !== 'ExpressionStatement') return false
     const e = stmt.expression
     if (e.type !== 'SequenceExpression') return false
@@ -4661,7 +4826,8 @@ function collectLabelBlock(body, debugName, raw, st) {
     // here removes the ambiguity and costs one arrow per line in a form
     // whose whole purpose is ordering several handlers.
     return ['ArrowFunctionExpression', 'FunctionExpression'].includes(lastE.type)
-  })
+  }
+  const allAreWatchPairs = body.body.every(isWatchPair)
 
   // A block runs code. If its body provably does nothing — every statement
   // is a bare read — the author reached for braces to express a watch and
@@ -4713,6 +4879,19 @@ function collectLabelBlock(body, debugName, raw, st) {
     return
   }
 
+  // Beside ordinary code a pair is an expression whose function is never called.
+  const pair = !looksLikeGroup && body.body.find(isWatchPair)
+  if (pair) {
+    const shown = shortRaw(raw.slice(pair.start, pair.end))
+    errors.push({
+      message: `'$: { … }' holds '${shown}', a watch with its handler, beside ordinary code, so the handler ` +
+        `would never run. A block is all 'dep, () => …' lines or all code: ` +
+        `move this one to its own '$: ${shown}'.`,
+      pos: pair.start,
+    })
+    return
+  }
+
   if (looksLikeGroup) {
     // Ordered watch group — all entries are dep, handler pairs.
     const entries = []
@@ -4721,8 +4900,20 @@ function collectLabelBlock(body, debugName, raw, st) {
       const seqExprs = e.expressions
       const lastE = seqExprs[seqExprs.length - 1]
       const depExprs = seqExprs.slice(0, -1)
+      if (refuseValuelessDeps(depExprs, raw, errors)) continue
+      if (depExprs.length === 1 && depExprs[0].type === 'CallExpression' && depExprs[0].callee.type === 'Identifier') {
+        const call = raw.slice(depExprs[0].start, depExprs[0].end)
+        errors.push({
+          message: `'${call}, () => …' runs a handler after each call only as a '$:' line of its own. ` +
+            `Move it out of the block: '$: ${call}, () => …'.`,
+          pos: stmt.start,
+        })
+        continue
+      }
       entries.push({
         deps: watchDeps(depExprs),
+        reads: watchReads(depExprs, raw),
+        takesValue: lastE.params.length > 0,
         isAsync: lastE.async || false,
         handlerRaw: raw.slice(lastE.start, lastE.end),
         depsRaw: depExprs.map((de) => raw.slice(de.start, de.end)).join(', ')
@@ -4789,8 +4980,10 @@ function collectLabelSequence(node, expr, debugName, raw, st, importedNameSet) {
 
   if (isHandler) {
     // Shape 2: $: dep, handler  or  $: (dep1, dep2), handler
+    if (refuseValuelessDeps(rest, raw, errors)) return
     watchHandlers.push({
       deps: watchDeps(rest),
+      reads: watchReads(rest, raw),
       isAsync: lastEx.async || false,
       handlerRaw: raw.slice(lastEx.start, lastEx.end),
       depsRaw: rest.map((e) => raw.slice(e.start, e.end)).join(', '),
@@ -4820,8 +5013,8 @@ function collectLabelSequence(node, expr, debugName, raw, st, importedNameSet) {
               `a handler must be a function (RULE 7). Write '$: ${deps}, () => ${src}'. ` +
               `As written it is neither a value to watch nor something that can be called, ` +
               `so nothing would run on a change.`
-            : `'$: …' watches values, and '${src}' names none. Every element before the ` +
-              `handler must be a variable or a dotted path.`,
+            : `'$: …' watches values, and '${src}' names none. Without a handler every element ` +
+              `must be a variable or a dotted path.`,
           pos: e.start
         })
       })
@@ -4907,6 +5100,20 @@ function collectReactiveLabel(node, raw, st, helpers, importedNameSet) {
     return
   }
 
+  // A bare read through a computed key is no path, and as an effect it would
+  // run and change nothing.
+  if (expr.type !== 'Literal' && _isInertBlock({ body: [body] })) {
+    let at = expr
+    while (at && !memberPath(at)) at = at.type === 'ChainExpression' ? at.expression : at.object
+    const src = raw.slice(expr.start, expr.end)
+    errors.push({
+      message: `'$: ${src}' watches nothing: a watched path is names joined by dots, with no '[…]'.` +
+        (at ? ` Write '$: ${raw.slice(at.start, at.end)}', which covers everything beneath it.` : ''),
+      pos: expr.start,
+    })
+    return
+  }
+
   // Shape 5: $: myVar = expr  — writable derived assignment.
   // Declares myVar as a writable signal whose value re-derives from expr
   // whenever its deps change, but can also be overridden manually.
@@ -4971,7 +5178,7 @@ function collectReactiveLabel(node, raw, st, helpers, importedNameSet) {
         )
       } else {
         const before = new Set(Object.keys(vars))
-        const rhsExpr = patternSource(expr.right, { kind: 'let', isWritableDerived: true }, node)
+        const rhsExpr = patternSource(expr.right, { kind: 'let', isWritableDerived: true }, node, expr.left)
         if (expandPattern(expr.left, rhsExpr, 'let', node)) {
           for (const n of names) if (!before.has(n) && vars[n]) vars[n].isWritableDerived = true
         }
@@ -5131,10 +5338,12 @@ const isOwnName = (v, name, rawRefs) =>
 
 /** How a callback in a pattern's initializer reads the names the pattern binds, or null when it reads none. */
 function patternAccessors(ctx, v) {
-  if (!v.patternNames?.length) return null
-  return Object.fromEntries(v.patternNames.map((name) => {
+  // A late dep is emitted after `v`, so it has no accessor to read it by yet.
+  const names = [...(v.patternNames ?? []), ...(v.lateDeps ?? [])]
+  if (!names.length) return null
+  return Object.fromEntries(names.map((name) => {
     const own = ctx.analysis.vars[name]
-    if (own.kind === 'let') return [name, `$$runtime.get($$sig_${name})`]
+    if (own.kind === 'let' || own.isAsync) return [name, `$$runtime.get($$sig_${name})`]
     return [name, own.isDerived ? `$$runtime.get(${name})` : name]
   }))
 }
@@ -5345,6 +5554,37 @@ function annotateWatchDeps(st, reactiveSet) {
   })
 }
 
+/**
+ * Pass of analyzeScript: drops a dep that closes a loop and is read only inside
+ * a function the initializer hands out. `const a = rec({ cb: () => b.id })`
+ * above `const b = rec(a.id)` runs as written, since `cb` is called once both
+ * exist. An array method's callback runs at once, so its reads count.
+ */
+function dropLateDeps(st) {
+  const { vars } = st
+  const edges = (v) => [...(v?.deps ?? []), ...(v?.fnRefs ?? [])]
+  const reaches = (from, to) => {
+    const seen = new Set([from])
+    for (const n of seen) for (const d of edges(vars[n])) {
+      if (d === to) return true
+      seen.add(d)
+    }
+    return false
+  }
+  const late = []
+  for (const v of Object.values(vars)) {
+    if (!v.initNode || isFunctionNode(v.initNode)) continue
+    for (const d of edges(v)) {
+      if (!readsName(v.initNode, d, (_fn, call) => runsCallbackNow(call)) && reaches(d, v.name)) late.push([v, d])
+    }
+  }
+  for (const [v, d] of late) {
+    v.deps = v.deps.filter((n) => n !== d)
+    v.fnRefs = v.fnRefs?.filter((n) => n !== d)
+    ;(v.lateDeps ??= []).push(d)
+  }
+}
+
 /** Pass of analyzeScript: reports a circular dependency among vars. */
 function refuseCycles(st) {
   const { vars, errors } = st
@@ -5387,8 +5627,12 @@ function refuseContextInFunctions(ast, st) {
       node.type === 'ArrowFunctionExpression'
     ) {
       // Walk this function's body for any $context identifier.
+      // `$context.use` and `$context.provide` are the runtime object, which
+      // works anywhere (RULE 25b).
       const check = (n) => {
         if (!n || typeof n !== 'object') return false
+        if (n.type === 'MemberExpression' && !n.computed && n.object?.name === '$context' &&
+            (n.property?.name === 'use' || n.property?.name === 'provide')) return false
         if (n.type === 'Identifier' && n.name === '$context') return true
         for (const key of Object.keys(n)) {
           if (key === 'type' || key === 'start' || key === 'end') continue
@@ -5542,6 +5786,7 @@ export function analyzeScript(raw, ast, config = {}) {
   annotateWatchDeps(st, reactiveSet)
   refuseContextInFunctions(ast, st)
   refuseNestedInspect(ast, st)
+  dropLateDeps(st)
   refuseCycles(st)
 
   // `$` is one binding the author never owns (FJS-D132).
@@ -6524,7 +6769,7 @@ export function buildBlock(data, option = {}) {
             // every one in the component. See boundaryWatchSet for the two cases
             // that keep the old whole-component union.
             const allAsyncVars = Object.values(ctx.analysis.vars || {}).filter(v => v.isAsync)
-            const asyncVars = boundaryWatchSet(allAsyncVars, n.body)
+            const asyncVars = boundaryWatchSet(allAsyncVars, n.body, ctx)
 
             // Co-located snippets inside <mesa:boundary> body
             const bodySnippets = (n.body || []).filter(nd => nd.type === 'snippet')
@@ -9942,6 +10187,7 @@ function _checkUnreadDerived(ctx) {
   // A bare `style:background-color` reads `backgroundColor`, which it does not spell.
   const markup = (ctx.source ?? '').replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, '')
     .replace(/\sstyle:([\w-]+)(?=[\s/>])/g, (whole, prop) => `${whole} ${toCamelCase(prop)}`)
+  const fromSource = (init) => init.replace(/\$\$items_\w+/g, (t) => vars[t]?.takesFrom ?? t)
   const beyondTeardown = (fn, call) => !_callsHook(call, ['onDestroy', 'onCleanup'])
 
   for (const v of Object.values(vars ?? {})) {
@@ -9954,7 +10200,7 @@ function _checkUnreadDerived(ctx) {
     // binds; the author wrote those and never wrote the temp.
     const synthetic = v.name.startsWith('$$pattern_')
     const names = synthetic
-      ? Object.values(vars).filter((b) => b !== v && new RegExp(`${v.name.replace(/\$/g, '\\$')}(?![\\w$])`).test(b.initRaw ?? '')).map((b) => b.name)
+      ? Object.values(vars).filter((b) => b !== v && !b.takesFrom && new RegExp(`${v.name.replace(/\$/g, '\\$')}(?![\\w$])`).test(fromSource(b.initRaw ?? ''))).map((b) => b.name)
       : [v.name]
     const shown = synthetic ? names.join(', ') : v.name
     if (!names.length) continue
@@ -10574,6 +10820,58 @@ function emitEffects(ctx) {
   })
 }
 
+/**
+ * What one dep of a watch compiles to:
+ *   subscribe — what an effect reads so it is woken
+ *   source    — the same read as something `$$runtime.get()` takes, for a group
+ *   value     — what the handler receives
+ *
+ * For a local signal these are one read. For a path on a proxied import the
+ * watch signal is a bare notification carrying `undefined`, so the value is
+ * read off the proxy separately.
+ */
+function watchDepInfo(ctx, read, id, requireWatchSig) {
+  const memo = (prefix, code) => {
+    const name = `$$${prefix}_${id}`
+    ctx.module.code.push(xNode.raw(`const ${name} = $$runtime.createMemo(() => ${code});`))
+    return { subscribe: `${name}()`, source: name, value: `${name}()` }
+  }
+  if (typeof read !== 'string') {
+    // An expression is computed as a derived `const` over it would be, so the
+    // handler hears its value and an equal one wakes nothing.
+    const rewrite = (src) => rewriteExpr(src, ctx.accessors)
+    const ruled = ruleBinding(ctx, read.src, rewrite, { scope: scriptRuleScope(ctx), warn: false })
+    return memo('dep', `(${ruled ? ruled.code : rewrite(read.src)})`)
+  }
+  const { root, dotPath } = splitWatchPath(read)
+  const acc = ctx.accessors[root]
+  if (isProxyAccessor(acc, root)) {
+    // $$runtime.get(), not a call: a watch signal is a read function when the
+    // root is a proxied import or a local const/var (watchPath), and a tracked
+    // object when the root is a local `let` (track).
+    //
+    // A `let`'s or prop's proxy memo is read untracked: subscribed, a
+    // reassignment, which also fires the path signal, ran the handler
+    // twice. The path past it stays tracked, since a getter over a
+    // signal there — a handle passed as a prop — is written by nothing
+    // the path signal hears (`FJS-4770`).
+    const source = requireWatchSig(watchSigName(read), read)
+    const value = acc.endsWith('()')
+      ? `$$runtime.untrack(${acc.slice(0, -2)})${read.slice(root.length)}`
+      : rewriteExpr(read, ctx.accessors)
+    return { subscribe: source && `$$runtime.get(${source})`, source, value }
+  }
+  // A path into a derived `const`: the handler is about that field, not the
+  // whole object, and a change that leaves the field alone is not one.
+  if (acc && dotPath) return memo('field', `${acc}${read.slice(root.length).replace(/\??\./g, '?.')}`)
+  if (acc) return { subscribe: acc, source: acc.match(/^\$\$runtime\.get\((\S+)\)$/)?.[1] ?? `() => ${acc}`, value: acc }
+  return { subscribe: null, source: null, value: read }
+}
+
+// One dep is its value, several an array of them, as Solid's `on()` hands them over.
+const watchValue = (depInfo) =>
+  depInfo.length === 1 ? depInfo[0].value : `[${depInfo.map((d) => d.value).join(', ')}]`
+
 /** Phase of emitScript: `$: deps, handler` watches. */
 function emitWatchHandlers(ctx, requireWatchSig) {
   const { module: mod } = ctx
@@ -10582,59 +10880,14 @@ function emitWatchHandlers(ctx, requireWatchSig) {
   // Pattern: read each dep to subscribe, then run the handler untracked so
   // the handler body itself doesn't accidentally add extra subscriptions.
   watchHandlers.forEach((wh, whIdx) => {
-    // Each dep needs two expressions:
-    //   subscribe — what to read so the effect is notified
-    //   value     — what the handler should receive
-    // For a local signal these are the same. For a path on a proxied import
-    // they are NOT: the watch signal is a bare change notification carrying
-    // `undefined`, so the value has to be read off the proxy separately.
-    const depInfo = wh.deps
-      .map((dep, depIdx) => {
-        const { root, dotPath } = splitWatchPath(dep)
-        const acc = ctx.accessors[root]
-        if (isProxyAccessor(acc, root)) {
-          const sigVar = watchSigName(dep)
-          // $$runtime.get(), not `sigVar()`. A watch signal is a read FUNCTION when
-          // the root is a proxied import or a local const/var (watchPath), and a
-          // TRACKED OBJECT when the root is a local `let` (track). Calling it
-          // directly threw "$$watch_o_a is not a function" on mount for every
-          // local-let path watch — get() already reads both shapes.
-          //
-          // A `let`'s or prop's proxy memo is read untracked: subscribed, a
-          // reassignment, which also fires the path signal, ran the handler
-          // twice. The path past it stays tracked, since a getter over a
-          // signal there — a handle passed as a prop — is written by nothing
-          // the path signal hears (`FJS-4770`).
-          const declared = requireWatchSig(sigVar, dep)
-          const value = acc.endsWith('()')
-            ? `$$runtime.untrack(${acc.slice(0, -2)})${dep.slice(root.length)}`
-            : rewriteExpr(dep, ctx.accessors)
-          return declared
-            ? { subscribe: `$$runtime.get(${declared})`, value }
-            : { subscribe: null, value }
-        }
-        if (acc && dotPath) {
-          // A path into a derived `const`: the handler is about that field, not the
-          // whole object, and a change that leaves the field alone is not one.
-          const field = `$$field_wh${whIdx}_${depIdx}`
-          mod.code.push(xNode.raw(`const ${field} = $$runtime.createMemo(() => ${acc}${dep.slice(root.length).replace(/\??\./g, '?.')});`))
-          return { subscribe: `${field}()`, value: `${field}()` }
-        }
-        if (acc) return { subscribe: acc, value: acc }
-        return { subscribe: null, value: dep }
-      })
-      .filter(Boolean)
+    const depInfo = wh.reads.map((read, i) => watchDepInfo(ctx, read, `wh${whIdx}_${i}`, requireWatchSig))
 
     const depReads = depInfo.map((d) => d.subscribe).filter(Boolean).join('; ')
 
     const rewrittenHandler = rewriteExpr(wh.handlerRaw, ctx.accessors, ctx.setters, ctx.proxyFireFns)
     const depPart = depReads ? `${depReads}; ` : ''
 
-    // Single dep → the handler receives (value, prev).
-    // Multiple deps → arrays: ([a, b], [prevA, prevB]), as Solid's on() does.
-    const valueExpr = depInfo.length === 1
-      ? depInfo[0].value
-      : `[${depInfo.map((d) => d.value).join(', ')}]`
+    const valueExpr = watchValue(depInfo)
 
     const prevVar  = `$$prev_wh${whIdx}`
     const firstVar = `$$first_wh${whIdx}`
@@ -10722,33 +10975,19 @@ function emitWatchGroups(ctx, requireWatchSig) {
   const { watchGroups } = ctx.analysis
   // ── 7b. $: { } ordered watch groups ─────────────────────────────────────────
   // Each group emits a single $$runtime.orderedGroup([...entries]) call.
-  // Each entry is { deps: [readFn, ...], handler: fn }.
+  // Each entry is { deps: [readFn, ...], handler: fn, value: readFn when the handler takes one }.
   // The runtime runs entries in declared order, once per flush, batched.
-  watchGroups.forEach((group) => {
+  watchGroups.forEach((group, gIdx) => {
     const debugComment = group.debugName ? `/* $_${group.debugName} */ ` : ''
 
-    const entryStrings = group.entries.map((entry) => {
-      // Resolve dep reads — same logic as step 7
-      const depReads = entry.deps
-        .map((dep) => {
-          const { root } = splitWatchPath(dep)
-          const acc = ctx.accessors[root]
-          if (isProxyAccessor(acc, root)) {
-            return requireWatchSig(watchSigName(dep), dep)
-          }
-          // New accessor format: $$runtime.get($$sig_x) → extract $$sig_x as fn ref
-          if (acc) {
-            const getM = acc.match(/^\$\$runtime\.get\((\S+)\)$/)
-            if (getM) return getM[1]  // pass the signal object itself
-            if (acc.endsWith('()')) return acc.slice(0, -2)  // memo fn ref
-          }
-          return null
-        })
-        .filter(Boolean)
+    const entryStrings = group.entries.map((entry, eIdx) => {
+      const depInfo = entry.reads.map((read, i) => watchDepInfo(ctx, read, `wg${gIdx}_${eIdx}_${i}`, requireWatchSig))
+      const depReads = depInfo.map((d) => d.source).filter(Boolean)
 
       const rewrittenHandler = rewriteExpr(entry.handlerRaw, ctx.accessors, ctx.setters, ctx.proxyFireFns)
       const depsArray = `[${depReads.join(', ')}]`
-      return `{ deps: ${depsArray}, handler: ${rewrittenHandler} }`
+      const value = entry.takesValue ? `, value: () => ${watchValue(depInfo)}` : ''
+      return `{ deps: ${depsArray}, handler: ${rewrittenHandler}${value} }`
     })
 
     mod.code.push(
@@ -11586,11 +11825,12 @@ function emitDeclarations(ctx, sorted) {
       // callback reaching back at it reads through the memo like every other
       // read does (`FJS-1064`). A read outside a callback was refused above.
       // It re-derives on the triggers written in it, never on what a call's
-      // body reads (`FJS-D2372`), spelled as a template binding is.
+      // body reads (`FJS-D2372`), spelled as a template binding is. A name the
+      // initializer reads only once it is done does not exist yet to be tracked.
       const src = v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init
       const acc = { ...ctx.accessors, [v.name]: `$$runtime.get(${v.name})`, ...patternAccessors(ctx, v) }
       const scope = scriptRuleScope(ctx)
-      const ruled = scope && ruleBinding(ctx, src, (s) => rewriteExpr(s, acc), { scope, shadow: [v.name], warn: false })
+      const ruled = scope && ruleBinding(ctx, src, (s) => rewriteExpr(s, acc), { scope, shadow: [v.name, ...(v.patternNames ?? []), ...(v.lateDeps ?? [])], warn: false })
       const rewrittenInit = ruled ? ruled.code : rewriteExpr(src, acc)
       mod.code.push(xNode.raw(`const ${v.name} = $$runtime.trackDerived(() => (${rewrittenInit}));`))
       if (ctx.config?.dev) mod.code.push(xNode.raw(`($$runtime.__devDerived ?? $$runtime.__dev?.r)?.(${v.name}, '${v.name}', 'derived');`))
@@ -11598,7 +11838,7 @@ function emitDeclarations(ctx, sorted) {
     } else if (v.kind === 'const') {
       // Static const — no reactive wrapper, emitted as-is.
       if (v.ruleStatic) {
-        const once = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
+        const once = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, { ...ctx.accessors, ...patternAccessors(ctx, v) })
         mod.code.push(xNode.raw(`const ${v.name} = $$runtime.untrack(() => (${once}));`))
       } else {
         const own = patternAccessors(ctx, v)
