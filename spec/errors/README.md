@@ -28,7 +28,8 @@ in the host's own words.
 - r[errors.body.members] **The body is RFC 9457's, as
   `application/problem+json`** (`FJS-D2536`). Six members are always present:
   `type`, `title`, `status`, `detail`, `kind` and `retryable`. `title` is RFC
-  9110's phrase for the status, `detail` the sentence for this occurrence, and
+  9110's phrase for the status, or `Client Error` or `Server Error` for a
+  status that has none; `detail` is the sentence for this occurrence, and
   `type` is `about:blank` until a host defines a type of its own.
 - r[errors.body.instance] **`instance` is the request's correlation id**,
   present wherever the request was given one. A refusal before a request has an
@@ -57,8 +58,12 @@ in the host's own words.
   limiter's refusal `Retry-After`.**
 - r[errors.body.silentCause] **A 500 outside development says nothing of its
   cause.**
+- r[errors.status.source] **A thrown failure's status is the `status` or
+  `statusCode` it carries, from 400 to 599.** A failure named for one of the
+  host's refusals takes that refusal's status. Any other failure is a 500, and
+  so is a thrown value that is no failure: a string, a bare object, nothing.
 - r[errors.status.notCode] **A numeric `code` on a thrown value is not a
-  status.** `status` and `statusCode` are.
+  status.**
 
 ## 2. The fault kinds
 
@@ -68,8 +73,10 @@ cases hold three answers about each: whether the same request could succeed,
 whether it says the other side is unwell, and who acts.
 
 r[errors.kind.named]
-The thrower names the kind. Where it names none the status answers, and a 409
-answers `contended` when retryable and `refused` otherwise.
+The thrower names the kind. Where it names none the status answers, by the
+Status column below: a 409 answers `contended` when retryable and `refused`
+otherwise, a 502 answers `server_error`, any other 4xx `invalid_request` and
+any other 5xx `internal`.
 
 r[errors.kind.ownAnswer]
 Twelve kinds are an answer a host gives a caller:

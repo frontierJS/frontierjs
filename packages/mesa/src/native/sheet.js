@@ -54,8 +54,8 @@ const COMMENT = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\*[\s\S]*?\*\//g
  *  is a descendant of it. What stands before an `&` in its compound goes after. */
 function nest(child, parent) {
   let named = false
-  const out = child.replace(/((?:\\.|[^\s>+~(,&\\])*)&|(\\.)/g, (m, before, escape) => {
-    if (escape) return escape
+  const out = child.replace(/((?:\\.|[^\s>+~(,&\\])*)&|(\\.)/g, (m, before, escaped) => {
+    if (escaped) return escaped
     named = true
     return parent + before
   })

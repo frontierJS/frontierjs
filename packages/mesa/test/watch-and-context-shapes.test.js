@@ -234,6 +234,7 @@ describe('an awaited const and the boundary around its reads', () => {
     const own = {
       each: '{#each users as user, i (user.id)}<p>{user.name}</p>{/each}',
       pattern: '{#each users as { user }}<p>{user}</p>{/each}',
+      // biome-ignore lint/suspicious/noThenProperty: a `then` here names a template, not a thenable
       then: '{#await load()}w{:then user}{user}{:catch user}{user}{/await}',
       const: '{#if users}{@const user = users[0]}{user}{/if}',
       snippet: '{#snippet row(user)}{user.name}{/snippet}{@render row(users[0])}',

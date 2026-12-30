@@ -43,7 +43,7 @@
       "linter": { "rules": { "correctness": { "noInnerDeclarations": "off" } } }
     },
     {
-      "includes": ["**/test/**", "packages/conduits/*/sink.ts", "packages/cli/core/**", "packages/junction/src/**"],
+      "includes": ["**/test/**", "packages/conduits/*/sink.ts", "packages/cli/core/**", "packages/junction/src/**", "packages/mesa/src/runtime-native.js", "packages/mesa/src/runtime-terminal.js"],
       "linter": { "rules": { "suspicious": { "noControlCharactersInRegex": "off" } } }
     },
     {

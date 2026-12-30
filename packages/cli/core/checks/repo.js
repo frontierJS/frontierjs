@@ -1060,11 +1060,18 @@ function seamListed({ root }) {
 
 const SPEC_DIR = 'spec'
 
-/** The cases of a vectors file that name a rule, from every list it holds. */
-function casesNamingARule(file) {
-  if (!existsSync(file)) return []
-  const groups = Object.values(JSON.parse(readFileSync(file, 'utf8'))).filter(Array.isArray)
-  return groups.flat().filter(c => c && typeof c.rule === 'string').map(c => ({ id: c.id, rule: c.rule }))
+/**
+ * What a vectors file says about rules: every case with the ids it names, from
+ * each list the file holds, and the ids it lists as having no case. Empty where
+ * there is no file — an entry written ahead of its cases is not graded for them.
+ */
+function casesAndUnpinned(file) {
+  if (!existsSync(file)) return {}
+  const vectors = JSON.parse(readFileSync(file, 'utf8'))
+  const cases   = Object.values(vectors).filter(Array.isArray).flat()
+    .filter(c => c && typeof c === 'object' && typeof c.id === 'string')
+    .map(c => ({ id: c.id, rules: [].concat(c.rule ?? []) }))
+  return { cases, unpinned: vectors.unpinned ?? [] }
 }
 
 function specRuleId({ root }) {
@@ -1076,7 +1083,7 @@ function specRuleId({ root }) {
     const file = join(dir, name, 'README.md')
     if (!existsSync(file)) continue
     const vectorsFile = join(dir, name, 'vectors.json')
-    entries.push({ name, file, text: readFileSync(file, 'utf8'), vectorsFile, cases: casesNamingARule(vectorsFile) })
+    entries.push({ name, file, text: readFileSync(file, 'utf8'), vectorsFile, ...casesAndUnpinned(vectorsFile) })
   }
   if (!entries.length) return { skipped: 'spec/ holds no entry' }
 

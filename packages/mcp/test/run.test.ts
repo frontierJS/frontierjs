@@ -244,7 +244,7 @@ describe('profiles', () => {
   test('signed in to two and naming neither is refused, listing both, and nothing is sent', async () => {
     const f = fleet(), h = base(two(), f.connect, { profileVar: 'FRONTIER_SHOP_PROFILE' })
     expect(await h.go(['servers', 'find'])).toBe(EXIT.usage)
-    expect(h.err.join()).toMatch(/name one with --profile[^]*yuma[^]*camp[^]*FRONTIER_SHOP_PROFILE=<name>/)
+    expect(h.err.join()).toMatch(/name one with --profile[\s\S]*yuma[\s\S]*camp[\s\S]*FRONTIER_SHOP_PROFILE=<name>/)
     expect(f.sent).toEqual([])
   })
 
@@ -302,7 +302,7 @@ describe('profiles', () => {
   test('one that cannot be reached is named, the other still answers, and the exit is 3', async () => {
     const f = fleet('camp.test'), h = base(two(), f.connect)
     expect(await h.go(['servers', 'find', '--all-profiles'])).toBe(EXIT.unreachable)
-    expect(h.out.join('\n')).toMatch(/── yuma[^]*yuma\.test[^]*── camp/)
+    expect(h.out.join('\n')).toMatch(/── yuma[\s\S]*yuma\.test[\s\S]*── camp/)
     expect(h.err.join()).toMatch(/camp: could not reach/)
     const j = base(two(), f.connect)
     await j.go(['--json', '--all-profiles', 'servers', 'find'])

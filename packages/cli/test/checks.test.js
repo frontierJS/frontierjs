@@ -2781,7 +2781,8 @@ describe('spec-rule-id', () => {
 
   test('ids issued once, a citation of a rule or of its group, and a case naming one are clean', () => {
     const root = tree('spec-rule-ok', {
-      ...entry('envelope', envelope, [{ id: 'counted', rule: 'envelope.window.total' }, { id: 'untagged' }]),
+      ...entry('envelope', envelope, [{ id: 'counted', rule: 'envelope.window.total' },
+                                      { id: 'both', rule: ['envelope.window.hasMore', 'errors.body.data'] }]),
       ...entry('errors', errors),
     })
     expect(only(root, 'spec-rule-id', { scope: 'repo' }).findings).toEqual([])
@@ -2819,11 +2820,53 @@ describe('spec-rule-id', () => {
   })
 
   test('a case naming a rule nobody issues is an error on the vectors file', () => {
-    const root = tree('spec-rule-case', entry('envelope', envelope, [{ id: 'gone', rule: 'envelope.window.count' }]))
+    const root = tree('spec-rule-case', entry('envelope', envelope, [{ id: 'gone', rule: ['envelope.window', 'envelope.window.count'] }]))
     const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
     expect(findings).toHaveLength(1)
     expect(findings[0].file).toMatch(/spec\/envelope\/vectors\.json$/)
     expect(findings[0].message).toMatch(/`gone`.*`envelope\.window\.count`/)
+  })
+
+  // Coverage is read off the cases, so the two silent gaps are a case that
+  // names nothing and a rule nothing names. The second is allowed where the
+  // entry says so, and the saying is graded too.
+  const withList = (cases, unpinned) => ({
+    'spec/envelope/README.md':    envelope,
+    'spec/envelope/vectors.json': JSON.stringify({ count: cases.length, unpinned, cases }),
+  })
+
+  test('a case naming no rule is an error', () => {
+    const root = tree('spec-rule-untagged', entry('envelope', envelope,
+      [{ id: 'all', rule: 'envelope.window' }, { id: 'untagged' }]))
+    const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].message).toMatch(/`untagged` names no rule/)
+  })
+
+  test('a rule no case names is an error on its line, and clean once the entry lists it', () => {
+    const cases = [{ id: 'counted', rule: 'envelope.window.total' }]
+    const { findings } = only(tree('spec-rule-bare', entry('envelope', envelope, cases)), 'spec-rule-id', { scope: 'repo' })
+    expect(findings).toHaveLength(1)
+    expect(findings[0].file).toMatch(/spec\/envelope\/README\.md$/)
+    expect(findings[0].line).toBe(4)
+    expect(findings[0].message).toMatch(/`r\[envelope\.window\.hasMore\]` is named by no case/)
+
+    const listed = tree('spec-rule-listed', withList(cases, ['envelope.window.hasMore']))
+    expect(only(listed, 'spec-rule-id', { scope: 'repo' }).findings).toEqual([])
+  })
+
+  test('an unpinned line a case has since named, or that names no rule of the entry, is an error', () => {
+    const root = tree('spec-rule-stale', withList(
+      [{ id: 'all', rule: 'envelope.window' }], ['envelope.window.hasMore', 'envelope.window.count']))
+    const said = only(root, 'spec-rule-id', { scope: 'repo' }).findings.map(f => f.message)
+    expect(said).toHaveLength(2)
+    expect(said[0]).toMatch(/`envelope\.window\.hasMore`, and the case `all` names it/)
+    expect(said[1]).toMatch(/`envelope\.window\.count`, and this entry issues no rule/)
+  })
+
+  test('an entry with no vectors file is not graded for cases', () => {
+    const root = tree('spec-rule-ahead', entry('envelope', envelope))
+    expect(only(root, 'spec-rule-id', { scope: 'repo' }).findings).toEqual([])
   })
 
 })

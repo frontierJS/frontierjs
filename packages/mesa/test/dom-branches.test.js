@@ -113,6 +113,7 @@ export let boom</script><mesa:boundary>{#await p}<i>wait</i>{:then w}<b>{boom(w)
 
   it('leaves a rejected promise to {:catch}', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // biome-ignore lint/suspicious/noThenProperty: a bare thenable is the case under test
     const c = await show(BAD, { p: { then: (_, fail) => Promise.reject('no').then(null, fail) }, boom })
     await tick()
     expect(c.host.querySelector('em').textContent).toBe('caught no')

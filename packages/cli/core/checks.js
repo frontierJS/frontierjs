@@ -279,7 +279,7 @@ export const RULES = [
   { id: 'threat-row',           scope: 'repo', severity: 'error', invariant: null,
     title: 'every THREATS.md row names a test that is in the tree' },
   { id: 'spec-rule-id',         scope: 'repo', severity: 'error', invariant: null,
-    title: 'a rule id under spec/ is issued once, and every citation of one resolves' },
+    title: 'a rule id under spec/ is issued once, every citation resolves, and every rule has a case or says it has none' },
   { id: 'doc-examples-run',     scope: 'repo', severity: 'warn',  invariant: 16,
     title: 'a package whose docs fence a runnable example has a suite that runs it' },
   { id: 'connector-contract',   scope: 'repo', severity: 'error', invariant: null,
