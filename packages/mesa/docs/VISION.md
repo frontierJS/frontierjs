@@ -2659,6 +2659,8 @@ inside a `.md`; a `<script>`-computed `const` covers it.
 
 The URL of a link or an image follows the same rule: `[Profile](/u/{id})` and
 `![{name}]({photo.url})` interpolate, and the rest of the URL is encoded as Markdown encodes it.
+A link's title and an image's alt text follow it too. A brace written as an entity
+(`&#123;`, `&lbrace;`) is always literal.
 
 An UNCLOSED brace is still a compile error, in `.md` as in `.mesa`. That failure is loud,
 which is not the one this rule is about (`FJS-D213`).

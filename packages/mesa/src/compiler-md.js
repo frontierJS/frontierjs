@@ -133,9 +133,13 @@ function refuseScripts(src, spans, errors) {
  * the parser somewhere, and each disagreement is a script that runs (FJS-834).
  */
 function codeSpans(body) {
+  return spansOf(body, ['code', 'inlineCode'])
+}
+
+function spansOf(body, types) {
   const spans = []
   const walk = (node) => {
-    if (node.type === 'code' || node.type === 'inlineCode')
+    if (types.includes(node.type))
       spans.push([node.position.start.offset, node.position.end.offset])
     for (const child of node.children ?? []) walk(child)
   }
@@ -165,7 +169,21 @@ function fixUninitialized(script) {
 // Replace them with HTML comments (block-level, preserved by rehype).
 // Inline expressions ({title}, {count}, etc.) survive Markdown intact.
 
-const PLACEHOLDER_RE = /<!--MESA:(\d+)(?:\n\.)*-->/g
+const PLACEHOLDER_RE = /<!--MESA:(\d+)(?:\n[ \t]*\.)*-->/g
+
+// What a filler line opens with, or it leaves the list item or quote around it.
+const LINE_LEAD = /^[ \t]*(?:(?:>|(?:[-*+]|\d+[.)])(?=[ \t]))[ \t]*)*/
+const lineLead = (src, at) =>
+  LINE_LEAD.exec(src.slice(src.lastIndexOf('\n', at - 1) + 1, at))[0].replace(/[^>\t]/g, ' ')
+
+// A held piece inside a quote carries the quote's `>` on each later line.
+const unquoted = (text, lead) => {
+  const depth = lead.split('>').length - 1
+  return depth ? text.replace(new RegExp(`\\n(?:[ \\t]*>[ \\t]?){0,${depth}}`, 'g'), '\n') : text
+}
+
+// A brace spelled as an entity is decoded by Markdown into a live `{path}`.
+const WRITTEN_BRACE = /\\\{|&(?:#0*123|#[xX]0*7[bB]|lbrace|lcub);/g
 
 // `at` answers an offset in the body as one in the file. `places` holds, for
 // each entry of `map`, where it starts and ends there.
@@ -178,15 +196,23 @@ function protect(body, at, stamp) {
   // A held element spans as many lines as it was written on, or every
   // `data-fjs-loc` below it names a line above its own. No line is left blank:
   // inside a paragraph a blank one ends the comment.
-  const store = (s, start, end) => {
+  const store = (s, start, end, lead = '') => {
     const i = map.length
-    map.push(s)
+    map.push(unquoted(s, lead))
     places.push([toFile(start), toFile(end)])
-    return `<!--MESA:${i}${'\n.'.repeat(s.split('\n').length - 1)}-->`
+    return `<!--MESA:${i}${`\n${lead}.`.repeat(s.split('\n').length - 1)}-->`
   }
 
   const escapes = rewriter(body)
-  for (const m of body.matchAll(/\\\{/g)) escapes.replace(m.index, m.index + m[0].length, BRACE_ESCAPE)
+  let samples = null
+  for (const m of body.matchAll(WRITTEN_BRACE)) {
+    // In code an entity is a sample, shown as written.
+    if (m[0][0] === '&') {
+      samples ??= codeSpans(body)
+      if (samples.some(([start, end]) => m.index >= start && m.index < end)) continue
+    }
+    escapes.replace(m.index, m.index + m[0].length, BRACE_ESCAPE)
+  }
   const masked = maskRawNames(step(escapes.done()))
   let src = step(holdTags(masked.src, store, stamp && ((text, start) => stampRawTags(text, (i) => stamp(toFile(start + i))))))
 
@@ -195,7 +221,7 @@ function protect(body, at, stamp) {
   //            {#each ...}, {/each}, {#await ...}, {:then ...}, {:catch ...}, {/await},
   //            {#snippet ...}, {/snippet}, {@html ...}
   // Match the whole line including leading/trailing whitespace.
-  src = step(holdDirectiveLines(src, (directive, start, end) => store(asWritten(directive), start, end)))
+  src = step(holdDirectiveLines(src, (directive, start, end, lead) => store(asWritten(directive), start, end, lead)))
 
   const attrs = []
   src = step(protectAttrBraces(src, attrs))
@@ -211,13 +237,23 @@ const DIRECTIVE_LINE = /^[ \t]*(?=\{[#/:@])/gm
 function holdDirectiveLines(src, hold) {
   const out = rewriter(src)
   let from = 0
+  let comments = null
+  let items = null
+  const within = (spans, i) => spans.some(([start, end]) => i >= start && i < end)
   for (const m of src.matchAll(DIRECTIVE_LINE)) {
     const start = m.index + m[0].length
     if (start < from) continue
+    // A placeholder is a comment, and its `-->` would close the one around it.
+    comments ??= src.includes('<!--') ? commentSpans(src, codeSpans(src)) : []
+    if (within(comments, start)) continue
     const end = braceEnd(src, start)
     if (end < 0 || !/^[ \t]*(?:\r?\n|$)/.test(src.slice(end))) continue
     from = end + /^[ \t]*/.exec(src.slice(end))[0].length
-    out.replace(m.index, from, hold(src.slice(start, end), start, end))
+    // Inside a list item the indent is what keeps the line in it. Outside one,
+    // four spaces would make the placeholder a code block.
+    items ??= m[0] ? spansOf(src, ['listItem']) : null
+    const indented = m[0] && within(items, start)
+    out.replace(indented ? start : m.index, from, hold(src.slice(start, end), start, end, indented ? m[0] : ''))
   }
   return out.done()
 }
@@ -304,18 +340,23 @@ function unmaskNames(src, names) {
 //   `<slot></slot>` — a pair alone on its line is a paragraph where `<slot />`
 //                    is not, and so is `<Card></Card>` (FJS-5014). An empty pair
 //                    becomes its self-closed spelling.
-const HELD_TAG = /<mesa:[\w-]+|^[ \t]*<(?:slot|[A-Z][\w.]*)(?=[\s>])/gm
+const HELD_TAG = /<\/?mesa:[\w-]+|^[ \t]*<(?:slot|[A-Z][\w.]*)(?=[\s>])/gm
 const COMMENT_RE = /<!--[\s\S]*?-->/g
+
+function commentSpans(src, code) {
+  return [...src.matchAll(COMMENT_RE)]
+    .filter((m) => !code.some(([start, end]) => m.index >= start && m.index < end))
+    .map((m) => [m.index, m.index + m[0].length])
+}
 
 function holdTags(src, store, stamp) {
   const out = rewriter(src)
   if (src.search(HELD_TAG) < 0) return out.done()
   const code = codeSpans(src)
   const within = (spans, i) => spans.find(([start, end]) => i >= start && i < end)
-  const comments = [...src.matchAll(COMMENT_RE)]
-    .filter((m) => !within(code, m.index))
-    .map((m) => [m.index, m.index + m[0].length])
-  const inert = [...code, ...comments]
+  const inert = [...code, ...commentSpans(src, code)]
+  // Closing tags of elements whose Markdown content is left to be converted.
+  const closers = new Set()
 
   const re = new RegExp(HELD_TAG)
   for (let m; (m = re.exec(src));) {
@@ -325,12 +366,28 @@ function holdTags(src, store, stamp) {
       re.lastIndex = Math.max(skip[1], re.lastIndex)
       continue
     }
+    const name = m[0].trim().slice(1)
+    if (name.startsWith('/')) {
+      if (!closers.has(start)) continue
+      const end = src.indexOf('>', start) + 1
+      out.replace(start, end, store(src.slice(start, end), start, end, lineLead(src, start)))
+      continue
+    }
     const tag = scanTag(src, re.lastIndex)
     if (!tag) continue
-    const name = m[0].trim().slice(1)
     const closed = src[tag.end - 2] === '/'
+    let element = closed ? null : name
+    // A blank line after the opening tag sets the content apart as Markdown, as
+    // it does in a <div>. A head holds no Markdown.
+    if (element && name.startsWith('mesa:') && name !== 'mesa:head' && /^[ \t\r]*\n[ \t>]*\n/.test(src.slice(tag.end))) {
+      const close = closeOf(src, tag.end, name)
+      if (close) {
+        closers.add(src.lastIndexOf('</', close - 1))
+        element = null
+      }
+    }
     const edit = name.startsWith('mesa:')
-      ? heldElement(src, start, tag.end, closed ? null : name, store, stamp)
+      ? heldElement(src, start, tag.end, element, store, stamp)
       : closed ? null : selfClosed(src, start, tag.end, name)
     if (!edit) continue
     out.replace(start, edit.end, edit.text)
@@ -360,7 +417,7 @@ function closeOf(src, from, name) {
 function heldElement(src, start, tagEnd, name, store, stamp) {
   const end = name ? closeOf(src, tagEnd, name) ?? tagEnd : tagEnd
   const text = src.slice(start, end)
-  return { end, text: store(stamp ? stamp(text, start) : text, start, end) }
+  return { end, text: store(stamp ? stamp(text, start) : text, start, end, lineLead(src, start)) }
 }
 
 function selfClosed(src, start, tagEnd, name) {
@@ -375,8 +432,8 @@ function selfClosed(src, start, tagEnd, name) {
 // the list (FJS-4299). A body that is exactly one list is moved inside it, so
 // the iterations write items into one list. A body with an `{:else}` or more
 // than the list stays as written: the else branch is not an item.
-const EACH_LIST_RE = /<!--MESA:(\d+)(?:\n\.)*-->\s*(?:\uE0F2\d+!\uE0F2)?<(ul|ol)(\s[^>]*)?>/g
-const EACH_END_RE = /^\s*<!--MESA:(\d+)(?:\n\.)*-->/
+const EACH_LIST_RE = /<!--MESA:(\d+)(?:\n[ \t]*\.)*-->\s*(?:\uE0F2\d+!\uE0F2)?<(ul|ol)(\s[^>]*)?>/g
+const EACH_END_RE = /^\s*<!--MESA:(\d+)(?:\n[ \t]*\.)*-->/
 
 function hoistEachLists(src, map) {
   EACH_LIST_RE.lastIndex = 0
@@ -431,15 +488,13 @@ function protectAttrBraces(src, attrs) {
     }
     const tag = scanTag(src, TAG_START.lastIndex)
     if (!tag) continue
-    // A filler line keeps the tag's own indent, or it leaves the list item around it.
-    const head = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*/.exec(src.slice(src.lastIndexOf('\n', m.index) + 1, m.index))[0]
-    const indent = head.replace(/\S/g, ' ')
+    const indent = lineLead(src, m.index)
     for (const [start, end] of tag.odd) {
       const text = asWritten(src.slice(start, end))
       if (src[start - 1] === '=' && !/[\s"'=<>`]/.test(text)) continue
       const token = `:mesa-${attrs.length}:`
-      const lines = text.split('\n')
-      attrs.push({ token, lines: lines.length - 1, text })
+      const lines = unquoted(text, indent).split('\n')
+      attrs.push({ token, lines: lines.length - 1, text: lines.join('\n') })
       out.replace(start, end, token + `\n${indent}:`.repeat(lines.length - 1))
     }
     TAG_START.lastIndex = tag.end
@@ -516,6 +571,8 @@ function holdUrlPaths() {
   return (tree, file) => {
     const held = file.data.urlPaths = []
     const walk = (node) => {
+      // An attribute takes any expression, and a title or alt is prose.
+      for (const key of ['title', 'alt']) if (node[key]?.includes('{')) node[key] = proseBraces(node[key])
       if (node.url) {
         node.url = parseText(node.url.split(BRACE_ESCAPE).join('%7B'), { pathOnly: true }).parts
           .map((p) => (p.type === 'exp' ? `MESAURLPATH${held.push(p.value) - 1}X` : p.value)).join('')
@@ -525,6 +582,9 @@ function holdUrlPaths() {
     walk(tree)
   }
 }
+
+const proseBraces = (text) => parseText(text, { pathOnly: true }).parts
+  .map((p) => (p.type === 'exp' ? `{${p.value}}` : p.value.split('{').join(BRACE_ESCAPE))).join('')
 
 function restoreUrlPaths() {
   return (tree, file) => {
@@ -734,6 +794,33 @@ function isBindingName(name) {
 
 // ─── Frontmatter → export declarations ───────────────────────────────────────
 
+// The names the script binds at its top level. A script that does not parse
+// declares none here, and compile() reports it.
+function declaredNames(script) {
+  const names = new Set()
+  let body
+  try {
+    ({ body } = parseModule(script, { ecmaVersion: 'latest', sourceType: 'module' }))
+  } catch {
+    return names
+  }
+  const bind = (node) => {
+    if (!node) return
+    if (node.type === 'Identifier') names.add(node.name)
+    else if (node.type === 'ObjectPattern') for (const p of node.properties) bind(p.value ?? p.argument)
+    else if (node.type === 'ArrayPattern') for (const el of node.elements) bind(el)
+    else if (node.type === 'AssignmentPattern') bind(node.left)
+    else if (node.type === 'RestElement') bind(node.argument)
+  }
+  for (const statement of body) {
+    const node = statement.declaration ?? statement
+    if (node.type === 'VariableDeclaration') for (const d of node.declarations) bind(d.id)
+    else if (node.type === 'ImportDeclaration') for (const spec of node.specifiers) bind(spec.local)
+    else bind(node.id)
+  }
+  return names
+}
+
 /**
  * Generate export declarations for frontmatter keys not already declared
  * in the developer's script block.
@@ -742,10 +829,7 @@ function isBindingName(name) {
  * Declared as const because frontmatter values are immutable.
  */
 function frontmatterToExports(fm, innerScript) {
-  const declared = new Set()
-  const re = /\bexport\s+(?:const|let|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)/g
-  let m
-  while ((m = re.exec(innerScript)) !== null) declared.add(m[1])
+  const declared = declaredNames(innerScript)
 
   return Object.keys(fm)
     .filter((k) => !declared.has(k) && isBindingName(k))

@@ -14,7 +14,7 @@
  *   6. Resolve var() references against collected custom properties
  *   7. Write merged declarations as inline style="" attributes
  *   8. Optionally keep non-inlineable rules in a <style> block
- *      (for @media queries in clients that support them)
+ *      (@media, :hover, ::before, for clients that support them)
  *
  * Usage:
  *   import { inlineCSS } from './css-inliner.js'
@@ -53,6 +53,9 @@ function calcSpecificity(selector) {
   return a * 10000 + b * 100 + c
 }
 
+const STYLE_ONLY = /::|:(?:hover|focus|focus-visible|focus-within|active|visited|link|target|before|after|first-line|first-letter)(?![\w-])/i
+const QUOTED_OR_ESCAPED = /\\.|"[^"]*"|'[^']*'/g
+
 // ── CSS parsing ────────────────────────────────────────────────────────────────
 
 /**
@@ -77,58 +80,54 @@ function parseCSS(cssString) {
   const preservedBlocks = []   // @media/@supports blocks kept verbatim
   const customProps     = {}   // --name → value (from :root)
 
-  csstree.walk(ast, {
-    visit: 'Rule',
-    enter(node) {
-      const inAtRule = !!this.atrule
+  // A nested rule's declarations belong to its own selector, not to its parent's.
+  const readRule = (node, parents) => {
+    let selectors = splitSelectors(csstree.generate(node.prelude).trim())
+    if (parents) selectors = parents.flatMap((p) => selectors.map((c) =>
+      c.includes('&') ? c.replaceAll('&', p) : `${p} ${c}`))
 
-      if (inAtRule) {
-        // Only @media and @supports are worth preserving for partial clients.
-        // @keyframes, @font-face etc. are useless when there's no <style> block.
-        // The parent @atrule block itself is collected separately below.
-        return
+    const children = node.block.children.toArray()
+    const declarations = children.filter((d) => d.type === 'Declaration').map((d) => ({
+      prop:      d.property.trim(),
+      value:     csstree.generate(d.value).trim(),
+      important: !!d.important,
+    }))
+
+    // :root — extract custom properties, don't inline as style=""
+    if (selectors.join() === ':root') {
+      for (const { prop, value } of declarations) {
+        if (prop.startsWith('--')) customProps[prop] = value
       }
-
-      const selector = csstree.generate(node.prelude).trim()
-      const declarations = []
-
-      csstree.walk(node.block, (d) => {
-        if (d.type !== 'Declaration') return
-        declarations.push({
-          prop:      d.property.trim(),
-          value:     csstree.generate(d.value).trim(),
-          important: !!d.important,
-        })
-      })
-
-      if (!declarations.length) return
-
-      // :root — extract custom properties, don't inline as style=""
-      if (selector === ':root') {
-        for (const { prop, value } of declarations) {
-          if (prop.startsWith('--')) customProps[prop] = value.trim()
-        }
-        return
+    } else if (declarations.length) {
+      for (const selector of selectors) {
+        const rule = { selector, specificity: calcSpecificity(selector), declarations }
+        // A state or a pseudo-element matches no element here, so it can only
+        // work from a <style>.
+        if (STYLE_ONLY.test(selector.replace(QUOTED_OR_ESCAPED, ''))) preservedBlocks.push(ruleText(rule))
+        else inlineableRules.push(rule)
       }
+    }
 
-      // Comma-separated selectors — split and register each independently
-      const selectors = splitSelectors(selector)
-      for (const sel of selectors) {
-        inlineableRules.push({
-          selector:    sel.trim(),
-          specificity: calcSpecificity(sel),
-          declarations,
-        })
+    for (const child of children) {
+      if (child.type === 'Rule') readRule(child, selectors)
+      else if (child.type === 'Atrule' && child.block && /^(media|supports)$/i.test(child.name)) {
+        const inner = csstree.generate(child.block).slice(1, -1)
+        preservedBlocks.push(`@${child.name} ${csstree.generate(child.prelude)}{${selectors.join(',')}{${inner}}}`)
       }
-    },
-  })
+    }
+  }
+
+  // Only top-level rules inline; an at-rule's are collected whole below.
+  for (const node of ast.children?.toArray() ?? []) {
+    if (node.type === 'Rule' && node.prelude.type !== 'Raw') readRule(node)
+  }
 
   // Collect @media and @supports blocks verbatim for preservation
   const nested = new Set()
   csstree.walk(ast, {
     visit: 'Atrule',
     enter(node) {
-      if (nested.has(node)) return
+      if (nested.has(node) || this.rule) return
       const name = node.name?.toLowerCase()
       if (name === 'media' || name === 'supports') {
         preservedBlocks.push(csstree.generate(node))
@@ -255,6 +254,13 @@ const ROOT_SUBJECT = /(?:^|[\s>+~])(?:html|body)(?![\w-])[^\s>+~]*$/
 
 const rootRules = (rules) => rules.filter((r) => ROOT_SUBJECT.test(r.selector))
 
+const WHOLE_DOCUMENT = /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype|html)(?![\w-])/i
+const TABLE_PART = /^\s*(?:<!--[\s\S]*?-->\s*)*<(tr|td|th|tbody|thead|tfoot|caption|colgroup|col)(?![\w-])/i
+const TABLE_WRAPPERS = {
+  tbody: ['table'], thead: ['table'], tfoot: ['table'], caption: ['table'], colgroup: ['table'],
+  col: ['table', 'colgroup'], tr: ['table', 'tbody'], td: ['table', 'tbody', 'tr'], th: ['table', 'tbody', 'tr'],
+}
+
 const ruleText = (r) => `${r.selector}{${r.declarations
   .map((d) => `${d.prop}:${d.value}${d.important ? ' !important' : ''}`).join(';')}}`
 
@@ -271,9 +277,11 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
   } = options
 
   // ── 1. Extract <style> blocks from the HTML ──────────────────────────────
+  // One inside a comment is for the client that reads the comment (Outlook).
   const styleTagCSS = []
   if (inlineStyleTags) {
-    html = html.replace(/<style(?:[^>]*)>([\s\S]*?)<\/style>/gi, (tag, content) => {
+    html = html.replace(/<!--[\s\S]*?-->|<style(?:[^>]*)>([\s\S]*?)<\/style>/gi, (tag, content) => {
+      if (content === undefined) return tag
       styleTagCSS.push(content)
       return removeStyleTags ? '' : tag   // preserved @media is re-added below
     })
@@ -285,7 +293,8 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
   const { inlineableRules, preservedCSS, customProps } = parseCSS(allCSS)
   const mergedCustomProps = { ...customProps, ...seedProps }
 
-  if (!inlineableRules.length && !preservedCSS) return { html, rootStyle: '' }
+  const authoredVars = Object.keys(mergedCustomProps).length > 0 && /style\s*=[^>]*var\(/i.test(html)
+  if (!inlineableRules.length && !preservedCSS && !authoredVars) return { html, rootStyle: '' }
 
   const rootStyle = rootRules(inlineableRules)
     .sort((a, b) => a.specificity - b.specificity)
@@ -296,7 +305,16 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
   // ── 3. Build a DOM from the HTML string ──────────────────────────────────
   const win = new Window({ url: 'http://localhost', settings: NO_LOADING })
   const doc = win.document
-  doc.body.innerHTML = html
+  // A body drops the tags of a whole document, and of a table row or cell with
+  // no table around it.
+  const whole = WHOLE_DOCUMENT.test(html)
+  const wrappers = whole ? [] : TABLE_WRAPPERS[TABLE_PART.exec(html)?.[1].toLowerCase()] ?? []
+  let host = doc.body
+  if (whole) doc.write(html)
+  else {
+    host.innerHTML = wrappers.map((tag) => `<${tag}>`).join('') + html + wrappers.toReversed().map((tag) => `</${tag}>`).join('')
+    for (const _ of wrappers) host = host.firstElementChild
+  }
 
   // ── 4. For each rule, match elements and stage declarations ─────────────
   //
@@ -332,6 +350,20 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
     }
   }
 
+  for (const el of doc.querySelectorAll('[style*="var("]')) {
+    if (!staged.has(el)) staged.set(el, new Map())
+  }
+
+  // The custom properties an element sees: its own and its ancestors' over :root's.
+  const scopeOf = (el) => {
+    const scope = el.parentElement ? scopeOf(el.parentElement) : { ...mergedCustomProps }
+    for (const [prop, { value }] of [...(staged.get(el) ?? []), ...parseInlineStyle(el.getAttribute('style'))]) {
+      if (prop.startsWith('--')) scope[prop] = value
+    }
+    return scope
+  }
+  const scopes = new Map([...staged.keys()].map((el) => [el, scopeOf(el)]))
+
   // ── 5. Apply staged declarations to elements ─────────────────────────────
   for (const [el, ruleMap] of staged) {
     // Merge with any existing inline style (inline always wins — treat as max specificity)
@@ -349,27 +381,30 @@ export function inlineDocument(html, extraCSS = '', options = {}) {
     // Resolve var() references in all values
     const resolved = new Map()
     for (const [prop, entry] of merged) {
-      resolved.set(prop, {
-        ...entry,
-        value: resolveVars(entry.value, mergedCustomProps),
-      })
+      const value = resolveVars(entry.value, scopes.get(el))
+      // Nothing defines the name: an authored value stays, a rule's is dropped.
+      if (value.trim()) resolved.set(prop, { ...entry, value })
+      else if (existing.has(prop)) resolved.set(prop, entry)
     }
 
     el.setAttribute('style', serializeInlineStyle(resolved))
   }
 
   // ── 6. Serialize back to HTML ─────────────────────────────────────────────
-  let result = doc.body.innerHTML
+  let result = whole
+    ? (/<!doctype[^>]*>/i.exec(html)?.[0] ?? '') + doc.documentElement.outerHTML
+    : host.innerHTML
 
   // ── 7. Prepend preserved @media/@supports if requested ───────────────────
   // A `<style>` tag left in place already carries its own at-rules.
   const kept = removeStyleTags ? { inlineableRules, preservedCSS } : parseCSS(extraCSS)
   const prepend = [
-    ...rootRules(kept.inlineableRules).map(ruleText),
+    ...(whole ? [] : rootRules(kept.inlineableRules).map(ruleText)),
     preserveMediaQueries ? kept.preservedCSS : '',
   ].filter((css) => css.trim()).join('\n')
   if (prepend) {
-    result = `<style>\n${resolvePreserved(prepend, mergedCustomProps)}\n</style>\n` + result
+    const style = `<style>\n${resolvePreserved(prepend, mergedCustomProps)}\n</style>\n`
+    result = whole ? result.replace('</head>', () => `${style}</head>`) : style + result
   }
 
   return { html: result, rootStyle }

@@ -863,7 +863,11 @@ async function executeComponent(mod, props, { label, sources, mode, hydratable }
  * Wraps rendered body content in a full <!DOCTYPE html> email document.
  * Includes MSO/Outlook conditional comments and preserved @media styles.
  */
-function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f4f4f4', rootStyle = '' } = {}) {
+function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f4f4f4', rootStyle = '', head = '' } = {}) {
+  // One title: the subject's where it has one, else what <mesa:head> wrote.
+  const titled = /<title[\s>]/i.test(head)
+  const written = subject ? head.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, '') : head
+  const title = subject || !titled ? `\n  <title>${escapeHTML(subject)}</title>` : ''
   const styleBlock = preservedCSS.trim()
     ? `\n  <style>\n${preservedCSS}\n  </style>`
     : ''
@@ -877,8 +881,7 @@ function wrapEmailDoc(bodyHTML, { subject = '', preservedCSS = '', bgcolor = '#f
   <meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no">
   <!--[if mso]>
   <xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch><o:AllowPNG/></o:OfficeDocumentSettings></xml>
-  <![endif]-->${styleBlock}
-  <title>${subject ? escapeHTML(subject) : ''}</title>
+  <![endif]-->${styleBlock}${title}${written ? `\n  ${written}` : ''}
 </head>
 <body style="margin:0;padding:0;word-spacing:normal;background-color:${escapeHTML(bgcolor)};${escapeHTML(rootStyle)}">
   <div role="article" aria-roledescription="email" lang="en" style="text-size-adjust:100%;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
@@ -929,7 +932,7 @@ function htmlToText(html) {
      *
      * Markers first, so what is left is unambiguously a hidden block.
      */
-    .replace(/<!--\[if[^\]]*\]><!-->/gi, '')
+    .replace(/<!--\[if[^\]]*\]>\s*<!--(?:\s*--)?>/gi, '')
     .replace(/<!--<!\[endif\]-->/gi, '')
     .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '')
     .replace(/<!--[\s\S]*?-->/g, ''))
@@ -1070,7 +1073,7 @@ async function generateUnoCSS(html, unoConfig) {
     // resolving @unocss/core at build time — it's an optional peer dependency.
     const pkg = '@unocss/core'
     const { createGenerator } = await import(/* @vite-ignore */ pkg)
-    const uno = createGenerator(unoConfig)
+    const uno = await createGenerator(unoConfig)
     const { css } = await uno.generate(html)
     return css
   } catch (err) {
@@ -1354,6 +1357,7 @@ export async function renderComponent(source, options = {}) {
       preservedCSS,
       bgcolor:      namedExports.bgcolor  ?? '#f4f4f4',
       rootStyle,
+      head:         rendered.head,
     })
   } else if (target === 'fragment') {
     const { inlineCSS } = await import('./css-inliner.js')
@@ -1405,6 +1409,8 @@ export async function renderComponent(source, options = {}) {
  */
 export async function renderFile(filePath, options = {}) {
   const abs    = path.resolve(options.cwd ?? process.cwd(), filePath)
-  const source = await readFile(abs, 'utf8')
+  let source = await readFile(abs, 'utf8')
+  // renderComponent takes a source it is handed as final.
+  if (options.transformSource) source = await options.transformSource(source, abs)
   return renderComponent(source, { ...options, filename: abs, cwd: path.dirname(abs) })
 }
