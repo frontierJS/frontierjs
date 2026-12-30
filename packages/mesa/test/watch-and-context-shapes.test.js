@@ -241,7 +241,7 @@ describe('an awaited const and the boundary around its reads', () => {
       key: '<p title={JSON.stringify({ user: 1 })}>a</p>',
     }
     for (const [name, markup] of Object.entries(own)) {
-      const { analysis } = await build(`import List from './List.mesa'\nconst user = await fetch('/u')\nlet users = []\nfunction load() {}`,
+      const { analysis } = await build(`const user = await fetch('/u')\nlet users = []\nfunction load() {}`,
         `${markup}<mesa:boundary>${FAILED}{user}</mesa:boundary>`)
       expect(analysis.errors, name).toEqual([])
     }

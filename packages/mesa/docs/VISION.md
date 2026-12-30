@@ -465,7 +465,9 @@ reactivity beneath the first level. `unproxy(state)` is the answer and returns a
 deep copy, which is also what to log and what to send over the wire.
 
 > **RULE 49** — Values with internal slots — `Date`, `Map`, `Set`, `RegExp`, `Promise`,
-> typed arrays, `Error` — are handed through the proxy untouched. Their methods work
+> typed arrays, `Error`, and any platform object that names its own kind, as `URL`,
+> `Headers`, `File`, `WeakRef`, a generator and a DOM node do — are handed through the
+> proxy untouched. Their methods work
 > normally, and their **contents are not reactive**: mutating a `Map` or advancing a
 > `Date` fires nothing. Reassigning the property that holds one is reactive as usual.
 > Wrapping them could never have made them reactive — their state lives in slots no

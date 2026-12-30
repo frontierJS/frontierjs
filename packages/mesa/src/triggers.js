@@ -88,9 +88,28 @@ function holdsHandle(n, isHandle, plainCall = () => false) {
     case 'LogicalExpression': return holds(n.left) || holds(n.right)
     case 'Identifier': return isHandle(n.name)
     case 'MemberExpression': { const sp = staticPath(n); return sp ? isHandle(sp.root, true) : holds(n.object) }
-    case 'ObjectExpression': return n.properties.some((p) => p.kind === 'get')
+    // A handle one level down is a handle still: `{ here: presence() }`.
+    case 'ObjectExpression': return n.properties.some((p) => p.kind === 'get' || holds(p.value ?? p.argument))
+    case 'ArrayExpression': return n.elements.some((e) => e && holds(e.argument ?? e))
     default: return false
   }
+}
+
+/**
+ * Whether a read of `keys` off a literal reaches past a handle it holds:
+ * `X.here.count` over `{ here: presence(), size: f() }` does, and `X.size` and
+ * `X.here` copy a value out. An initializer that is no literal is asked whole.
+ */
+function pastHandle(n, keys, holds) {
+  if (n.type !== 'ObjectExpression' && n.type !== 'ArrayExpression') return holds(n)
+  if (!keys.length) return false
+  const loose = n.type === 'ArrayExpression'
+    ? n.elements.some((e) => e?.type === 'SpreadElement')
+    : n.properties.some((p) => p.type === 'SpreadElement' || p.computed)
+  if (loose) return holds(n)
+  const [key, ...rest] = keys
+  const p = n.type === 'ArrayExpression' ? { value: n.elements[key] } : n.properties.findLast((q) => String(q.key.name ?? q.key.value) === key)
+  return p?.kind === 'get' || (!!p?.value && rest.length > 0 && pastHandle(p.value, rest, holds))
 }
 
 /**
@@ -263,7 +282,7 @@ export function staticPath(n) {
  * shadows a script `const` and a `window.name` alike, and which globals exist
  * depends on the host the compiler runs in.
  */
-export function makeScope({ kinds, watched = [], readable = new Set(), handles = new Set(), resources = new Set(), functions = new Map(), initOf = (v) => v.initNode, fallback = 'template' }) {
+export function makeScope({ kinds, watched = [], readable = new Set(), handles = new Set(), resources = new Set(), functions = new Map(), literals = new Map(), initOf = (v) => v.initNode, fallback = 'template' }) {
   const scope = {
     kinds,
     initOf,
@@ -272,6 +291,7 @@ export function makeScope({ kinds, watched = [], readable = new Set(), handles =
     handles,
     resources,
     functions,
+    literals,
     bound: () => false,
     kindOf(name) {
       if (scope.bound(name)) return 'template'
@@ -283,7 +303,7 @@ export function makeScope({ kinds, watched = [], readable = new Set(), handles =
     inScript() {
       // A template binding is not in scope in the script, so its name is free there.
       const own = new Map([...kinds].filter(([, k]) => k !== 'template'))
-      return makeScope({ kinds: own, watched, readable, handles, resources, functions, initOf, fallback: 'global' })
+      return makeScope({ kinds: own, watched, readable, handles, resources, functions, literals, initOf, fallback: 'global' })
     },
   }
   return scope
@@ -366,11 +386,12 @@ export function triggersOf(node, scope, opts = {}) {
 
   const isLater = () => later > 0 || handedLater > 0 || (awaited && !!opts.argumentFunctionsOnly)
 
-  const add = (path, root, via, inArrow) => {
+  // `whole` marks a watched path read only as part of the value above it.
+  const add = (path, root, via, inArrow, whole = false) => {
     if (awaited && opts.argumentFunctionsOnly) return
     const had = triggers.get(path)
-    if (had) had.inArrow = had.inArrow && inArrow
-    else triggers.set(path, { path, root, via, inArrow })
+    if (had) { had.inArrow = had.inArrow && inArrow; had.whole ||= whole }
+    else triggers.set(path, { path, root, via, inArrow, ...(whole ? { whole } : {}) })
   }
 
   const readName = (name, shadow, inArrow, receiver = false) => {
@@ -380,10 +401,10 @@ export function triggersOf(node, scope, opts = {}) {
     if (REACTIVE_KINDS.has(kind)) add(name, name, 'name', inArrow)
     else if (kind === 'import') {
       const w = watchedPathOf(name, scope.watched, receiver)
-      if (w) add(w, name, 'watch', inArrow)
+      if (w) add(w, name, 'watch', inArrow, w !== name)
     } else if (kind === 'const') {
       const w = watchedPathOf(name, scope.watched, receiver)
-      if (w) add(w, name, 'watch', inArrow)
+      if (w) add(w, name, 'watch', inArrow, w !== name)
     }
   }
 
@@ -396,15 +417,15 @@ export function triggersOf(node, scope, opts = {}) {
     if (REACTIVE_KINDS.has(kind)) add(sp.path, sp.root, 'name', inArrow)
     else if (kind === 'import') {
       const w = watchedPathOf(sp.path, scope.watched)
-      if (w) add(w, sp.root, 'watch', inArrow)
+      if (w) add(w, sp.root, 'watch', inArrow, w.length > sp.path.length)
       else if (scope.handles.has(sp.root)) add(sp.path, sp.root, 'handle', inArrow)
       // A `$:` in any mounted component arms the path for every reader
       // (`FJS-D2391`), so a read this file does not watch is still possible.
       else if (scope.readable.has(sp.root)) add(sp.path, sp.root, 'import', inArrow)
-    } else if ((kind === 'const' || kind === 'var') && scope.handles.has(sp.root)) add(sp.path, sp.root, 'handle', inArrow)
+    } else if ((kind === 'const' || kind === 'var') && scope.handles.has(sp.root) && (scope.literals.get(sp.root)?.(sp, member) ?? true)) add(sp.path, sp.root, 'handle', inArrow)
     else if (kind === 'const') {
       const w = watchedPathOf(sp.path, scope.watched)
-      if (w) add(w, sp.root, 'watch', inArrow)
+      if (w) add(w, sp.root, 'watch', inArrow, w.length > sp.path.length)
     }
     return true
   }
@@ -707,6 +728,8 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   for (const name of templateNames ?? []) kinds.set(name, 'template')
   const functions = new Map()
   const handles = new Set()
+  // What a read off a `const X = { … }` or `[ … ]` reaches, by name.
+  const literals = new Map()
   const resources = new Set()
   const consts = []
   // A destructured name's analysis entry carries no initializer of its own,
@@ -771,10 +794,17 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
     if (v.isContextConsume || v.isAsync) { kinds.set(v.name, 'let'); continue }
     if (isFunction(init(v))) { kinds.set(v.name, 'function'); functions.set(v.name, init(v)); continue }
     kinds.set(v.name, v.kind === 'var' ? 'var' : 'const')
-    if (holdsHandle(init(v), isHandle, plainCall)) handles.add(v.name)
+    const node = init(v)
+    const holds = (n) => holdsHandle(n, isHandle, plainCall)
+    if (holds(node)) {
+      handles.add(v.name)
+      if (/^(Object|Array)Expression$/.test(node.type)) literals.set(v.name, (sp, member) => sp.exact ? pastHandle(node, sp.path.split('.').slice(1), holds)
+        // `X[k]` copies a value out as `X.size` does; `X[k].count` may read past one.
+        : member.object.type !== 'Identifier' || !!node.properties?.some((p) => p.kind === 'get'))
+    }
     if (v.kind === 'const') consts.push(v)
   }
-  const scope = makeScope({ kinds, watched, readable, handles, resources, functions, initOf: init, fallback: templateNames ? 'global' : 'template' })
+  const scope = makeScope({ kinds, watched, readable, handles, resources, functions, literals, initOf: init, fallback: templateNames ? 'global' : 'template' })
   const script = scope.inScript()
   for (let changed = true; changed;) {
     changed = false

@@ -6064,12 +6064,8 @@ const _proxyTarget = new WeakMap()
 function _isOpaque(v) {
   const c = v.constructor
   if (c === Object || c === Array || c === undefined) return false // fast path
-  return (
-    v instanceof Date || v instanceof Map || v instanceof Set ||
-    v instanceof RegExp || v instanceof Promise ||
-    v instanceof WeakMap || v instanceof WeakSet || v instanceof Error ||
-    v instanceof ArrayBuffer || ArrayBuffer.isView(v)
-  )
+  // A platform object names its own kind here: '[object Map]', '[object URL]'.
+  return !/ (Object|Array)\]$/.test(Object.prototype.toString.call(v))
 }
 
 // A Map, a Set or a Date reached through watched state is inert, and inert is
@@ -6202,6 +6198,14 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
             if (nodes[i].parent) _watchFireSelf(nodes[i].parent)
           }
           return result
+        }
+      }
+      // The array holds raw objects and hands out their proxies, so a search
+      // for the raw one misses through the proxy.
+      if (typeof value === 'function' && Array.isArray(target) && /^(includes|(lastI|i)ndexOf)$/.test(key)) {
+        return (...args) => {
+          const found = value.apply(receiver, args)
+          return found === false || found === -1 ? value.apply(target, args) : found
         }
       }
       // Subscribe the current reactive effect to the watch covering this
@@ -6429,6 +6433,8 @@ export function inspect({ label, getters, print = _defaultInspect }) {
   createEffect(() => {
     const values = getters.map(g => {
       const v = g()
+      // The clone reads the raw object, so what is under the proxy is subscribed here.
+      _proxyTarget.get(v)?.nodes.forEach((n) => { _watchSubscribe(n); _watchReadSubtree(n) })
       return unproxy(v)
     })
 

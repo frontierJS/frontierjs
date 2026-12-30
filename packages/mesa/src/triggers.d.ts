@@ -34,13 +34,14 @@ export function staticPath(n?: any): {
  * shadows a script `const` and a `window.name` alike, and which globals exist
  * depends on the host the compiler runs in.
  */
-export function makeScope({ kinds, watched, readable, handles, resources, functions, initOf, fallback }?: {
+export function makeScope({ kinds, watched, readable, handles, resources, functions, literals, initOf, fallback }?: {
     kinds: any;
     watched?: any[];
     readable?: Set<any>;
     handles?: Set<any>;
     resources?: Set<any>;
     functions?: Map<any, any>;
+    literals?: Map<any, any>;
     initOf?: (v: any) => any;
     fallback?: string;
 }): {
@@ -51,6 +52,7 @@ export function makeScope({ kinds, watched, readable, handles, resources, functi
     handles: Set<any>;
     resources: Set<any>;
     functions: Map<any, any>;
+    literals: Map<any, any>;
     bound: () => boolean;
     kindOf(name: any): any;
     inScript(): /*elided*/ any;
@@ -151,6 +153,7 @@ export function ruleScope(ast?: any, vars?: any, watched?: any, importedNames?: 
     handles: Set<any>;
     resources: Set<any>;
     functions: Map<any, any>;
+    literals: Map<any, any>;
     bound: () => boolean;
     kindOf(name: any): any;
     inScript(): /*elided*/ any;

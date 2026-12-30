@@ -591,7 +591,7 @@ export function buildHost(ctx, t) {
       const texts = n.children.filter((c) => c.kind !== 'snippet' && c.kind !== 'const' && c.kind !== 'comment')
       if (texts.some((c) => c.live) && texts.every((c) => c.kind === 'text' && c.start === texts[0].start)) inner = texts[0]
     } else if (!VOID.has(n.tag)) { emitChildren(n.children, '$$out', ind); push(ind, `</${n.tag}>`) }
-    if (pieces.some((p) => !once(p)) || n.handlers.length || n.binds.length || n.attachments.length || n.ref) {
+    if (pieces.some((p) => !once(p)) || n.handlers.length || n.binds.length || n.attachments.length || n.ref || n.attrs.some((a) => a.value?.kind === 'spread')) {
       const key = liveBinding(ctx, n.start)
       if (hyd) hole(ind, `$$host.mark(${idVar}, ${q1(key)})`)
     }

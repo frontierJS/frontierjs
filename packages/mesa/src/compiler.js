@@ -3418,10 +3418,35 @@ function flattenSeq(exprs) {
   )
 }
 
+// What hangs off the component's own `$` is read through getters, not an object
+// a watch proxies: a proxy over one is set up before `$` exists.
+const BAG = /^\$(?:\.|(?:props|attributes|slots|async)\b)/
+
+// `$props` and `$slots` are what the parent passed at mount, so nothing off one
+// is ever heard changing. Any other member moves on its own: bare, it is
+// already followed where it is read, and only a handler has something to do.
+const FIXED_BAG = /^\$\.?(?:props|slots)\b(?:\??\.([\w$]+))?/
+
+function refuseBagWatch(path, errors, pos, handled = false) {
+  if (!path || !BAG.test(path)) return false
+  const shown = path.replace(/^\$(?!\.)/, '$.')
+  const fixed = path.match(FIXED_BAG)
+  if (!fixed && handled) return false
+  const name = fixed?.[1] ?? 'x'
+  errors.push({
+    message: `'$: ${shown}' watches nothing: ` + (fixed
+      ? `'${shown}' is what the parent passed at mount. Declare the prop and watch it: 'export let ${name}' and '$: ${name}, () => { … }'.`
+      : `a read of '${shown}' already follows it. Delete the line, or give it a handler: '$: ${shown}, () => { … }'.`),
+    pos
+  })
+  return true
+}
+
 // One dep expression → the path it names, or every identifier it reads.
 function watchDeps(exprs) {
   return flattenSeq(exprs).flatMap((e) => {
     const p = memberPath(e)
+    if (p && BAG.test(p)) return []
     if (p) return [p]
     const called = calledNames(e)
     return [...collectRefs(e)].filter((name) => !called.has(name))
@@ -3430,12 +3455,16 @@ function watchDeps(exprs) {
 
 // What each dep hands the handler: a path, or the expression to compute.
 const watchReads = (exprs, raw) =>
-  flattenSeq(exprs).map((e) => memberPath(e) ?? { node: e, src: raw.slice(e.start, e.end) })
+  flattenSeq(exprs).map((e) => {
+    const p = memberPath(e)
+    return p && !BAG.test(p) ? p : { node: e, src: raw.slice(e.start, e.end) }
+  })
 
 const NO_VALUE = new Set(['AssignmentExpression', 'UpdateExpression', 'AwaitExpression', 'ArrowFunctionExpression', 'FunctionExpression'])
 
 // Refuses a dep that is a statement rather than a value; true when one was.
 function refuseValuelessDeps(exprs, raw, errors) {
+  if (flattenSeq(exprs).filter((e) => refuseBagWatch(memberPath(e), errors, e.start, true)).length) return true
   const bad = flattenSeq(exprs).filter((e) => NO_VALUE.has(e.type))
   for (const e of bad) errors.push({ message: namesNoValue(raw.slice(e.start, e.end)), pos: e.start })
   return bad.length > 0
@@ -5019,6 +5048,7 @@ function collectLabelSequence(node, expr, debugName, raw, st, importedNameSet) {
     }
     flat.forEach((e) => {
       const p = memberPath(e)
+      if (refuseBagWatch(p, errors, e.start)) return
       watchPaths.push({
         path: p,
         soft: p.includes('?.'),
@@ -5087,6 +5117,7 @@ function collectReactiveLabel(node, raw, st, helpers, importedNameSet) {
   // Shape 4: $: path  or  $: identifier  — single path watch
   const p = memberPath(expr) || (expr.type === 'Identifier' ? expr.name : null)
   if (p) {
+    if (refuseBagWatch(p, errors, expr.start)) return
     watchPaths.push({
       path: p,
       soft: p.includes('?.'),
@@ -5861,7 +5892,7 @@ function _splitSelectors(s) {
  * invalid, `a.hash::before` is what was meant. The single-colon legacy spellings
  * are pseudo-elements too, and are the reason this cannot just look for `::`.
  */
-const _PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter|placeholder|backdrop|marker|selection|file-selector-button)\b/
+const _PSEUDO_ELEMENT = /::|:(?:before|after|first-line|first-letter|placeholder|backdrop|marker|selection|file-selector-button)(?![\w-])/
 
 /** Index of the last top-level combinator, or -1: the subject starts after it. */
 function _subjectCut(sel) {
@@ -7117,7 +7148,10 @@ export function buildBlock(data, option = {}) {
             const verdict = {}
             const exp = ctx.accessors ? templateValue(ctx, spreadExpr, verdict) : spreadExpr
             ctx.detectDependency(spreadExpr)
-            if (ruledLive(verdict)) { liveBinding(ctx, n.start); hydrationVar(ctx, el, n.start) }
+            // Keyed whatever it reads: a constant object may hold a handler, and
+            // the client needs the node to put it on.
+            liveBinding(ctx, n.start)
+            hydrationVar(ctx, el, n.start)
             const later = writtenAfter(ctx, n.attributes, p)
             binds.push(
               xNode('spreadAttributes', { el: el.bindName(), exp, later }, (w, nd) => {
@@ -8398,6 +8432,11 @@ function awaitReads(exp, reactive) {
   if (exp.slice(ast.end).trim()) return null
   const reads = new Set()
   const rootOf = (n) => { while (n.type === 'MemberExpression') n = n.object; return n }
+  // Every computed key on the way to the root: `table[id].url` reads `id` too.
+  const keys = (n, inArgs) => {
+    for (; n.type === 'MemberExpression'; n = n.object) if (n.computed && !visit(n.property, inArgs)) return false
+    return true
+  }
   const REFUSED = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'ClassExpression', 'AssignmentExpression',
     'UpdateExpression', 'AwaitExpression', 'YieldExpression', 'TaggedTemplateExpression', 'ImportExpression', 'ThisExpression'])
   const visit = (n, inArgs) => {
@@ -8410,14 +8449,14 @@ function awaitReads(exp, reactive) {
       const callee = n.callee
       if (callee.type === 'MemberExpression') {
         const root = rootOf(callee)
-        if (root.type !== 'Identifier' || reactive(root.name)) return false
+        if (root.type !== 'Identifier' || reactive(root.name) || !keys(callee, true)) return false
       } else if (callee.type !== 'Identifier') return false
       return n.arguments.every((a) => visit(a, true))
     }
     if (n.type === 'MemberExpression') {
       const root = rootOf(n)
       if (root.type !== 'Identifier' || reactive(root.name)) return false
-      return !n.computed || visit(n.property, inArgs)
+      return keys(n, inArgs)
     }
     if (n.type === 'Property') return (!n.computed || visit(n.key, inArgs)) && visit(n.value, inArgs)
     for (const key of Object.keys(n)) {
@@ -9815,7 +9854,10 @@ export function bindProp(prop, node, element) {
 
     return {
       bind: xNode('bindAttribute', { el: element.bindName(), name, exp, live, srcStart: prop.start }, (w, n) => {
-        w.writeLine(`${verdictTag(n.live)}$$runtime.bindAttribute(${n.el}, '${n.name}', () => (${mark(n.srcStart)}${n.exp}));`)
+        // As the text binding does: a constant over several lines would stay a
+        // bindAttribute, which the flagged client counts as a read nobody keyed.
+        if (n.live === false && n.exp.includes('\n')) w.writeLine(`$$runtime.set_attribute(${n.el}, '${n.name}', ${mark(n.srcStart)}${n.exp});`)
+        else w.writeLine(`${verdictTag(n.live)}$$runtime.bindAttribute(${n.el}, '${n.name}', () => (${mark(n.srcStart)}${n.exp}));`)
       })
     }
   }
@@ -9981,14 +10023,15 @@ function _collectTemplateExpressions(body, out = [], headers = true) {
     if (!node || typeof node !== 'object' || Array.isArray(node)) continue
 
     if (node.type === 'text' && typeof node.value === 'string') {
-      for (const m of node.value.matchAll(/\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)) {
-        const inner = m[1].trim()
+      for (const hole of mustaches(node.value)) {
+        const inner = hole.trim()
         if (inner && !/^[#/:@]/.test(inner)) out.push(inner)
       }
     }
     if (node.type === 'systag' && typeof node.value === 'string') out.push(..._tagExpressions(node.value))
 
     for (const attr of Array.isArray(node.attributes) ? node.attributes : []) {
+      if (/^\{\s*\.\.\./.test(attr?.name)) { out.push(...attributeNameReads(attr)); continue }
       if (!attr || typeof attr.value !== 'string') continue
       const interpolated = (attr.type === 'text' || attr.type === 'word') && attr.value.includes('{')
       if (attr.type !== 'exp' && !interpolated) continue
@@ -11015,6 +11058,18 @@ function declareImplicitClass(ctx) {
   }
 }
 
+// One specifier as a key: equal in both scripts, it is one import written twice.
+const importedAs = (node, s) => JSON.stringify([node.source.value, s.type, s.imported?.name ?? s.imported?.value, s.local.name])
+
+/** An import statement with only `specifiers` left, or '' when none are. */
+function importOf(node, specifiers, raw) {
+  if (!specifiers.length) return ''
+  const text = (s) => raw.slice(s.start, s.end)
+  const named = specifiers.filter((s) => s.type === 'ImportSpecifier').map(text)
+  const rest = specifiers.filter((s) => s.type !== 'ImportSpecifier').map(text)
+  return `import ${[...rest, ...(named.length ? [`{ ${named.join(', ')} }`] : [])].join(', ')} from ${raw.slice(node.source.start, node.end)}`
+}
+
 /** Phase of emitScript: import passthrough. */
 function emitImports(ctx) {
   const { module: mod, script } = ctx
@@ -11023,9 +11078,18 @@ function emitImports(ctx) {
 
   // ── 1. Imports (passthrough) ──────────────────────────────────────────────
   const lazy = new Set([...(ctx.lazyIslands?.values() ?? [])].map((l) => l.decl))
+  const inModule = moduleScriptAst(ctx)
+  const taken = inModule ? moduleNames(inModule) : new Set()
+  const same = new Set((inModule?.body ?? []).filter((n) => n.type === 'ImportDeclaration').flatMap((n) => n.specifiers.map((s) => importedAs(n, s))))
   imports.forEach((node) => {
     if (lazy.has(node)) return
-    const src = raw.slice(node.start, node.end)
+    // Both scripts land at the top of one module, where a name is declared once.
+    const clash = node.specifiers.filter((s) => taken.has(s.local.name))
+    for (const s of clash) if (!same.has(importedAs(node, s))) ctx.analysis.errors.push(
+      `'${s.local.name}' is imported in <script> and declared in <script module>, and both land in one module. Rename one of them.` +
+      ((at) => (at ? ` — ${at}` : ''))(ctx.script.posOf?.(s.start)))
+    const src = clash.length ? importOf(node, node.specifiers.filter((s) => !clash.includes(s)), raw) : raw.slice(node.start, node.end)
+    if (!src) return
     // Ensure a trailing semicolon so execCompiled and hoistTemplates can
     // reliably detect and strip/skip import lines.
     mod.top.push(xNode.raw(src.trimEnd().endsWith(';') ? src : src + ';'))
@@ -11198,7 +11262,9 @@ function planWatchProxies(ctx) {
   const armed = new Set()
   const take = (node, sc) => { for (const t of triggersOf(node, sc).triggers.values()) if (t.via === 'import') armed.add(t.root) }
   if (scope && ctx.script?.ast) take(ctx.script.ast, scriptRuleScope(ctx))
-  if (scope && ctx.DOM) for (const raw of _collectTemplateExpressions(ctx.DOM.body)) { const n = parseExpression(raw); if (n) take(n, scope) }
+  // `const { a } = store` reads `store.a`, which its own text never spells.
+  if (scope) for (const v of Object.values(vars)) if (v._syntheticInit && v.kind === 'const' && !v.snapshot) take(scope.initOf(v), scriptRuleScope(ctx))
+  if (scope && ctx.DOM) for (const raw of [..._collectTemplateExpressions(ctx.DOM.body), ..._boundValues(ctx.DOM.body)]) { const n = parseExpression(raw); if (n) take(n, scope) }
   const memberRoot = (r) => armed.has(r)
   const readProxyRoots = new Set([...(scope?.readable ?? [])]
     .filter((r) => scope.kindOf(r) === 'import' && !proxyRoots.has(r) && !scope.handles.has(r) && memberRoot(r)))
@@ -11391,12 +11457,15 @@ function emitLocalWatchProxy(ctx, v, sigR, out) {
   }
 
   // A reassignment is a change at every watched path. A watch group holds the
-  // path signal alone and reads no proxy, so it hears it only from here.
+  // path signal alone and reads no proxy, so it hears it only from here. Made
+  // after the script's own statements, and quiet the first time: a prop's
+  // default or a top-level reassignment is not a change, and firing for one ran
+  // each handler at mount.
   const fireCalls = paths.map(({ sigVar }) =>
     `$fire_${v.name}_${sigVar}();`
   ).join(' ')
-  out.push(xNode.raw(
-    `$$runtime.createEffect(() => { $$proxy_${v.name}(); ${fireCalls} });`
+  ;(ctx.proxyRefires ??= []).push(xNode.raw(
+    `let $$first_${v.name} = true;\n$$runtime.createEffect(() => { $$proxy_${v.name}(); if ($$first_${v.name}) { $$first_${v.name} = false; return; } ${fireCalls} });`
   ))
 }
 
@@ -11776,7 +11845,14 @@ function emitDeclarations(ctx, sorted) {
       // A derived const with no nameable dep (a local call) passes `[]` and is
       // tracked at runtime; `null` is a load with nothing to watch, which an
       // effect would re-run on any signal its loader happens to read.
-      const depFns = v.deps
+      // A path on an import nothing here watches, and an external signal, are
+      // in no `deps`: with `null` in their place the load never ran again.
+      const argNode = v.initNode?.type === 'AwaitExpression' ? v.initNode.argument : v.initNode
+      const argScope = argNode && scriptRuleScope(ctx)
+      const paths = !argScope || (v.isDerived && !v.deps.length) ? []
+        : [...triggersOf(argNode, argScope).triggers.values()].filter((t) => t.via === 'import' || argScope.kindOf(t.root) === 'signal')
+      const watched = v.isDerived || paths.length > 0
+      const depFns = [...v.deps
         .map((dep) => {
           const acc = ctx.accessors[dep]
           if (!acc) return `() => ${dep}`
@@ -11784,14 +11860,13 @@ function emitDeclarations(ctx, sorted) {
           if (acc.endsWith('()')) return acc.slice(0, -2)
           // signal getter: e.g. '$$runtime.get($$sig_x)' → wrap in arrow fn
           return `() => ${acc}`
-        })
+        }), ...paths.map((t) => `() => ${rewriteExpr(pathRead(t.path), ctx.accessors)}`)]
         .join(', ')
       // Use the await argument (not the full await expr) so rewriteExpr can parse it.
       const argRaw =
         v.initNode?.type === 'AwaitExpression'
           ? raw.slice(v.initNode.argument.start, v.initNode.argument.end)
           : init
-      const argNode = v.initNode?.type === 'AwaitExpression' ? v.initNode.argument : v.initNode
       const rewrittenArg = rewriteExpr(argNode ? rewriteAssignments(argRaw, argNode, ctx) : argRaw, ctx.accessors)
       // Under the flag the server records the value and the client starts from
       // it. A load whose deps are tracked only by running it is left to run.
@@ -11803,11 +11878,11 @@ function emitDeclarations(ctx, sorted) {
         : ''
       mod.code.push(
         xNode.raw(
-          `$$runtime.asyncDerived(() => ${stateVar}, async ($$signal) => (${rewrittenArg}), ${v.isDerived ? `[${depFns}]` : 'null'}, ${sigW}, '${v.name}'${seed});`
+          `$$runtime.asyncDerived(() => ${stateVar}, async ($$signal) => (${rewrittenArg}), ${watched ? `[${depFns}]` : 'null'}, ${sigW}, '${v.name}'${seed});`
         )
       )
       if (serverFlagged) mod.code.push(xNode.raw(`$$host.asyncState(__anchor, ${key}, ${stateVar}, () => $$runtime.get(${sigR}));`))
-      if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', '${v.isDerived ? 'async-derived' : 'async'}');`))
+      if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', '${watched ? 'async-derived' : 'async'}');`))
     } else if (v.kind === 'const' && v.isDerived) {
       // Derived const — createMemo so it recomputes lazily when any dep changes.
       // rewriteAssignments FIRST, for the same reason the $: emitter below does
@@ -12205,6 +12280,7 @@ export function emitScript(ctx) {
   const declBuckets = emitDeclarations(ctx, sorted)
   emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBuckets, asyncFns, deferredPropDefaults })
   emitContextProvides(ctx)
+  for (const refire of ctx.proxyRefires ?? []) ctx.module.code.push(refire)
   emitEffects(ctx)
   emitWatchHandlers(ctx, requireWatchSig)
   emitPostCallHooks(ctx)
@@ -12791,7 +12867,9 @@ export function ruleBinding(ctx, raw, rewrite, opts = {}) {
     return { live: false, code: callsNow ? `$$runtime.untrack(() => (${rewrite(marks?.hit && probed ? probed : raw)}))` : one([rewrite(raw)]) }
   }
   const all = [...triggers.values()]
-  const first = all.filter((t) => t.inArrow).map((t) => rewrite(pathRead(t.path)))
+  // A watched path under a value handed over whole is read only inside the
+  // call, which is untracked: `{fmt(store)}` beside `$: store.a`.
+  const first = all.filter((t) => t.inArrow || (t.whole && callsNow)).map((t) => rewrite(pathRead(t.path)))
   const src = callsNow ? boundaryCalls(node, raw, opts.renderTag, marks) : raw
   if (src != null) return { live: true, code: one([...first, rewrite(src)]) }
   // A shape `boundaryCalls` does not spell: every trigger read tracked, the
@@ -13134,7 +13212,10 @@ function warnUnseenWrites(ctx) {
   const derivedReaders = new Map()
   for (const v of Object.values(vars)) {
     if (v.kind !== 'const' || !v.isDerived || !v.initNode) continue
-    for (const r of triggersOf(v.initNode, scope.inScript()).nowRefs) if (!derivedReaders.has(r)) derivedReaders.set(r, `'const ${v.written ?? v.name} = ${shortRaw(v.initRaw)}'`)
+    const { nowRefs } = triggersOf(v.initNode, scope.inScript())
+    const shown = `'const ${v.written ?? v.name} = ${shortRaw(v.initRaw)}'`
+    for (const r of nowRefs) if (!derivedReaders.has(r)) derivedReaders.set(r, shown)
+    bindings.push({ node: v.initNode, nowRefs, shown })
   }
   const writes = _laterWrites(ctx)
   const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
@@ -13150,20 +13231,21 @@ function warnUnseenWrites(ctx) {
       `${where.length === 1 ? 'writes' : 'write'} it later. Declare it with \`let\`.`)
   }
 
-  const watchedRoots = new Set([
+  const watchedPaths = [
     ...(analysis.watchPaths ?? []).map((w) => w.path),
     ...(analysis.watchHandlers ?? []).flatMap((h) => h.deps ?? []),
     ...(analysis.watchGroups ?? []).flatMap((g) => g.entries.flatMap((e) => e.deps ?? [])),
-  ].filter((p) => typeof p === 'string').map((p) => p.split(/[.?[]/)[0]))
+  ].filter((p) => typeof p === 'string').map((p) => p.replace(/\?\./g, '.'))
+  // `$: user.name` hears a write at, under or over that path, not one to `user.age`.
+  const watched = (path) => watchedPaths.some((w) => path === w || path.startsWith(w + '.') || w.startsWith(path + '.'))
   // A `bind:this` target holds a node or a child's interface, and a field
   // written on one (`el.scrollTop = 0`) is the DOM's business, not state.
   const refs = _bindThisRefs(ctx.DOM.body)
   const reassigns = _reassignsThroughCalls(ctx.script?.ast)
   for (const v of Object.values(vars)) {
-    if (v.kind !== 'let' || v.isProp || v.isAsync || v.isContextConsume || watchedRoots.has(v.name) || refs.has(v.name)) continue
-    if (!readers.has(v.name)) continue
+    if (v.kind !== 'let' || v.isProp || v.isAsync || v.isContextConsume || refs.has(v.name)) continue
     for (const w of writes) {
-      if (w.name !== v.name || w.how === '=' || [w.fn, ...(w.within ?? [])].some((fn) => reassigns(fn, v.name))) continue
+      if (w.name !== v.name || w.how === '=' || watched(w.path) || [w.fn, ...(w.within ?? [])].some((fn) => reassigns(fn, v.name))) continue
       const shown = readerOf(v.name, w.how === 'member' ? w.prop : null, w.own)
       if (!shown) continue
       const n = v.name
@@ -13181,17 +13263,23 @@ function warnUnseenWrites(ctx) {
   }
 }
 
-/** The names a template's `bind:this` attributes write to. */
-function _bindThisRefs(body, refs = new Set()) {
+/** What a template's `bind:` attributes name, for those `wanted` picks by attribute name. */
+function _bindTargets(body, wanted, out = new Set()) {
   for (const node of Array.isArray(body) ? body : body ? [body] : []) {
     if (!node || typeof node !== 'object') continue
     for (const a of Array.isArray(node.attributes) ? node.attributes : [])
-      if (a?.name === 'bind:this') refs.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
-    for (const part of Array.isArray(node.parts) ? node.parts : []) _bindThisRefs(part?.body, refs)
-    for (const k of ['body', 'mainBlock', 'elsePart', 'elseBlock']) _bindThisRefs(node[k], refs)
+      if (wanted(a?.name ?? '')) out.add(String(a.value ?? '').replace(/^\{|\}$/g, '').trim())
+    for (const list of childLists(node)) _bindTargets(list, wanted, out)
+    if (node.parts && !Array.isArray(node.parts)) for (const k of ['main', 'then', 'catch']) _bindTargets(node.parts[k], wanted, out)
   }
-  return refs
+  return out
 }
+
+/** The names a template's `bind:this` attributes write to. */
+const _bindThisRefs = (body) => _bindTargets(body, (name) => name === 'bind:this')
+
+/** What every other `bind:` shows. `bind:this` holds a node, which a watch proxy must not wrap. */
+const _boundValues = (body) => _bindTargets(body, (name) => name.startsWith('bind:') && name !== 'bind:this')
 
 /**
  * Whether a function assigns a name itself or through a call: a helper that
@@ -13702,6 +13790,30 @@ function safeComponentIdent(name, ctx) {
   return candidate
 }
 
+/** The `<script module>` parsed, or null: one that will not parse is reported elsewhere. */
+function moduleScriptAst(ctx) {
+  if (ctx._moduleAst !== undefined) return ctx._moduleAst
+  const src = ctx.scriptModuleNodes?.[0]?.content
+  let ast = null
+  try { if (src) ast = acorn.parse(src, { sourceType: 'module', ecmaVersion: 'latest' }) } catch {}
+  return ctx._moduleAst = ast
+}
+
+/** The names a `<script module>` declares, its imports included. */
+function moduleNames(ast) {
+  const names = scopeNames(ast.body.map((n) => n.declaration ?? n))
+  for (const n of ast.body) if (n.type === 'ImportDeclaration') for (const s of n.specifiers) names.add(s.local.name)
+  return names
+}
+
+/** The first member of `door` read off a `$` nothing around it declares. */
+function doorReach(n, door) {
+  if (/Function/.test(n.type) && declaredIn(n).has('$')) return null
+  if (n.type === 'MemberExpression' && !n.computed && n.object.type === 'Identifier' && n.object.name === '$' && door.has(n.property.name)) return n.property.name
+  for (const k of childNodes(n)) { const hit = doorReach(k, door); if (hit) return hit }
+  return null
+}
+
 /**
  * Top-level bindings the emitted module already has, so the component
  * function can avoid them: everything <script module> declares, and the
@@ -13716,14 +13828,8 @@ function moduleScopeNames(ctx) {
   for (const imp of ctx.analysis?.imports ?? []) {
     for (const sp of imp.specifiers ?? []) if (sp.local?.name) names.add(sp.local.name)
   }
-  const src = ctx.scriptModuleNodes?.[0]?.content
-  if (src) {
-    let ast
-    try {
-      ast = acorn.parse(src, { sourceType: 'module', ecmaVersion: 'latest' })
-    } catch {
-      ast = null            // a module script that will not parse is reported elsewhere
-    }
+  const ast = moduleScriptAst(ctx)
+  if (ast) {
     for (const node of ast?.body ?? []) {
       const collect = (d) => {
         if (!d) return
@@ -13991,14 +14097,14 @@ function collectBlocks(ctx) {
   // Refused by name rather than left to fail as `$ is not defined` in a browser,
   // which names neither the cause nor the way out (FJS-D132).
   {
-    const moduleSrc = ctx.scriptModuleNodes[0]?.content ?? ''
     const DOOR = [
       'props', 'attributes', 'slots', 'option', 'emit', 'context', 'async',
       'onMount', 'onDestroy', 'onCleanup', 'mounted', 'inspect', 'tick',
       'transition', 'entrance', 'fade', 'slide', 'fly', 'after', 'every',
       'sleep', 'measure', 'viewport', 'focus',
     ]
-    const reached = DOOR.find((n) => moduleSrc.includes('$.' + n))
+    const ast = moduleScriptAst(ctx)
+    const reached = ast && !moduleNames(ast).has('$') && doorReach(ast, new Set(DOOR))
     if (reached) {
       throw new Error(
         `'$.${reached}' is not available in <script module> — '$' is the component ` +
@@ -14013,14 +14119,10 @@ function collectBlocks(ctx) {
   // one is a duplicate acorn refuses — a syntax error in generated code, from a
   // compile that reported success.
   {
-    const moduleSrc = ctx.scriptModuleNodes[0]?.content ?? ''
-    if (moduleSrc.includes('export')) {
-      let ast = null
-      try {
-        ast = acorn.parse(moduleSrc, { sourceType: 'module', ecmaVersion: 'latest' })
-      } catch { ast = null }
+    const ast = moduleScriptAst(ctx)
+    if (ast) {
       const asDefault = (s) => (s.exported.name ?? s.exported.value) === 'default'
-      if (ast?.body.some((n) => n.type === 'ExportDefaultDeclaration' || (n.exported && asDefault(n)) || n.specifiers?.some((s) => s.exported && asDefault(s)))) {
+      if (ast.body.some((n) => n.type === 'ExportDefaultDeclaration' || (n.exported && asDefault(n)) || n.specifiers?.some((s) => s.exported && asDefault(s)))) {
         throw new Error(
           `<script module> cannot 'export default' — the component is the module's ` +
           `default export. Give it a name: 'export const x = …'.` +
