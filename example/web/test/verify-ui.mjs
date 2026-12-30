@@ -444,7 +444,8 @@ try {
   await goto('/products/')
 
   t('filters.present', await evaluate(`
-    await waitFor(() => document.querySelectorAll('tbody tr').length);
+    // The table draws placeholder rows until its products arrive.
+    await waitFor(() => document.querySelector('tbody tr') && !document.querySelector('tbody .skeleton'));
     return {
       combobox:    !!document.querySelector('#f-name'),
       multiselect: !!document.querySelector('#f-status'),
