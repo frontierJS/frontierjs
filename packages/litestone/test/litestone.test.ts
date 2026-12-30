@@ -6085,9 +6085,9 @@ describe('a stamped column is not a caller write (FJS-565)', () => {
 
   test('upsert and upsertMany mint it too', async () => {
     const one = await user.doc.upsert({
-      where: { id: 8100 }, create: { id: 8100, title: 'u' }, update: { title: 'u2' } })
+      where: { id: 8100 }, create: { id: 8100, title: 'u' }, update: { title: 'u2' }, system: ['id'] })
     expect((await stored(one.id)).ref).toHaveLength(21)
-    await user.doc.upsertMany({ data: [{ id: 8110, title: 'p' }, { id: 8111, title: 'q' }] })
+    await user.doc.upsertMany({ data: [{ id: 8110, title: 'p' }, { id: 8111, title: 'q' }], system: ['id'] })
     expect((await stored(8111)).ref).toHaveLength(21)
   })
 
@@ -6269,8 +6269,8 @@ describe('@encrypted field policy', () => {
         @@gate(0)
       }
     `, 'encrypted', { encryptionKey: ENC_KEY })
-    await db.user.create({ data: { id: 1, name: 'Alice', ssn: '123-45-6789', email: 'alice@example.com', token: 'tok-alice' } })
-    await db.user.create({ data: { id: 2, name: 'Bob',   ssn: '987-65-4321', email: 'bob@example.com',   token: 'tok-bob'   } })
+    await db.user.create({ data: { id: 1, name: 'Alice', ssn: '123-45-6789', email: 'alice@example.com', token: 'tok-alice' }, system: ['id'] })
+    await db.user.create({ data: { id: 2, name: 'Bob',   ssn: '987-65-4321', email: 'bob@example.com',   token: 'tok-bob'   }, system: ['id'] })
   })
   afterAll(() => db.$close())
 
@@ -9263,7 +9263,7 @@ describe('GatePlugin', () => {
     `, 'gate-nested-set', { plugins: [new GatePlugin({ getLevel: () => 3 })] })
     await db.asSystem().user.create({ data: { id: 1 } })
     const as = db.$setAuth({ id: 9 })
-    await as.task.create({ data: { id: 1 } })
+    await as.task.create({ data: { id: 1 }, system: ['id'] })
     await expect(as.task.update({ where: { id: 1 }, data: { members: { connect: [{ id: 1 }] } } }))
       .rejects.toThrow('"User.update"')
     await expect(as.task.update({ where: { id: 1 }, data: { members: { set: [{ id: 1 }] } } }))
@@ -9379,7 +9379,7 @@ describe('GatePlugin', () => {
 
     // field-manager can read+create+update posts (level 4)
     await expect(fm.post.findMany()).resolves.toHaveLength(1)
-    await expect(fm.post.create({ data: { id: 2 } })).resolves.toBeDefined()
+    await expect(fm.post.create({ data: { id: 2 }, system: ['id'] })).resolves.toBeDefined()
 
     // field-manager can only read billing (level 2), not create (requires 5)
     await expect(fm.billing.findMany()).resolves.toHaveLength(1)
@@ -9412,7 +9412,7 @@ describe('GatePlugin', () => {
     `, 'gate-tx-auth', (user: any) => user ? 4 : 0)
 
     const row = await db.$setAuth({ id: 'u1' }).$transaction(async (tx: any) =>
-      tx.thing.create({ data: { id: 1, name: 'a' } }))
+      tx.thing.create({ data: { id: 1, name: 'a' }, system: ['id'] }))
     expect(row.id).toBe(1)
 
     // The root client is unchanged — this is a scope carried, not a bypass added.
@@ -9452,7 +9452,7 @@ describe('GatePlugin', () => {
     `, 'tx-scope-policy')
 
     const mine = await db.$setAuth({ id: 'u1' }).$transaction(async (tx: any) =>
-      tx.note.create({ data: { id: 1, ownerId: 'u1', body: 'x' } }))
+      tx.note.create({ data: { id: 1, ownerId: 'u1', body: 'x' }, system: ['id'] }))
     expect(mine.id).toBe(1)
 
     const { AccessDeniedError } = await import('../src/core/plugin.js')
@@ -9784,7 +9784,7 @@ describe('plugin system', () => {
     await expect(db.t.create({ data: { id: 1, val: 'bad' } })).rejects.toThrow('val is bad')
     await expect(db.t.create({ data: { id: 2, val: 'fill' } })).rejects.toThrow('val is bad')
     await expect(db.t.createMany({ data: [{ id: 3, val: 'fill' }] })).rejects.toThrow('val is bad')
-    await db.t.create({ data: { id: 4, val: 'ok' } })
+    await db.t.create({ data: { id: 4, val: 'ok' }, system: ['id'] })
     expect(await db.t.count()).toBe(1)
     db.$close()
   })
@@ -9816,7 +9816,7 @@ describe('plugin system', () => {
       }
     `, 'plugin-ctx-tables', { plugins: [new ReadBack()] })
     await db.asSystem().$db.run(`INSERT INTO secret VALUES (1, 1), (2, 2)`)
-    await db.$setAuth({ id: 1 }).note.create({ data: { id: 1 } })
+    await db.$setAuth({ id: 1 }).note.create({ data: { id: 1 }, system: ['id'] })
     await db.asSystem().note.create({ data: { id: 2 } })
     expect(seen).toEqual({ '1': [1], system: [1, 2] })
     db.$close()
@@ -11159,10 +11159,10 @@ model Expense { id Int @id  status S @default(pending)  @@transitions(status, ap
     // it grades a bare session at VISITOR(1), well under the gate either way.
     const user = db.$setAuth({ id: 1 })
 
-    const o = await user.order.create({ data: { id: 1 } })
+    const o = await user.order.create({ data: { id: 1 }, system: ['id'] })
     expect((await user.order.transitions(o))[0].allowed).toBe(true)
 
-    const e = await user.expense.create({ data: { id: 1 } })
+    const e = await user.expense.create({ data: { id: 1 }, system: ['id'] })
     expect((await user.expense.transitions(e))[0].allowed).toBe(false)
     db.$close()
   })
@@ -11178,7 +11178,7 @@ describe('@@transitions — gates', () => {
       })],
     })
     db = result.db
-    await db.order.create({ data: { id: 1 } })
+    await db.order.create({ data: { id: 1 }, system: ['id'] })
     await db.order.transition(1, 'pay')
   })
   afterEach(() => db.$close())
@@ -11231,7 +11231,7 @@ describe('@@transitions — gates', () => {
     // A declared gate that silently does nothing is a fail-open default, so
     // createClient auto-installs a resolver the same way @@gate does.
     const { db: bare } = await makeTestClient(GATED_SCHEMA)
-    await bare.order.create({ data: { id: 9 } })
+    await bare.order.create({ data: { id: 9 }, system: ['id'] })
     await bare.order.transition(9, 'pay')
     const user = bare.$setAuth({ id: 1 })
     const err  = await user.order.transition(9, 'refund').catch((e: any) => e)
@@ -11283,8 +11283,8 @@ model M { id Int @id  s S @default(a)  ${fields}  @@transitions(s, go: a -> b @s
 
   test('transition() stamps the clock in the move itself, and a form update does too', async () => {
     const { db } = await makeTestClient(STAMPED)
-    await db.msg.create({ data: { id: 1 } })
-    await db.msg.create({ data: { id: 2 } })
+    await db.msg.create({ data: { id: 1 }, system: ['id'] })
+    await db.msg.create({ data: { id: 2 }, system: ['id'] })
 
     const sent = await db.msg.transition(1, 'send')
     expect(sent.status).toBe('sent')
@@ -11294,7 +11294,7 @@ model M { id Int @id  s S @default(a)  ${fields}  @@transitions(s, go: a -> b @s
     expect(viaUpdate.sentAt).not.toBeNull()
 
     // A move that names no @stamps leaves the column alone.
-    await db.msg.create({ data: { id: 3 } })
+    await db.msg.create({ data: { id: 3 }, system: ['id'] })
     await db.msg.transition(3, 'drop')
     const back = await db.msg.transition(3, 'reopen')
     expect(back.voidAt).not.toBeNull()
@@ -11303,7 +11303,7 @@ model M { id Int @id  s S @default(a)  ${fields}  @@transitions(s, go: a -> b @s
 
   test('a payload naming a stamped column is refused by name', async () => {
     const { db } = await makeTestClient(STAMPED)
-    await db.msg.create({ data: { id: 1 } })
+    await db.msg.create({ data: { id: 1 }, system: ['id'] })
     await expect(db.msg.update({ where: { id: 1 }, data: { status: 'sent', sentAt: new Date('2001-01-01') } }))
       .rejects.toThrow(/sentAt is stamped by the 'send' move/)
     expect((await db.msg.findUnique({ where: { id: 1 } })).status).toBe('draft')
@@ -11347,8 +11347,8 @@ model M { id Int @id  s S @default(a)  ${fields}  @@transitions(s, go: a -> b @s
 
   test('the move writes ctx.auth.id, over HTTP-shaped and system-held clients alike', async () => {
     const { db } = await makeTestClient(BY)
-    await db.claim.create({ data: { id: 1 } })
-    await db.claim.create({ data: { id: 2 } })
+    await db.claim.create({ data: { id: 1 }, system: ['id'] })
+    await db.claim.create({ data: { id: 2 }, system: ['id'] })
 
     const submitted = await db.$setAuth({ id: 7 }).claim.transition(1, 'submit')
     expect(submitted.submittedById).toBe(7)
@@ -11368,7 +11368,7 @@ model M { id Int @id  s S @default(a)  ${fields}  @@transitions(s, go: a -> b @s
 
   test('a payload naming the principal column is refused by name', async () => {
     const { db } = await makeTestClient(BY)
-    await db.claim.create({ data: { id: 1 } })
+    await db.claim.create({ data: { id: 1 }, system: ['id'] })
     await expect(db.$setAuth({ id: 7 }).claim.update({ where: { id: 1 }, data: { status: 'submitted', submittedById: 99 } }))
       .rejects.toThrow()
     expect((await db.claim.findUnique({ where: { id: 1 } })).status).toBe('draft')
@@ -11415,7 +11415,7 @@ model M { id Int @id  s S @default(a)  who Int? @system  @@transitions(s, go: a 
 
   test('every move writes the mover, and a non-move edit leaves it', async () => {
     const { db } = await makeTestClient(LM)
-    await db.claim.create({ data: { id: 1 } })
+    await db.claim.create({ data: { id: 1 }, system: ['id'] })
 
     const submitted = await db.$setAuth({ id: 7 }).claim.transition(1, 'submit')
     expect(submitted.lastMovedById).toBe(7)
@@ -11434,7 +11434,7 @@ model M { id Int @id  s S @default(a)  who Int? @system  @@transitions(s, go: a 
 
   test('a payload naming the last-mover column is refused by name', async () => {
     const { db } = await makeTestClient(LM)
-    await db.claim.create({ data: { id: 1 } })
+    await db.claim.create({ data: { id: 1 }, system: ['id'] })
     await expect(db.$setAuth({ id: 7 }).claim.update({ where: { id: 1 }, data: { status: 'submitted', lastMovedById: 99 } }))
       .rejects.toThrow(/lastMovedById/)
     expect((await db.claim.findUnique({ where: { id: 1 } })).status).toBe('draft')
@@ -11443,7 +11443,7 @@ model M { id Int @id  s S @default(a)  who Int? @system  @@transitions(s, go: a 
 
   test('a policy over the column refuses the last mover and admits anybody else', async () => {
     const { db } = await makeTestClient(LM)
-    await db.claim.create({ data: { id: 1 } })
+    await db.claim.create({ data: { id: 1 }, system: ['id'] })
     await db.$setAuth({ id: 7 }).claim.transition(1, 'submit')
     await expect(db.$setAuth({ id: 7 }).claim.transition(1, 'approve')).rejects.toThrow()
     expect((await db.$setAuth({ id: 8 }).claim.transition(1, 'approve')).status).toBe('approved')
@@ -11461,8 +11461,8 @@ describe('@@transitions — transitions() listing', () => {
       })],
     })
     db = result.db
-    await db.order.create({ data: { id: 1, status: 'pending' } })
-    await db.order.create({ data: { id: 2 } })
+    await db.order.create({ data: { id: 1, status: 'pending' }, system: ['id'] })
+    await db.order.create({ data: { id: 2 }, system: ['id'] })
     await db.order.transition(2, 'pay')
   })
   afterEach(() => db.$close())
@@ -14545,7 +14545,7 @@ describe('generateFactory', () => {
       autoFactories: true,
     })
     // seed parent first
-    await db.account.create({ data: { id: 1, name: 'Test Co', url: 'https://test.com', slug: 'test' } })
+    await db.account.create({ data: { id: 1, name: 'Test Co', url: 'https://test.com', slug: 'test' }, system: ['id'] })
     const lead = await factories.lead.createOne()
     expect(lead).not.toBeNull()
     db.$close()
@@ -14680,7 +14680,7 @@ describe('generateGateMatrix', () => {
       const run = async () => {
         switch (c.op) {
           case 'read':   return scoped.post.findMany()
-          case 'create': return scoped.post.create({ data: { id: nextId++, accountId: 1, title: 'X', published: false, views: 0, rating: 0 } })
+          case 'create': return scoped.post.create({ data: { id: nextId++, accountId: 1, title: 'X', published: false, views: 0, rating: 0 }, system: ['id'] })
           case 'update': return scoped.post.update({ where: { id: 1 }, data: { title: 'Y' } })
           case 'delete': return scoped.post.delete({ where: { id: 1 } })
         }
@@ -15210,7 +15210,7 @@ describe('a ternary in the policy expression language', () => {
     // create allows and read then hides.
     const db = await seeded('tern-create')
     const made = async (u: any, data: any) => {
-      try { await db.$setAuth(u).task.create({ data }); return true } catch { return false }
+      try { await db.$setAuth(u).task.create({ data, system: ['id'] }); return true } catch { return false }
     }
     expect(await made({ id: 1, isAdmin: true },  { id: 10, priority: 9 })).toBe(true)
     expect(await made({ id: 1, isAdmin: false }, { id: 11, priority: 9 })).toBe(false)
@@ -16925,7 +16925,7 @@ describe('generateValidationCases', () => {
     if (!emailCase) return  // guard
 
     const { db } = await makeTestClient(UTIL_SCHEMA, {
-      data: async (db) => { await db.account.create({ data: { id: 1, name: 'Test' } }) }
+      data: async (db) => { await db.account.create({ data: { id: 1, name: 'Test' }, system: ['id'] }) }
     })
     const data = { ...valid, [emailCase.field]: emailCase.value }
     await expect(db.lead.create({ data })).rejects.toThrow(emailCase.message)
@@ -16938,7 +16938,7 @@ describe('generateValidationCases', () => {
     if (!gteBound) return
 
     const { db } = await makeTestClient(UTIL_SCHEMA, {
-      data: async (db) => { await db.account.create({ data: { id: 1, name: 'Test' } }) }
+      data: async (db) => { await db.account.create({ data: { id: 1, name: 'Test' }, system: ['id'] }) }
     })
     const data = { ...valid, [gteBound.field]: gteBound.value }
     await expect(db.lead.create({ data })).resolves.toBeDefined()
@@ -17244,8 +17244,8 @@ describe('generateTypeScript', () => {
     `)
     const dts = generateTypeScript(withMoves)
     expect(dts).toContain('transition(id: TRow | string | number, name: TMove, opts?: { system?: boolean }): Promise<TRow>')
-    expect(dts).toContain("readonly order: TableClient<Order, OrderCreate, OrderUpdate, OrderWhere, OrderRelations, 'pay' | 'ship', 'status', {}, {}, 'Order'>")
-    expect(dts).toContain("readonly note: TableClient<Note, NoteCreate, NoteUpdate, NoteWhere, NoteRelations, never, never, {}, {}, 'Note'>")
+    expect(dts).toContain("readonly order: TableClient<Order, OrderCreate, OrderUpdate, OrderWhere, OrderRelations, 'pay' | 'ship', 'status' | 'id', {}, {}, 'Order'>")
+    expect(dts).toContain("readonly note: TableClient<Note, NoteCreate, NoteUpdate, NoteWhere, NoteRelations, never, 'id', {}, {}, 'Note'>")
   })
 
   // FJS-3079
@@ -17263,10 +17263,10 @@ describe('generateTypeScript', () => {
     const dts = generateTypeScript(withSys, { audience: 'system' })
     for (const call of ['create', 'createMany', 'update', 'updateMany', 'upsert', 'upsertMany'])
       expect(dts.match(new RegExp(`  ${call}<.*K extends TSys = never>.*system\\?: K\\[\\]`))).not.toBeNull()
-    expect(dts).toContain("ComponentRelations, never, 'lastCheckOk' | 'token' | '@@gate', ComponentSystem, {}, 'Component'>")
-    expect(dts).toContain("PlainRelations, never, never, {}, {}, 'Plain'>")
+    expect(dts).toContain("ComponentRelations, never, 'lastCheckOk' | 'token' | 'id' | '@@gate', ComponentSystem, {}, 'Component'>")
+    expect(dts).toContain("PlainRelations, never, 'id', {}, {}, 'Plain'>")
     // the client audience cannot see a @guarded column, so cannot lift it
-    expect(generateTypeScript(withSys)).toContain("ComponentRelations, never, 'lastCheckOk' | '@@gate', ComponentSystem, {}, 'Component'>")
+    expect(generateTypeScript(withSys)).toContain("ComponentRelations, never, 'lastCheckOk' | 'id' | '@@gate', ComponentSystem, {}, 'Component'>")
   })
 
   // FJS-3107
@@ -17295,8 +17295,8 @@ describe('generateTypeScript', () => {
   test('emits LitestoneClient with all models', () => {
     const dts = generateTypeScript(schema)
     expect(dts).toContain('export interface LitestoneClient {')
-    expect(dts).toContain("readonly account: TableClient<Account, AccountCreate, AccountUpdate, AccountWhere, AccountRelations, never, never, {}, {}, 'Account'>")
-    expect(dts).toContain("readonly user: TableClient<User, UserCreate, UserUpdate, UserWhere, UserRelations, never, never, {}, {}, 'User'>")
+    expect(dts).toContain("readonly account: TableClient<Account, AccountCreate, AccountUpdate, AccountWhere, AccountRelations, never, 'id', {}, {}, 'Account'>")
+    expect(dts).toContain("readonly user: TableClient<User, UserCreate, UserUpdate, UserWhere, UserRelations, never, 'id', {}, {}, 'User'>")
     expect(dts).toContain('asSystem(): __Sudo<LitestoneClient>')
     expect(dts).toContain('$tapQuery(')
   })
@@ -18269,7 +18269,7 @@ describe('now() is one instant per evaluation', () => {
     const opensAt = iso(-3600e3), closesAt = iso(3600e3)
 
     const inside = await makeDb(BOOKING, 'now-create-inside', { now: () => new Date(iso(0)) })
-    await expect(inside.$setAuth({ id: 1 }).booking.create({ data: { id: 1, opensAt, closesAt } }))
+    await expect(inside.$setAuth({ id: 1 }).booking.create({ data: { id: 1, opensAt, closesAt }, system: ['id'] }))
       .resolves.toBeTruthy()
     inside.$close()
 
@@ -18345,13 +18345,13 @@ describe('@from — first/last returns a properly read row', () => {
       encryptionKey: 'a'.repeat(64),
       computed: { Order: { label: (r: any) => `#${r.id}` } },
     })
-    await db.company.create({ data: { id: 1, name: 'c' } })
-    await db.account.create({ data: { id: 1, name: 'acme', companyId: 1 } })
+    await db.company.create({ data: { id: 1, name: 'c' }, system: ['id'] })
+    await db.account.create({ data: { id: 1, name: 'acme', companyId: 1 }, system: ['id'] })
     await db.asSystem().order.createMany({ data: [
       { id: 1, accountId: 1, amount: 5, secretNote: 'S1', hiddenNote: 'H1', card: '4111' },
       { id: 2, accountId: 1, amount: 9, secretNote: 'S2', hiddenNote: 'H2', card: '4222' },
     ]})
-    await db.line.createMany({ data: [{ id: 1, orderId: 2 }, { id: 2, orderId: 2 }] })
+    await db.line.createMany({ data: [{ id: 1, orderId: 2 }, { id: 2, orderId: 2 }], system: ['id'] })
     return db
   }
 
@@ -18407,8 +18407,8 @@ describe('@from — first/last returns a properly read row', () => {
     `, 'from-row-parent-computed', {
       computed: { Account: { lastAmount: (r: any) => r.lastOrder?.amount ?? 0 } },
     })
-    await db.account.create({ data: { id: 1 } })
-    await db.order.createMany({ data: [{ id: 1, accountId: 1, amount: 5 }, { id: 2, accountId: 1, amount: 9 }] })
+    await db.account.create({ data: { id: 1 }, system: ['id'] })
+    await db.order.createMany({ data: [{ id: 1, accountId: 1, amount: 5 }, { id: 2, accountId: 1, amount: 9 }], system: ['id'] })
     expect((await db.account.findUnique({ where: { id: 1 } })).lastAmount).toBe(9)
     db.$close()
   })
@@ -20054,7 +20054,7 @@ describe('db.query() — multi-model batch', () => {
         await db.post.createMany({ data: [
           { id: 1, ownerId: 1, title: 'Mine' },
           { id: 2, ownerId: 2, title: 'Yours' },
-        ]})
+        ], system: ['id']})
       },
     })
     const alice = db.$setAuth({ id: 1 })
@@ -23214,7 +23214,7 @@ describe('custom policy error messages', () => {
         @@deny(postUpdate, status == 'locked', "Cannot edit locked posts")
       }
     `, 'policy-msg-deny')
-    await db.post.create({ data: { id: 1, status: 'active' } })
+    await db.post.create({ data: { id: 1, status: 'active' }, system: ['id'] })
     try {
       await db.post.update({ where: { id: 1 }, data: { status: 'locked' } })
       expect(true).toBe(false)

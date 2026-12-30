@@ -25,9 +25,10 @@
 
 import {
   rewriteExpr, rewriteTextResult, extractKeywords, eventAttribute, applyEventModifiers,
-  unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource,
+  unwrapExp, parseEachHeader, eachFrame, eachPattern, templateSource, componentAttributes, styleSource, classSource, isOneHole, trimEmptyNodes,
   bindSetter, elementBindTarget, snippetParam, parseRenderTag, constScope, constDeclaration, boundaryWatchSet,
   withAwaitParam, fieldRead, LOC_ATTR, locateThrown, locateReported, templateRead, templateWrite, templatePart, ruledLive,
+  shadowsSnippet, scriptBinds,
 } from './compiler.js'
 
 // ─── expressions ──────────────────────────────────────────────────────────────
@@ -204,6 +205,8 @@ function lowerAttributes(ctx, n) {
  * `slot=` and unslotted content included (`lowerSlots`, `FJS-D668`), which
  * the target names and passes as the prop of its name.
  */
+const isHandlerLiteral = (raw) => /^\s*(async\s+)?(function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/.test(raw)
+
 function lowerComponent(ctx, n) {
   const props = [], spreads = [], binds = []
   let ref = null, island = null
@@ -236,7 +239,11 @@ function lowerComponent(ctx, n) {
         let value
         if (a.modifiers) {
           const rawHand = unwrapExp(p.raw ?? p.value)
-          const code = applyEventModifiers(ctx, a.modifiers, a.event, write(ctx, rawHand).code).handler
+          // `debounce` keeps the one function it is given, so an expression that
+          // picks a handler is read at each call.
+          const hand = write(ctx, rawHand).code
+          const late = isHandlerLiteral(rawHand) ? hand : `(...$$a) => (${hand})?.(...$$a)`
+          const code = applyEventModifiers(ctx, a.modifiers, a.event, late).handler
           value = { kind: 'binding', expr: expr(ctx, rawHand, code), to: 'prop' }
         } else if (p.value === undefined) value = true
         else if (p.type === 'exp') value = { kind: 'binding', expr: boundWrite(ctx, unwrapExp(p.raw)), to: 'prop' }
@@ -310,8 +317,8 @@ function splitParams(raw) {
  */
 function lowerRender(ctx, n) {
   const r = parseRenderTag(n.value)
-  const local = ctx._irSnippets?.has(r.name)
-  const accessor = !local && ctx.accessors?.[r.name]
+  const local = ctx._irSnippets?.has(r.name) && !shadowsSnippet(ctx, r.name)
+  const accessor = !local && (ctx.accessors?.[r.name] ?? (scriptBinds(ctx, r.name) ? r.name : null))
   let callee, guard
   if (local) { callee = `$$snippet_${r.name}`; guard = false }
   else if (accessor) { callee = accessor; guard = r.optional }
@@ -322,7 +329,7 @@ function lowerRender(ctx, n) {
     loc: ctx.posOf(n.start),
     callee: expr(ctx, r.name, callee),
     guard,
-    args: r.args.map((a) => read(ctx, a)),
+    args: r.args.map((a) => write(ctx, a)),
   }
 }
 
@@ -389,7 +396,7 @@ function lowerAwait(ctx, n) {
   const branch = (body, header) => {
     if (!body?.length) return null
     const param = header?.match(/^:(?:then|catch)\s*(.*)/s)?.[1]?.trim() || null
-    return { param, children: withAwaitParam(ctx, param, () => lowerChildren(ctx, body)) }
+    return { param: eachPattern(param, ctx.accessors), children: withAwaitParam(ctx, param, () => lowerChildren(ctx, body)) }
   }
   return {
     kind: 'await',
@@ -426,7 +433,11 @@ function lowerEach(ctx, n) {
   const frame = eachFrame(ctx, header, templateSource(n.mainBlock))
   const pattern = eachPattern(destructurePattern, ctx.accessors)
   let children
-  try { children = lowerChildren(ctx, n.mainBlock) } finally { frame.restore() }
+  // Trimmed before its comments are dropped, as the DOM builder does: the text
+  // run is named for its first piece, and a blank one put there first was a key
+  // the client never asks for.
+  const row = trimEmptyNodes(n.mainBlock)
+  try { children = lowerChildren(ctx, row.length ? row : n.mainBlock) } finally { frame.restore() }
 
   return {
     kind: 'each',
@@ -455,7 +466,7 @@ function lowerEach(ctx, n) {
 function lowerDynamicElement(ctx, n) {
   const at = n.attributes.find((a) => a.name === 'this')
   const lowered = lowerAttributes(ctx, n)
-  const tag = !at ? null : at.type === 'exp' ? bound(ctx, unwrapExp(at.value)) : expr(ctx, at.value, JSON.stringify(at.value))
+  const tag = !at ? null : at.type === 'exp' || isOneHole(at.value) ? bound(ctx, unwrapExp(at.value)) : expr(ctx, at.value, JSON.stringify(at.value))
   return {
     kind: 'dynamic-element',
     tag,

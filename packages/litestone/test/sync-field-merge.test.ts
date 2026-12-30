@@ -50,7 +50,7 @@ const held = (row: any, data: any) => ({ base: row, data: { ...data, version: ro
 describe('@@sync(field) — the merge', () => {
   it('lets two writers who touched different columns both win', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
 
     // Both people read the same row. One is offline.
     const mine = held(doc, { body: 'two' })
@@ -68,7 +68,7 @@ describe('@@sync(field) — the merge', () => {
 
   it('refuses when both writers moved the same column, and names it', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
     const mine = held(doc, { body: 'mine' })
     await db.doc.update({ where: { id: 1 }, data: { body: 'theirs', version: doc.version } })
 
@@ -81,7 +81,7 @@ describe('@@sync(field) — the merge', () => {
 
   it('is NOT a stale write — a retry would be the data loss', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
     const mine = held(doc, { body: 'mine' })
     await db.doc.update({ where: { id: 1 }, data: { body: 'theirs', version: doc.version } })
 
@@ -96,7 +96,7 @@ describe('@@sync(field) — the merge', () => {
 
   it('treats the same value from both writers as agreed, not as a conflict', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
     const mine = held(doc, { body: 'same' })
     await db.doc.update({ where: { id: 1 }, data: { body: 'same', version: doc.version } })
 
@@ -107,7 +107,7 @@ describe('@@sync(field) — the merge', () => {
 
   it('does not clobber a column the form carried but nobody edited', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
     // A form submits every field it holds, edited or not.
     const mine = held(doc, { title: 'draft', body: 'two' })
     await db.doc.update({ where: { id: 1 }, data: { title: 'theirs', version: doc.version } })
@@ -122,7 +122,7 @@ describe('@@sync(field) — the merge', () => {
     // against the value the writer read reports a conflict on every write that
     // names the column — including one nobody else touched.
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 't', body: 'b', locked: 'was' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 't', body: 'b', locked: 'was' }, system: ['id'] })
     const err: any = await db.doc
       .update({ where: { id: 1 }, base: doc, data: { locked: 'mine', version: doc.version } })
       .catch(e => e)
@@ -133,7 +133,7 @@ describe('@@sync(field) — the merge', () => {
 
   it('costs nothing when the row did not move', async () => {
     const db  = await open()
-    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' } })
+    const doc = await db.doc.create({ data: { id: 1, title: 'draft', body: 'one' }, system: ['id'] })
     const merged = await db.doc.update({ where: { id: 1 }, ...held(doc, { body: 'two' }) })
     expect(merged.body).toBe('two')
     expect(merged.version).toBe(doc.version + 1)
@@ -144,7 +144,7 @@ describe('@@sync(field) — the merge', () => {
 describe('@@sync(field) — what is refused', () => {
   it('refuses a base on a model that does not declare field', async () => {
     const db  = await open()
-    await db.plain.create({ data: { id: 1, title: 'a' } })
+    await db.plain.create({ data: { id: 1, title: 'a' }, system: ['id'] })
     const err: any = await db.plain
       .update({ where: { id: 1 }, data: { title: 'b', version: 1 }, base: { title: 'a' } })
       .catch(e => e)

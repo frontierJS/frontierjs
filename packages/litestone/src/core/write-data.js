@@ -201,6 +201,25 @@ export function makeWriteData(shape, ctx, {
     throw err
   }
 
+  // The refusal owed a create that states a key the server assigns, or null.
+  // The value omission would store is not a choice: a one-row model's constant
+  // default, or a null.
+  function chosenKeyRefusal(data, system, stamped = null) {
+    const key = shape.callerlessKey
+    if (ctx.isSystem || !shape.gradesCallers || !key || data?.[key] == null || stamped?.has(key)) return null
+    if ([system].flat().includes(key) || storesWhatOmissionStores(key, data[key])) return null
+    const err = new AccessDeniedError(
+      `${modelName}: ${key} is assigned when the row is created, and is not the caller's to choose. Leave it out.`,
+      { model: modelName, operation: 'create' }
+    )
+    err.hint =
+      `An import or a seed that brings its own keys says so on the call:\n\n` +
+      `    db.${modelName.charAt(0).toLowerCase() + modelName.slice(1)}.create({ data, system: ['${key}'] })\n\n` +
+      `asSystem() may state one too. A key the caller supplies has no @default and is not a lone Int, and a ` +
+      `client that writes offline mints its own under @@sync.`
+    return err
+  }
+
   // ── system: [...], what a call may name ─────────────────────────────────
   // A @system column, a @guarded column (its write half), a field whose moves
   // are declared, or the gate (`FJS-D575`). An entry naming nothing a call lifts is refused rather than
@@ -224,7 +243,7 @@ export function makeWriteData(shape, ctx, {
       if (e.startsWith('@')) throw new Error(
         `${modelName}: system: ['${e}'] — '${GATE_LIFT}' is the one guarantee a call may lift by name. ` +
         `asSystem() lifts the rest, and lifts them together.`)
-      if (!_systemWriteKeys.has(e) && !_guardedWriteKeys.has(e) && !_tableTransitions?.[e]) throw new Error(
+      if (!_systemWriteKeys.has(e) && !_guardedWriteKeys.has(e) && !_tableTransitions?.[e] && e !== shape.callerlessKey) throw new Error(
         `${modelName}: system: ['${e}'] — "${e}" is not a @system or @guarded column` +
         `${_tableTransitions ? ' or a field with declared moves' : ''}, so naming it lifts nothing.`)
     }
@@ -638,7 +657,7 @@ export function makeWriteData(shape, ctx, {
     }
   }
 
-  function writeData(data, { requireAll = false, system = null, fieldWrite = 'js', stamped = null, creating = false, where = null } = {}) {
+  function writeData(data, { requireAll = false, system = null, fieldWrite = 'js', stamped = null, creating = false, keyGraded = false, where = null } = {}) {
     const model = shape.model
 
     // Unknown keys in the data payload are silently stripped — mass-assignment
@@ -781,6 +800,8 @@ export function makeWriteData(shape, ctx, {
     // the field IS the statement: an escape hatch may not disable a guarantee
     // silently.
     if (!ctx.isSystem && _systemWriteKeys.size && data && typeof data === 'object' && !Array.isArray(data)) refuseSystemWrite(data, system, stamped)
+    const chosenKey = creating && !keyGraded ? chosenKeyRefusal(data, system, stamped) : null
+    if (chosenKey) throw chosenKey
 
     // ── @immutable, the write half ────────────────────────────────────────
     // Written once, at create, and frozen after — what a DOCUMENT is
@@ -953,7 +974,7 @@ export function makeWriteData(shape, ctx, {
   }
 
   return {
-    writeData, refuseSystemEntries, applyFieldRefDefaults, applyPathDefaults, applyRanks, rankOnScopeChange,
+    writeData, chosenKeyRefusal, refuseSystemEntries, applyFieldRefDefaults, applyPathDefaults, applyRanks, rankOnScopeChange,
     rankScopeTouched, refuseRankBulkMove, _ranks, _rankFields, _rankBind,
   }
 }

@@ -36,10 +36,11 @@
  *   no native view to answer a UI method (code 6). A node is unflattened the
  *   first time something measures or focuses it.
  */
-import { createRoot, createEffect, createSignal, onCleanup, eachItems, setRenderEnvironment, captureContext } from './runtime.js'
+import { createRoot, createEffect, createSignal, onCleanup, eachItems, setRenderEnvironment, captureContext, forcedWrites } from './runtime.js'
 import { NATIVE_TAGS, NATIVE_EVENTS, inputKind, tagClass } from './native/tags.js'
 import { htmlEntitiesToText } from './entities.js'
 import { spreadOnto } from './host-spread.js'
+import { hold, letGo, liveNodes } from './host-range.js'
 
 // A phone is a running client with no `document`, where `runtime.js` left to
 // itself assumes a server render and makes `$.onMount` and a watch no-ops.
@@ -158,6 +159,7 @@ export function element(tag, attrs = {}, scope = null) {
 
 export function set_attribute(node, name, value) {
   const present = value != null && value !== false
+  if (name === 'type' && node.role === 'input' && present && !inputKind(value)) refuse(`<input type="${value}">`)
   if (present) node.attrs[name] = value
   else delete node.attrs[name]
   const str = present ? (value === true ? '' : String(value)) : null
@@ -269,7 +271,12 @@ export function on(node, event, handler, { capture = false, once = false } = {},
   ;((node.listeners ??= {})[event] ??= []).push({ fn: handler, capture, once })
   if (spec.via === 'root') listenAtRoot(event)
   if (spec.via === 'node') source(node, event)
-  if (event === 'change' && (node.role === 'input' || node.role === 'textarea')) { source(node, 'focus'); source(node, 'blur') }
+  if (event === 'change' && (node.role === 'input' || node.role === 'textarea')) {
+    // `input` keeps `node.value`, which is what tells a change from a visit.
+    source(node, 'input')
+    source(node, 'focus')
+    source(node, 'blur')
+  }
 }
 
 // The window is the last stop of every bubbling path, as on the DOM.
@@ -375,7 +382,10 @@ function fire(node, e, phase) {
   for (const l of list.slice()) {
     if (phase === 'capture' && !l.capture) continue
     if (phase === 'bubble' && l.capture) continue
-    if (l.once) list.splice(list.indexOf(l), 1)
+    // One an earlier listener removed does not run, and has no index to cut.
+    const at = list.indexOf(l)
+    if (at < 0) continue
+    if (l.once) list.splice(at, 1)
     l.fn(e)
     if (e.__stopNow) return
   }
@@ -431,7 +441,8 @@ function mountBlock(marker, factory) {
   return createRoot((dispose) => {
     const nodes = toNodes(factory())
     for (const n of nodes) placeBefore(marker, n)
-    onCleanup(() => { for (const n of nodes) detach(n) })
+    hold(marker, () => nodes)
+    onCleanup(() => { letGo(marker); for (const n of nodes) detach(n) })
     return dispose
   })
 }
@@ -467,8 +478,12 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
   const withContext = captureContext()
   const rows = new Map()
   let elseDispose = null
+  const forced = forcedWrites()
   createEffect(() => {
     const items = eachItems(getItems())
+    // `xs = xs` says the items were changed in place, so the same reference is
+    // still news to a row (RULE 43).
+    const force = forced()
     const keys = []
     const seen = new Set()
     for (let i = 0; i < items.length; i++) {
@@ -480,7 +495,7 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
     for (const [key, row] of rows) if (!seen.has(key)) { row.dispose(); rows.delete(key) }
     keys.forEach((key, i) => {
       const row = rows.get(key)
-      if (row) { row.setItem(items[i]); row.setIndex(i); return }
+      if (row) { row.setItem(items[i], force); row.setIndex(i); return }
       const [getItem, setItem] = createSignal(items[i])
       const [getIndex, setIndex] = createSignal(i)
       const made = { nodes: [], dispose: null, setItem, setIndex }
@@ -491,13 +506,15 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
       })
       rows.set(key, made)
     })
-    for (const key of keys) for (const n of rows.get(key).nodes) placeBefore(marker, n)
+    for (const key of keys) for (const n of liveNodes(rows.get(key).nodes, marker)) placeBefore(marker, n)
     if (items.length === 0) {
       if (elseFn && !elseDispose) elseDispose = mountBlock(marker, () => withContext(elseFn))
     } else if (elseDispose) {
       elseDispose()
       elseDispose = null
     }
+    if (items.length) hold(marker, () => keys.flatMap((key) => rows.get(key)?.nodes ?? []))
+    else if (!elseDispose) letGo(marker)
   })
 }
 

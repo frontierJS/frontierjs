@@ -114,17 +114,24 @@ let sweepInstalled = false
  *  optional — see sweepLaunched(). */
 function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }
 
+/** The pattern pkill and pgrep take for a profile's holders. It is a regex, so
+ *  the path is escaped, and it ends at a space or the end of the command line:
+ *  `/x/app` otherwise names the browser on `/x/app-2` as well. */
+export function holderPattern(profile) {
+  return `user-data-dir=${profile.replace(/[.[\]{}()*+?^$|\\]/g, '\\$&')}( |$)`
+}
+
 /** Kill every process holding a profile, Chrome's children included. Killing
  *  the browser alone leaves a renderer or the GPU process winding down with
  *  the profile open, and it writes the directory back after it is removed. The
  *  pattern starts past the dashes, or pkill reads it as an option. */
 function killHolders(entry) {
   try { entry.chrome?.kill('SIGKILL') } catch { /* already gone */ }
-  try { spawnSync('pkill', ['-KILL', '-f', `user-data-dir=${entry.profile}`]) } catch { /* no pkill */ }
+  try { spawnSync('pkill', ['-KILL', '-f', holderPattern(entry.profile)]) } catch { /* no pkill */ }
 }
 
 const holdsProfile = (entry) => {
-  try { return spawnSync('pgrep', ['-f', `user-data-dir=${entry.profile}`]).status === 0 } catch { return false }
+  try { return spawnSync('pgrep', ['-f', holderPattern(entry.profile)]).status === 0 } catch { return false }
 }
 
 /** Kill every holder of these profiles and return once none is left, never
@@ -1056,8 +1063,9 @@ export async function createNetwork(browser) {
         const open = new Set()
         globalThis.__fjsSockets = open
         globalThis.WebSocket = new Proxy(Native, {
-          construct(target, args) {
-            const sock = new target(...args)
+          construct(target, args, newTarget) {
+            // newTarget, or a page's subclass of WebSocket builds a plain one
+            const sock = Reflect.construct(target, args, newTarget)
             sock.__fjsVite = [].concat(args[1] ?? []).includes('vite-hmr')
             open.add(sock)
             sock.addEventListener('close', () => open.delete(sock))
@@ -1074,10 +1082,12 @@ export async function createNetwork(browser) {
   const severSockets = () => evaluate(`
     const open = globalThis.__fjsSockets
     if (!open) return { n: null }
+    // Kept on the page: with the cut socket gone from the registry and the next
+    // one not yet made, an empty set must not read as a page with no socket.
     let n = 0
     for (const s of [...open]) {
       if (s.__fjsVite) continue
-      if (s.readyState === 0 || s.readyState === 1) { n++; s.close(4000, 'drive: offline') }
+      if (s.readyState === 0 || s.readyState === 1) { n++; s.close(4000, 'drive: offline'); globalThis.__fjsSevered = true }
       open.delete(s)
     }
     return { n }
@@ -1095,13 +1105,14 @@ export async function createNetwork(browser) {
       any = true
       if (s.readyState === 1) return { up: true }
     }
-    return { up: any ? false : null }
+    return { up: any || globalThis.__fjsSevered ? false : null }
   `).then((r) => r.up)
 
   /** Wait for the network, and by default for the app's socket to come back
    *  with it. They are not the same moment: the gap is the client's reconnect
    *  backoff, and a drive that asserts the instant goOnline() resolves is
-   *  asking a client that is still down. */
+   *  asking a client that is still down. A page that never opens another
+   *  socket takes `socket: false`, or this answers false at the last try. */
   async function waitOnline({ tries = 120, socket = true } = {}) {
     // Nothing was cut, so there is no reconnect to wait for. A page that opens
     // its socket lazily is the ordinary case, not a failure.
@@ -1141,8 +1152,10 @@ export async function createNetwork(browser) {
      *  which is a real outage's first seconds, before the peer has noticed. */
     async withOffline(fn, { sever = true } = {}) {
       await emulate(OFFLINE)
-      lastSevered = sever ? ((await severSockets()) ?? 0) : 0
-      try { return await fn() }
+      try {
+        lastSevered = sever ? ((await severSockets()) ?? 0) : 0
+        return await fn()
+      }
       finally { await emulate(ONLINE) }
     },
   }

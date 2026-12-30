@@ -104,7 +104,7 @@ describe('what the trail gate does not reach', () => {
         model Note { id Int @id  body String  @@gate(2)  @@trail(audit) }
       ` })
     try {
-      await db.$setAuth({ id: 'u', level: 2 }).note.create({ data: { id: 1, body: 'x' } })
+      await db.$setAuth({ id: 'u', level: 2 }).note.create({ data: { id: 1, body: 'x' }, system: ['id'] })
       await tick()
       await expect(db.$setAuth({ id: 'u', level: 2 }).auditRow.findMany({})).rejects.toThrow(/requires level 6/)
       await expect(db.auditRow.findMany({})).rejects.toThrow(/requires level 6/)

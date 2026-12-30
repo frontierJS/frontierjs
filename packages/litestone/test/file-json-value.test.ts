@@ -44,7 +44,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('a principal\'s create with a data URL stores the bytes and writes the ref', async () => {
     const { db, puts, user } = await client()
-    await user.photo.create({ data: { id: 1, original: dataUrl('image/png', PNG) } })
+    await user.photo.create({ data: { id: 1, original: dataUrl('image/png', PNG) }, system: ['id'] })
     expect(puts).toHaveLength(1)
     expect(puts[0].bytes.equals(PNG)).toBe(true)
     expect(puts[0].type).toBe('image/png')
@@ -57,7 +57,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('{ name, type, data } is the same value with a name, kept for a download', async () => {
     const { db, puts, user } = await client()
-    await user.photo.create({ data: { id: 1, original: { name: 'beach.png', type: 'image/png', data: PNG.toString('base64') } } })
+    await user.photo.create({ data: { id: 1, original: { name: 'beach.png', type: 'image/png', data: PNG.toString('base64') } }, system: ['id'] })
     expect(puts[0].bytes.equals(PNG)).toBe(true)
     expect((await stored(db, 1)).name).toBe('beach.png')
     db.$close()
@@ -65,7 +65,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('the name is the sender\'s string: a path in it is not kept', async () => {
     const { db, user } = await client()
-    await user.photo.create({ data: { id: 1, original: { name: '../../etc/x.png', data: PNG.toString('base64') } } })
+    await user.photo.create({ data: { id: 1, original: { name: '../../etc/x.png', data: PNG.toString('base64') } }, system: ['id'] })
     expect((await stored(db, 1)).name).toBe('x.png')
     db.$close()
   })
@@ -80,7 +80,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('an update takes the same value', async () => {
     const { db, puts, user } = await client()
-    await user.photo.create({ data: { id: 1 } })
+    await user.photo.create({ data: { id: 1 }, system: ['id'] })
     await user.photo.update({ where: { id: 1 }, data: { original: { type: 'image/png', data: PNG.toString('base64') } } })
     expect(puts).toHaveLength(1)
     expect((await stored(db, 1)).key).toBe(puts[0].key)
@@ -89,7 +89,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('a File[] takes it per item', async () => {
     const { db, puts, user } = await client()
-    await user.photo.create({ data: { id: 1, extras: [dataUrl('image/png', PNG), { name: 'b.pdf', data: PDF.toString('base64') }] } })
+    await user.photo.create({ data: { id: 1, extras: [dataUrl('image/png', PNG), { name: 'b.pdf', data: PDF.toString('base64') }] }, system: ['id'] })
     expect(puts.map(p => p.type)).toEqual(['image/png', 'application/pdf'])
     db.$close()
   })
@@ -110,7 +110,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
   test('a stored ref sent by a caller is refused by what a File column takes, not by atomic operators', async () => {
     const { db, puts, user } = await client()
     const ref = { key: 'Photo/original/someone-elses.png', bucket: 'test', provider: 'local', size: 1, type: 'image/png', uploadedAt: new Date().toISOString() }
-    const err = await user.photo.create({ data: { id: 1, original: ref } }).catch((e: Error) => e)
+    const err = await user.photo.create({ data: { id: 1, original: ref }, system: ['id'] }).catch((e: Error) => e)
     expect(String(err?.message ?? err)).toMatch(/is a File column[\s\S]*data:<type>;base64/)
     expect(String(err?.message ?? err)).not.toMatch(/atomic operators/)
     expect(puts).toEqual([])
@@ -123,7 +123,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
     const { db, puts, user } = await client()
     const ref = JSON.stringify({ key: 'Photo/original/someone-elses.png', bucket: 'test', provider: 'local', size: 1, type: 'image/png', uploadedAt: new Date().toISOString() })
     await expect(user.photo.create({ data: { id: 1, original: ref } })).rejects.toThrow(/is a File column[\s\S]*data:<type>;base64/)
-    await user.photo.create({ data: { id: 2 } })
+    await user.photo.create({ data: { id: 2 }, system: ['id'] })
     await expect(user.photo.update({ where: { id: 2 }, data: { original: ` ${ref}` } })).rejects.toThrow(/is a File column/)
     expect(await stored(db, 2)).toBe(null)
     expect(puts).toEqual([])
@@ -140,7 +140,7 @@ describe('a File column takes its bytes inline over JSON (FJS-D666)', () => {
 
   test('an object with keys beyond name, type and data is not read as a file', async () => {
     const { db, puts, user } = await client()
-    await expect(user.photo.create({ data: { id: 1, original: { data: PNG.toString('base64'), key: 'x' } } }))
+    await expect(user.photo.create({ data: { id: 1, original: { data: PNG.toString('base64'), key: 'x' } }, system: ['id'] }))
       .rejects.toThrow(/is a File column/)
     expect(puts).toEqual([])
     db.$close()

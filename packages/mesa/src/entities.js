@@ -23,6 +23,6 @@ export function htmlEntitiesToText(text) {
         ? String.fromCodePoint(code)
         : whole
     }
-    return name in NAMED_ENTITIES ? NAMED_ENTITIES[name] : whole
+    return Object.hasOwn(NAMED_ENTITIES, name) ? NAMED_ENTITIES[name] : whole
   })
 }

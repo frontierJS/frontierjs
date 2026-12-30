@@ -86,16 +86,6 @@ function kindSpelling(n) {
   }
 }
 
-// The DOM path builds an each body from `trimEmptyNodes(mainBlock)`: a
-// whitespace-only text at either edge of the body is not in the template.
-function edgeTrimmed(children) {
-  const blank = (c) => c?.kind === 'text' && c.static && !c.parts.map((p) => p.value).join('').trim()
-  let a = 0, b = children.length
-  while (a < b && blank(children[a])) a++
-  while (b > a && blank(children[b - 1])) b--
-  return children.slice(a, b)
-}
-
 /** Groups a directive's name for the report: `bind:value` and `bind:checked` are one gap. */
 function directiveShape(name) {
   if (name === '{@attach}') return name
@@ -211,6 +201,7 @@ function spacesIn(t, children) {
   })
   return out
 }
+const TEXT_ATTRS = new Set(['alt', 'value', 'placeholder', 'title', 'label', 'aria-label', 'aria-valuetext'])
 const LEADING_NEWLINE = /^\r?\n/
 const TRAILING_NEWLINE = /\r?\n$/
 
@@ -383,8 +374,15 @@ export function buildHost(ctx, t) {
   const flush = () => {
     if (!run.length) return
     const live = run.some((c) => typeof c !== 'string')
+    // Neighboring text is escaped as one, or a `$` and a `{` from two chunks
+    // meet as a live hole.
+    const chunks = run.reduce((all, c) => {
+      if (typeof c === 'string' && typeof all.at(-1) === 'string') all[all.length - 1] += c
+      else all.push(c)
+      return all
+    }, [])
     const body = live
-      ? '`' + run.map((c) => (typeof c === 'string' ? tq(c) : '${' + c.code + '}')).join('') + '`'
+      ? '`' + chunks.map((c) => (typeof c === 'string' ? tq(c) : '${' + c.code + '}')).join('') + '`'
       : q1(run.join(''))
     lines.push([runInd, `$$out.push(${body});`])
     run.length = 0
@@ -533,12 +531,13 @@ export function buildHost(ctx, t) {
       if (typeof a.value === 'object') {
         dep(a.value.expr)
         pieces.push({ at: a.at, plain: a.value.kind !== 'spread', entry: [a.value.kind === 'spread' ? '...' : a.name, a.value.expr.code], live: a.value.expr.live })
-      } else if (a.name === 'class') cls = [a.name, htmlEntitiesToText(a.value)]
+      // A bare `class` is nothing to write: the DOM path's page has none.
+      } else if (a.name === 'class') { if (a.value !== true) cls = [a.name, htmlEntitiesToText(a.value)] }
       // A literal style never reaches the DOM path's template (FJS-D1464): it
       // is the first write after the template, so it serializes after every
       // static and the scope class, and before any other live piece. An
       // empty one stays in the template.
-      else if (a.name === 'style' && a.value) pieces.push({ at: -1, plain: true, entry: ['style', q1(htmlEntitiesToText(a.value))] })
+      else if (a.name === 'style' && a.value && a.value !== true) pieces.push({ at: -1, plain: true, entry: ['style', q1(htmlEntitiesToText(a.value))] })
       else statics.push([a.name, a.value === true ? true : htmlEntitiesToText(a.value)])
     }
     // The stamp is the DOM template's last attribute before `class`; on a
@@ -604,6 +603,14 @@ export function buildHost(ctx, t) {
     line(ind, '{')
     line(ind + 1, 'const $$out = [];')
     emitChildren(n.children, '$$out', ind + 1)
+    line(ind, '}')
+  }
+
+  // A block of its own, or two portals declaring the same `{@const}` or
+  // `{#snippet}` name declare it twice in one scope.
+  const emitPortal = (n, parent, ind) => {
+    line(ind, '{')
+    emitChildren(n.children, parent, ind + 1)
     line(ind, '}')
   }
 
@@ -683,7 +690,9 @@ export function buildHost(ctx, t) {
     const el = `$$el${seq.el++}`
     const attrs = n.attrs.filter((a) => typeof a.value !== 'object').map((a) => {
       const key = IDENT.test(a.name) ? a.name : q1(a.name)
-      return `${key}: ${a.value === true ? 'true' : q1(htmlEntitiesToText(a.value))}`
+      // A bare text attribute is empty text, and would paint the word `true`.
+      const bare = TEXT_ATTRS.has(a.name) ? "''" : 'true'
+      return `${key}: ${a.value === true ? bare : q1(htmlEntitiesToText(a.value))}`
     })
     const field = isField(t, n)
     if (field && fieldText(n)) attrs.push(`value: ${q1(htmlEntitiesToText(fieldText(n)))}`)
@@ -705,7 +714,10 @@ export function buildHost(ctx, t) {
       }
       line(ind, '$$runtime.render((__prev) => {')
       line(ind + 1, `var __a; try { __a = (${a.value.expr.code}); } catch (e) { __a = $$runtime.contain(e, __prev.a); }`)
-      line(ind + 1, `if (__prev.a !== __a) $$host.set_attribute(${el}, ${q1(a.name)}, __prev.a = __a);`)
+      // A live `class` adds to the written one, as the DOM path's merge does.
+      const own = a.name === 'class' && n.attrs.find((s) => s.name === 'class' && typeof s.value === 'string')?.value
+      const written = own ? `[${q1(htmlEntitiesToText(own))}, __prev.a = __a].filter(Boolean).join(' ')` : '__prev.a = __a'
+      line(ind + 1, `if (__prev.a !== __a) $$host.set_attribute(${el}, ${q1(a.name)}, ${written});`)
       line(ind, '}, { a: undefined });')
     }
     // A target that paints no CSS gets a `style:` or a `class:` only for a
@@ -785,7 +797,8 @@ export function buildHost(ctx, t) {
     }
     if (n.static) {
       const value = parts.map((p) => p.value).join('')
-      if (!value.trim()) {
+      // Inside a `<pre>` white space is the content, and is written whole.
+      if (!value.trim() && !(inPre && value)) {
         if (spaces.has(n)) line(ind, `$$host.append(${parent}, $$host.text(' '));`)
         return
       }
@@ -920,20 +933,21 @@ export function buildHost(ctx, t) {
     if (string) {
       const arr = `$$arr${seq.arr}`, i = `$$i${seq.arr++}`
       if (hyd) hole(ind, `$$host.blockOpen(${idVar}, ${keyOf36(n)})`)
+      const row = `$$id${++seq.id}`
       line(ind, `{ const ${arr} = $$runtime.eachItems(${n.items.code});`)
+      if (hyd) line(ind + 1, `const ${row}s = $$host.rowIds(${idVar});`)
       line(ind + 1, `${n.else ? `if (${arr}.length) ` : ''}for (let ${i} = 0; ${i} < ${arr}.length; ${i}++) {`)
       line(ind + 2, `const ${itemParam} = () => ${arr}[${i}]${n.index ? `, ${n.index} = () => ${i}` : ''};`)
       if (n.item.pattern) {
         line(ind + 2, `const ${n.item.fn} = () => { const ${n.item.pattern} = ${itemParam}(); return { ${n.item.names.join(', ')} }; };`)
       }
-      const row = `$$id${++seq.id}`
       // The row's key as the DOM path's keyFn reads it, so a row keeps its id
       // when the list reorders.
       if (hyd) {
-        line(ind + 2, `const ${row} = $$host.rowId(${idVar}, ${n.key ? `(${keyFn})(${arr}[${i}], ${i})` : i});`)
+        line(ind + 2, `const ${row} = ${row}s(${n.key ? `(${keyFn})(${arr}[${i}], ${i})` : i}, ${i});`)
         hole(ind + 2, `$$host.row(${row})`)
       }
-      withId(hyd ? row : idVar, () => emitChildren(edgeTrimmed(n.children), '$$out', ind + 2))
+      withId(hyd ? row : idVar, () => emitChildren(n.children, '$$out', ind + 2))
       if (n.else) {
         line(ind + 1, '} else {')
         emitChildren(n.else, '$$out', ind + 2)
@@ -1059,7 +1073,7 @@ export function buildHost(ctx, t) {
       // `to` names a DOM node and is never read: a terminal has one surface,
       // so the children paint where the portal is written, beside the
       // element it was opened from in every kit use.
-      case 'portal':    return string ? emitPortalString(n, ind) : emitChildren(n.children, parent, ind)
+      case 'portal':    return string ? emitPortalString(n, ind) : emitPortal(n, parent, ind)
       case 'boundary':  return string ? emitBoundary(n, ind) : unwritten(n)
       case 'head':      return string ? emitHead(n, ind) : unwritten(n)
       case 'await':     return string ? emitAwait(n, ind) : unwritten(n)

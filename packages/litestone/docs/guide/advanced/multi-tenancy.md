@@ -21,8 +21,8 @@ model Project {
 const mine   = db.$setAuth({ id: 1, workspaceId: 10 })
 const theirs = db.$setAuth({ id: 2, workspaceId: 20 })
 
-const made = await mine.project.create({ data: { id: 1, name: 'New' } })   // workspaceId stamped
-await theirs.project.create({ data: { id: 2, name: 'Theirs' } })
+const made = await mine.project.create({ data: { name: 'New' } })   // workspaceId stamped
+await theirs.project.create({ data: { name: 'Theirs' } })
 
 const rows = await mine.project.findMany()
 if (made.workspaceId !== 10 || rows.length !== 1) throw new Error('expected the stamp and the scope')

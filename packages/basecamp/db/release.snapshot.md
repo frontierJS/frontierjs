@@ -2381,7 +2381,7 @@ table `user` · db `main` · gate `1.8.1.5` · @@softDelete
 | `deletedAt` | `DateTime` | yes | — | — |
 | `deployments` | `Deployment[]` | — | — | relation |
 | `email` | `String` | no | — | unique · `@allow(write: auth().isSystemAdmin)` · **required on write** |
-| `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id · `@allow(write: auth().isSystemAdmin)` |
+| `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id |
 | `isEmailVerified` | `Boolean` | no | `0` | `@allow(write: auth().isAdmin)` |
 | `isSystemAdmin` | `Boolean` | no | `0` | `@allow(write: auth().isSystemAdmin)` |
 | `kind` | `UserKind` | no | `'user'` | @system |

@@ -109,7 +109,7 @@ describe('the lift grades one call SYSTEM against the gate', () => {
     expect((await me.invoice.createMany({ data: [{ ownerId: 1, number: 'M-1' }], system: ['@@gate'] })).count).toBe(1)
     expect((await me.invoice.updateMany({ where: { number: 'M-1' }, data: { number: 'M-2' }, system: ['@@gate'] })).count).toBe(1)
     const up = await me.invoice.upsert({
-      where: { id: 99 }, create: { id: 99, ownerId: 1, number: 'U-1' }, update: { number: 'U-2' }, system: ['@@gate'],
+      where: { id: 99 }, create: { id: 99, ownerId: 1, number: 'U-1' }, update: { number: 'U-2' }, system: ['@@gate', 'id'],
     })
     expect(up.number).toBe('U-1')
   })

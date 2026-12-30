@@ -208,7 +208,7 @@ model Order {
 ```
 
 ```js
-await db.order.create({ data: { id: 1 } })
+await db.order.create({ data: {} })
 const gone = await db.order.remove({ where: { id: 1 } })   // → null while pending; the row is untouched
 if (gone !== null || await db.order.count() !== 1) throw new Error('a pending order is not removable')
 ```

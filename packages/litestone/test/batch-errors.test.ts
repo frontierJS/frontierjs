@@ -128,6 +128,7 @@ describe('a failing batch names its row (FJS-207)', () => {
         { id: 3, slug: 'b', ownerId: 'u1' },   // second @unique: refused
       ],
       conflictTarget: ['id'],
+      system: ['id'],
     }))
     expect(err.batchIndex).toBe(1)
     expect(err.message).toContain('data[1] of 2')

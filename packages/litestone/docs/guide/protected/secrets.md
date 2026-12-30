@@ -13,7 +13,7 @@ model Device {
 ```
 
 ```js
-await db.device.create({ data: { id: 1, label: 'kiosk', token: 'tok-123' } })
+await db.device.create({ data: { label: 'kiosk', token: 'tok-123' } })
 
 const found = await db.asSystem().device.findFirst({ where: { token: 'tok-123' } })
 if (found?.id !== 1) throw new Error('a hashed column matches by value')

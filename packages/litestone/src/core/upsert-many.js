@@ -13,6 +13,7 @@ import { enforceValueSets } from './valuesets.js'
 import { monotonicFields, historyFields } from './schema-maps.js'
 import { ValidationError } from './validate.js'
 import { tenantColumnOf } from './tenancy.js'
+import { keyChangeRefusal } from './key-writes.js'
 
 export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx, /** @type {any} */ deps) {
   const { tableName, modelName, softDelete } = shape
@@ -21,6 +22,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
     extractWriteOps, idField, plugins, writeDb, col, stampSets, hasTemplatesField, hiddenParents, checkCreate,
     deferrable, holdDenial, firstRefusal, _sealInsertSql, sealInsertGuard, asBatchRowError, tableHasLogWork,
     announceFor, notesParents, mintsParent, zoneTouched, stampPaths, stampBatch,
+    keyCols, chosenKeyRefusal,
   } = deps
 
   // ── upsertMany ──────────────────────────────────────────────────────────
@@ -96,6 +98,10 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
         named.every((/** @type {any} */ c, /** @type {number} */ i) => a.fields[i + 1] === c))
       return scoped ? [column, ...named] : named
     })()
+    const keyNamed = updateFields == null ? []
+      : [updateFields].flat().filter((/** @type {string} */ c) => keyCols.includes(c) && !target.includes(c))
+    if (keyNamed.length) throw keyChangeRefusal(modelName, keyNamed,
+      'Leave it out of update: — on a conflict the stored row keeps its key.')
     refuseBulkNested(data, 'upsertMany')
     for (const row of data) extractWriteOps(row, { where: 'upsertMany' })
     refuseSystemEntries(system, ['create', 'update'])
@@ -120,7 +126,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       const _usKeys = updateFields
         ? [updateFields].flat()
         : [...new Set(data.flatMap((/** @type {any} */ d) => Object.keys(d)))]
-            .filter((/** @type {any} */ k) => !target.includes(k))
+            .filter((/** @type {any} */ k) => !target.includes(k) && !keyCols.includes(k))
       await plugins.beforeUpdate(modelName, { data: Object.fromEntries(_usKeys.map((/** @type {any} */ k) => [k, undefined])), system }, ctx)
     }
     await enforceValueSets(modelName, data, ctx)
@@ -160,7 +166,10 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
         .filter((/** @type {string} */ f) => cols.includes(f) && !named.includes(f))]
 
     const usVersion = shape.version
-    const { rows, minted } = stampBatch(data, { system, updatedBy: true })
+    const { rows, minted } = stampBatch(data, { system, updatedBy: true, keyGraded: true })
+    // Owed only by a row that inserts: naming the key is how a batch says which
+    // rows to update.
+    const chosenKeys = data.map((/** @type {any} */ d) => chosenKeyRefusal(d, system))
 
     // The live row a payload's key names; null when it names none, since a NULL
     // in the key conflicts with nothing.
@@ -202,12 +211,15 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
     // The lookup is what the CREATE half needs, so it is paid for policies
     // alone: the template guard rides the statement's own WHERE and knows
     // nothing about which rows already exist.
-    const split   = needRows || ctx.hasPolicies || notesParents
+    const split   = needRows || ctx.hasPolicies || notesParents || chosenKeys.some(Boolean)
     const present = new Set()
     if (split) for (const row of rows) {
       const at = keyed(row)
       if (at && writeDb.query(`SELECT 1 FROM ${quoteIdent(tableName)} WHERE ${at.sql} LIMIT 1`).get(...at.params)) present.add(keyOf(row))
     }
+
+    for (const [i, row] of rows.entries())
+      if (chosenKeys[i] && !present.has(keyOf(row))) throw asBatchRowError(chosenKeys[i], i, rows.length, data[i])
 
     // The INSERT half, refused whole like `createMany`'s — a batch is one
     // call, and half of it landing is a worse answer than none of it.
@@ -263,7 +275,7 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
       // column there is a deliberate request to move it on conflict.
       const updateCols = updateFields
         ? withEditor([updateFields].flat().filter((/** @type {any} */ c) => cols.includes(c)), cols)
-        : cols.filter((/** @type {any} */ c) => !target.includes(c) && !authorCols.has(c))
+        : cols.filter((/** @type {any} */ c) => !target.includes(c) && !authorCols.has(c) && !keyCols.includes(c))
 
       let s = _sealInsertSql
         ? `INSERT INTO "${tableName}" (${cols.map((/** @type {any} */ c) => `"${col(c)}"`).join(', ')}) SELECT ${cols.map(() => '?').join(', ')} WHERE ${_sealInsertSql}`
@@ -295,6 +307,10 @@ export function makeUpsertMany(/** @type {any} */ shape, /** @type {any} */ ctx,
         const conflictSql = target.map(_qc).join(', ')
         s += ` ON CONFLICT(${conflictSql}) DO UPDATE SET ${setPairs.join(', ')}`
         if (guardSql) s += ` WHERE ${guardSql}`
+      } else if (!updateFields && cols.some((/** @type {any} */ c) => keyCols.includes(c) && !target.includes(c))) {
+        // Named, so a payload key another row holds is still a refusal. The bare
+        // form below would skip that row without a word.
+        s += ` ON CONFLICT(${target.map(_qc).join(', ')}) DO NOTHING`
       } else {
         s += ` ON CONFLICT DO NOTHING`
       }

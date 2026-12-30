@@ -131,7 +131,8 @@ const ev = (m, event, operation, scope, count, id) => `${NAMES[m]}:${event}/${op
 export class Model {
   constructor(spec) {
     this.spec = spec
-    this.tables = { box: [], doc: [] }
+    // seq is the highest id a table ever held: an omitted Int key takes the next, and a removed row's is not reused.
+    this.tables = { box: [], doc: [], seq: { box: 0, doc: 0 } }
     this.off = null
     this.hits = []
     this.half = null
@@ -151,7 +152,7 @@ export class Model {
     this.hits = []
     this.half = null
     const hits = this.hits
-    const w = { box: clone(this.tables.box), doc: clone(this.tables.doc), touched: new Set(), touchedBox: new Set(), events: [], inTx: op.v === 'tx' }
+    const w = { box: clone(this.tables.box), doc: clone(this.tables.doc), seq: { ...this.tables.seq }, touched: new Set(), touchedBox: new Set(), events: [], inTx: op.v === 'tx' }
     try {
       if (op.v === 'tx') {
         const outs = []
@@ -165,11 +166,11 @@ export class Model {
           return { out: { ok: { rolledBack: outs } }, events: [], tables: this.tables, hits }
         }
         this.grade(w)
-        return { out: { ok: op.rollback ? { rolledBack: outs } : outs }, events: w.events, tables: { box: w.box, doc: w.doc }, hits }
+        return { out: { ok: op.rollback ? { rolledBack: outs } : outs }, events: w.events, tables: { box: w.box, doc: w.doc, seq: w.seq }, hits }
       }
       const r = this.step(w, op, i * 32)
       this.grade(w)
-      return { out: { ok: r.value, also: r.also }, events: w.events, tables: { box: w.box, doc: w.doc }, hits }
+      return { out: { ok: r.value, also: r.also }, events: w.events, tables: { box: w.box, doc: w.doc, seq: w.seq }, hits }
     } catch (e) {
       if (e instanceof Skip) return { skip: e.message }
       if (e instanceof Refusal) return { out: { errs: e.errs }, events: [], tables: this.tables, hits }
@@ -376,6 +377,14 @@ export class Model {
     this.guard = { name: GUARDED_WRITE }
   }
 
+  // A key the server assigns is not the caller's to choose (docs/modeling.md):
+  // a create stating one is refused unless the call names it in system.
+  // A nested create has no system of its own to name it in.
+  chosenKey(as, system, payloads) {
+    if (as === 'sys' || system?.includes('id')) return
+    if (payloads.some(p => p?.id != null)) this.guard = { name: GUARDED_WRITE }
+  }
+
   // What the caller sent, less what a field rule drops; a @guarded column refuses.
   cleaned(m, w, p, as, stored) {
     const S = this.spec[m]
@@ -504,6 +513,8 @@ export class Model {
 
   insertOne(m, w, p, as, hasKids = false) {
     const { data, errs } = this.cleaned(m, w, p, as, null)
+    data.id ??= w.seq[m] + 1
+    w.seq[m] = Math.max(w.seq[m], data.id)
     const row = this.buildRow(m, data, as)
     errs.push(...this.tryInsert(m, w, row, as, hasKids))
     return { row, errs }
@@ -642,6 +653,7 @@ export class Model {
     const p = { ...a.data }
     const errs = []
     this.guardWrite(m, as, [p])
+    this.chosenKey(as, a.system, [p])
     if (m === 'doc' && p.box) {
       const rel = p.box
       delete p.box
@@ -657,6 +669,7 @@ export class Model {
         this.need('box', 1, as)
         this.stampless('box', as)
         this.guardWrite('box', as, [rel.create])
+        this.chosenKey(as, null, [rel.create])
         const parent = this.insertOne('box', w, rel.create, as, true)
         if (!this.parentVisible(w, parent.row, as)) throw new Skip('a nested create under a parent its creator cannot read')
         errs.push(...parent.errs)
@@ -666,7 +679,7 @@ export class Model {
     }
     const kids = m === 'box' ? p.docs?.create ?? null : null
     delete p.docs
-    if (kids) { this.need('doc', 1, as); this.stampless('doc', as); this.guardWrite('doc', as, kids) }
+    if (kids) { this.need('doc', 1, as); this.stampless('doc', as); this.guardWrite('doc', as, kids); this.chosenKey(as, null, kids) }
     const made = this.insertOne(m, w, p, as, !!kids?.length)
     if (kids?.length && !this.parentVisible(w, made.row, as)) throw new Skip('a nested create under a parent its creator cannot read')
     errs.push(...made.errs)
@@ -682,6 +695,7 @@ export class Model {
     this.needCreate(m, as, true)
     this.stampless(m, as)
     this.guardWrite(m, as, a.data)
+    this.chosenKey(as, a.system, a.data)
     const all = []
     a.data.forEach((p, i) => { w.rowIndex = i; for (const e of this.insertOne(m, w, p, as).errs) all.push({ ...e, row: i }) })
     all.push(...this.settleFk(w, as))
@@ -776,6 +790,7 @@ export class Model {
     }
     this.half = 'insert'
     this.guardWrite(m, as, [a.create])
+    this.chosenKey(as, a.system, [a.create])
     const made = this.insertOne(m, w, a.create, as)
     made.errs.push(...this.settleFk(w, as))
     if (made.errs.length) throw new Refusal(made.errs)
@@ -794,6 +809,7 @@ export class Model {
       const holder = w[m].find(r => r.id === p.id)
       if (!holder) {
         this.half = 'insert'
+        this.chosenKey(as, a.system, [p])
         w.rowIndex = i
         const made = this.insertOne(m, w, p, as)
         // FJS-5036: litestone stamps @updatedBy on an upsertMany insert, where create leaves it null.

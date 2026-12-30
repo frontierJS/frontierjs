@@ -137,7 +137,7 @@ const db = await createClient({
   logContext: () => ({ correlationId: 'req_abc', ip: '1.2.3.4' }),
 })
 const me = db.$setAuth({ id: 42 })
-await me.user.create({ data: { id: 1, email: 'ada@example.com' } })
+await me.user.create({ data: { email: 'ada@example.com' } })
 await me.user.update({ where: { id: 1 }, data: { role: 'admin' } })
 
 await new Promise(r => setImmediate(r))   // the entry lands one tick later
@@ -183,7 +183,7 @@ if (typeof entry.recordId !== 'string') throw new Error(`recordId is ${typeof en
 ```js
 const db = await createClient({ path: './schema.lite', db: './app.db' })
 const me = db.$setAuth({ id: 42 })
-const order = await me.order.create({ data: { id: 5, userId: 42, amount: 9.5 } })
+const order = await me.order.create({ data: { userId: 42, amount: 9.5 } })
 await me.order.update({ where: { id: order.id }, data: { status: 'paid' } })
 await me.order.remove({ where: { id: order.id } })
 await new Promise(r => setImmediate(r))

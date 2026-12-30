@@ -86,7 +86,6 @@ The messages here are shortened. Each one names the thing you wrote.
 | Reading `s.x` off `import * as s` | `namespace imports are not rewritten` | `import { x } from './s.js'` |
 | A signal read from an import not listed in `externalSignals` | `is read in the template but is not declared in externalSignals` | Add the name to the `externalSignals` entry |
 | `<mesa:boundary>` that reads no async value and has no `failed` snippet | `neither waits nor catches` | Read the awaited value inside it, or add `{#snippet failed(error, reset)}` |
-| The same boundary snippet defined twice | `snippet 'x' is already defined by another boundary` | Define it once, outside all boundaries |
 | `<mesa:mounted>` with no `$.mounted` call or `mount=` | `requires a $.mounted(fn) call or mount={expr}` | Add one |
 | `<mesa:mounted mount={false}>` | `statically false. Template omitted` | Remove the element or the dead branch |
 | `<style>` or `<script>` inside a block | `must be at the top level … DROPPED` | Move it to the top level of the component |

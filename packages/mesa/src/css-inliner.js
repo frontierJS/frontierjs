@@ -35,16 +35,20 @@ const csstree    = await import('css-tree').catch(missingPeer('css-tree', 'inlin
 function calcSpecificity(selector) {
   let a = 0, b = 0, c = 0
   // Strip pseudo-elements and :not() internals for counting
+  // An escaped `\:` or `\.` is part of a name, and an attribute selector's value
+  // is text: neither is another class, id or pseudo-class.
+  let attrs = 0
   const s = selector
+    .replace(/\\(?:[0-9a-f]{1,6}\s?|.)/gi, 'x')
+    .replace(/\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]/g, () => { attrs++; return '' })
     .replace(/::[a-z-]+/gi, '')           // pseudo-elements
     .replace(/:not\(([^)]*)\)/gi, '$1')   // :not() — count contents
   const idMatches    = s.match(/#[a-z_-][a-z0-9_-]*/gi)    ?? []
   const classMatches = s.match(/\.[a-z_-][a-z0-9_-]*/gi)   ?? []
-  const attrMatches  = s.match(/\[[^\]]*\]/gi)              ?? []
   const pseudoMatches = s.match(/:[a-z-]+/gi)               ?? []
   const typeMatches  = s.match(/(?:^|[\s>~+])([a-z][a-z0-9-]*)/gi) ?? []
   a = idMatches.length
-  b = classMatches.length + attrMatches.length + pseudoMatches.length
+  b = classMatches.length + attrs + pseudoMatches.length
   c = typeMatches.length
   return a * 10000 + b * 100 + c
 }
@@ -120,12 +124,17 @@ function parseCSS(cssString) {
   })
 
   // Collect @media and @supports blocks verbatim for preservation
+  const nested = new Set()
   csstree.walk(ast, {
     visit: 'Atrule',
     enter(node) {
+      if (nested.has(node)) return
       const name = node.name?.toLowerCase()
       if (name === 'media' || name === 'supports') {
         preservedBlocks.push(csstree.generate(node))
+        // Its nested blocks are inside that text; collecting them again emits a
+        // second copy outside the outer condition.
+        csstree.walk(node, (inner) => { if (inner.type === 'Atrule') nested.add(inner) })
       }
     },
   })
@@ -153,14 +162,44 @@ function splitSelectors(selector) {
 
 // ── var() resolution ─────────────────────────────────────────────────────────
 
-function resolveVars(value, customProps, _depth = 0) {
-  if (_depth > 10 || !value.includes('var(')) return value
-  return value.replace(/var\(\s*(--[^,)]+?)(?:\s*,\s*([^)]*))?\s*\)/g, (_, name, fallback) => {
-    const resolved = customProps[name.trim()]
-    if (resolved !== undefined) return resolveVars(resolved, customProps, _depth + 1)
-    if (fallback !== undefined) return resolveVars(fallback.trim(), customProps, _depth + 1)
-    return ''
-  })
+// `keep` leaves a name nothing defines as written, for CSS a browser still reads.
+function resolveVars(value, customProps, { depth = 0, keep = false } = {}) {
+  if (depth > 10) return value
+  let out = ''
+  let from = 0
+  for (let at; (at = value.indexOf('var(', from)) !== -1;) {
+    const end = closingParen(value, at + 4)
+    if (end === -1) break
+    const inner = value.slice(at + 4, end)
+    const comma = inner.indexOf(',')
+    const name = (comma === -1 ? inner : inner.slice(0, comma)).trim()
+    const read = customProps[name] ?? (comma === -1 ? undefined : inner.slice(comma + 1).trim())
+    out += value.slice(from, at)
+    if (read !== undefined && !(keep && customProps[name] === undefined)) out += resolveVars(read, customProps, { depth: depth + 1, keep })
+    else if (keep) out += value.slice(at, end + 1)
+    from = end + 1
+  }
+  return out + value.slice(from)
+}
+
+function closingParen(text, i) {
+  for (let depth = 1; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')' && !--depth) return i
+  }
+  return -1
+}
+
+/**
+ * The @media and @supports blocks with their variables filled in, since `:root`
+ * is not kept beside them. A variable a block sets for itself stays a variable,
+ * and brings the value it starts from.
+ */
+function resolvePreserved(css, customProps) {
+  const own = Object.keys(customProps).filter((name) => new RegExp(`[{;\\s]${name}\\s*:`).test(css))
+  const fixed = Object.fromEntries(Object.entries(customProps).filter(([name]) => !own.includes(name)))
+  const root = own.length ? `:root{${own.map((name) => `${name}:${customProps[name]}`).join(';')}}\n` : ''
+  return root + resolveVars(css, fixed, { keep: true })
 }
 
 // ── Style attribute merging ───────────────────────────────────────────────────
@@ -170,7 +209,8 @@ function resolveVars(value, customProps, _depth = 0) {
 function parseInlineStyle(styleAttr) {
   const map = new Map()
   if (!styleAttr) return map
-  for (const decl of styleAttr.split(';')) {
+  // A ";" inside a string or url() is part of the value.
+  for (const [decl] of styleAttr.matchAll(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:"[^"]*"|'[^']*'|[^)"'])*\)|[^;"'(])+/g)) {
     const colon = decl.indexOf(':')
     if (colon === -1) continue
     const prop  = decl.slice(0, colon).trim().toLowerCase()
@@ -208,6 +248,7 @@ function serializeInlineStyle(map) {
 export function inlineCSS(html, extraCSS = '', options = {}) {
   const {
     preserveMediaQueries = true,
+    removeStyleTags       = true,
     inlineStyleTags       = true,
     customProps: seedProps = {},
   } = options
@@ -215,9 +256,9 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
   // ── 1. Extract <style> blocks from the HTML ──────────────────────────────
   const styleTagCSS = []
   if (inlineStyleTags) {
-    html = html.replace(/<style(?:[^>]*)>([\s\S]*?)<\/style>/gi, (_, content) => {
+    html = html.replace(/<style(?:[^>]*)>([\s\S]*?)<\/style>/gi, (tag, content) => {
       styleTagCSS.push(content)
-      return ''   // remove the tag — we'll re-add preserved @media below
+      return removeStyleTags ? '' : tag   // preserved @media is re-added below
     })
   }
 
@@ -298,8 +339,10 @@ export function inlineCSS(html, extraCSS = '', options = {}) {
   let result = doc.body.innerHTML
 
   // ── 7. Prepend preserved @media/@supports if requested ───────────────────
-  if (preserveMediaQueries && preservedCSS.trim()) {
-    result = `<style>\n${preservedCSS}\n</style>\n` + result
+  // A `<style>` tag left in place already carries its own at-rules.
+  const prepend = removeStyleTags ? preservedCSS : parseCSS(extraCSS).preservedCSS
+  if (preserveMediaQueries && prepend.trim()) {
+    result = `<style>\n${resolvePreserved(prepend, mergedCustomProps)}\n</style>\n` + result
   }
 
   return result

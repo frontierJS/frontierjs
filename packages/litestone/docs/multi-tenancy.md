@@ -218,8 +218,8 @@ Nothing is passed to `createClient` and no registry exists. Every model that
 const db   = await createClient({ path: './schema.lite', db: ':memory:' })
 const mine = db.$setAuth({ id: 1, workspaceId: 10 })   // user.workspaceId decides what exists
 
-const made = await mine.project.create({ data: { id: 1, name: 'New' } })   // workspaceId stamped
-await db.$setAuth({ id: 2, workspaceId: 20 }).project.create({ data: { id: 2, name: 'Theirs' } })
+const made = await mine.project.create({ data: { name: 'New' } })   // workspaceId stamped
+await db.$setAuth({ id: 2, workspaceId: 20 }).project.create({ data: { name: 'Theirs' } })
 
 const rows = await mine.project.findMany()              // only this workspace's rows
 if (made.workspaceId !== 10 || rows.length !== 1) throw new Error('expected the stamp and the scope')

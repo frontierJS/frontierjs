@@ -99,7 +99,7 @@ const DECLARES = [
 ]
 
 function declaredName(line) {
-  const t = line.trim()
+  const t = line.trim().replace(/^export\s+/, '')
   for (const re of DECLARES) {
     const m = t.match(re)
     if (m) return m[1]
@@ -107,12 +107,21 @@ function declaredName(line) {
   return null
 }
 
+// The second and later declarators of `let a = 0, b = 1`. Counted only to say a
+// name is declared twice, so reading one too many costs a mapping and no more.
+function laterNames(line) {
+  const t = line.trim().replace(/^export\s+/, '')
+  if (!/^(?:let|const|var)\s/.test(t)) return []
+  return [...t.matchAll(/,\s*([A-Za-z_$][\w$]*)\s*(?==(?!=)|,|;|$)/g)].map((m) => m[1])
+}
+
 /** Generated lines that DECLARE the binding this source name became. */
 function declarationSites(genLines, name) {
+  const id = name.replace(/\$/g, '\\$&')
   const forms = [
-    new RegExp(`^(?:const|let|var)\\s+\\$\\$sig_${name}\\s*=`),
-    new RegExp(`^(?:const|let|var)\\s*\\[\\s*\\$\\$sig_${name}\\s*,`),
-    new RegExp(`^(?:const|let|var)\\s+${name}\\s*=`),
+    new RegExp(`^(?:const|let|var)\\s+\\$\\$sig_${id}\\s*=`),
+    new RegExp(`^(?:const|let|var)\\s*\\[\\s*\\$\\$sig_${id}\\s*,`),
+    new RegExp(`^(?:const|let|var)\\s+${id}\\s*=`),
   ]
   for (const re of forms) {
     const hits = []
@@ -125,12 +134,6 @@ function declarationSites(genLines, name) {
   return null
 }
 
-/**
- * @param {string} source     — the original `.mesa` text
- * @param {string} generated  — the compiled module, after every pass
- * @param {string} filename   — what to call the source in the map
- * @returns {object|null} a source-map v3 object, or null when nothing aligned
- */
 /** Line and column of a character offset in `source`, both 0-based. */
 function positionOf(source, offset) {
   const before = source.slice(0, offset)
@@ -148,6 +151,9 @@ function positionOf(source, offset) {
  *        binds into one block and `_domTraversal` collapses a run of traversal
  *        declarations, so neither the line nor the text of an expression
  *        survives for anything to align against.
+ * @returns {object|null} a source-map v3 object, null only without two texts.
+ *        One where nothing aligned has empty `mappings`: Rollup reads a null
+ *        map as code that did not move, and points every line at a wrong one.
  */
 export function buildSourceMap(source, generated, filename, marks = []) {
   if (!source || !generated) return null
@@ -167,6 +173,7 @@ export function buildSourceMap(source, generated, filename, marks = []) {
   })
 
   const declaredNames = srcLines.map(declaredName)
+  const allNames = [...declaredNames, ...srcLines.flatMap(laterNames)]
 
   for (let s = 0; s < srcLines.length; s++) {
     const line = srcLines[s]
@@ -183,7 +190,7 @@ export function buildSourceMap(source, generated, filename, marks = []) {
     // Tier 2 — the line declared a name, and the name went somewhere.
     const name = declaredNames[s]
     if (!name) continue
-    if (declaredNames.filter((n) => n === name).length !== 1) continue
+    if (allNames.filter((n) => n === name).length !== 1) continue
     const g = declarationSites(genLines, name)
     if (g != null) record(g, s, line)
   }
@@ -201,8 +208,6 @@ export function buildSourceMap(source, generated, filename, marks = []) {
       exact: true,
     })
   }
-
-  if (!pairs.length) return null
 
   // One mapping per generated line, in order. A repeated or out-of-order
   // generated line is what produces "negative line, column, source index"

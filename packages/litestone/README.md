@@ -34,7 +34,7 @@ model User {
 const db   = await createClient({ path: './schema.lite', db: './app.db' })
 const mine = db.$setAuth({ id: 1 })            // every policy grades this principal
 
-await mine.user.create({ data: { id: 1, name: 'Ann', email: 'ann@example.com',
+await mine.user.create({ data: { name: 'Ann', email: 'ann@example.com',
   address: { street: '1 Main St', city: 'Boston', postalCode: '02101' } } })
 
 const me = await mine.user.findUnique({ where: { id: 1 } })
@@ -2244,7 +2244,7 @@ const { db, factories } = await makeTestClient(schemaText, {
   autoFactories: true,            // auto-generate factories for all sqlite models
   factories: { user: UserFactory },  // explicit factories (override auto-generated)
   data: async (db) => {          // seeder fn runs after tables created
-    await db.account.create({ data: { id: 1, name: 'Test Co' } })
+    await db.account.create({ data: { name: 'Test Co' } })
   },
 })
 ```
@@ -2271,7 +2271,7 @@ const schemaText = await Bun.file('./schema.lite').text()
 const { db, factories } = await makeTestClient(schemaText, {
   autoFactories: true,
   factories:     { user: UserFactory },
-  data:          async (db) => { await db.account.create({ data: { id: 1, name: 'Test Co' } }) },
+  data:          async (db) => { await db.account.create({ data: { name: 'Test Co' } }) },
 })
 const users = factories.user
 const posts = factories.post.asSystem()          // Post declares @@gate
@@ -2355,7 +2355,7 @@ A cell that is not its type is a **reject** and the load goes on.
 ```js
 import { loadRows } from '@frontierjs/litestone'
 
-await db.account.create({ data: { id: 1, name: 'Acme' } })
+await db.account.create({ data: { name: 'Acme' } })
 const csvText = 'id,email,score,accountId\n1,a@example.com,50,1\n2,b@example.com,high,1\n'
 
 const { loaded, rejects } = await loadRows(db.asSystem(), 'Lead', csvText, {
@@ -2395,8 +2395,8 @@ import { loadFixture } from '@frontierjs/litestone'
 await Bun.write('./fixtures/accounts.json', JSON.stringify([{ id: 1, name: 'Acme' }, { id: 2, name: 'Globex' }]))
 await Bun.write('./fixtures/leads.csv', 'id,email,score,accountId\n1,a@example.com,50,1\n2,b@example.com,70,2\n')
 
-await loadFixture(db, 'Account', './fixtures/accounts.json')
-await loadFixture(db, 'Lead',    './fixtures/leads.csv', { mode: 'upsert', key: 'id' })
+await loadFixture(db, 'Account', './fixtures/accounts.json', { asSystem: true })
+await loadFixture(db, 'Lead',    './fixtures/leads.csv', { mode: 'upsert', key: 'id', asSystem: true })
 ```
 
 `loadRows` with one difference: a fixture is authored, so any reject throws, naming the rows.
@@ -2406,7 +2406,7 @@ await loadFixture(db, 'Lead',    './fixtures/leads.csv', { mode: 'upsert', key: 
 ```js
 import { Seeder } from '@frontierjs/litestone/testing'
 
-class AccountSeeder extends Seeder { async run(db) { await db.account.create({ data: { id: 1, name: 'Acme' } }) } }
+class AccountSeeder extends Seeder { async run(db) { await db.account.create({ data: { name: 'Acme' } }) } }
 class TagSeeder     extends Seeder { async run(db) { await db.tag.create({ data: { name: 'red' } }) } }
 
 class LeadSeeder extends Seeder {
@@ -2462,7 +2462,7 @@ const { valid, invalid, boundary } = generateValidationCases(schema, 'Lead')
 // invalid  — one failing case per constraint: { field, value, rule, expect: 'fail', message }
 // boundary — boundary values that should pass: { field, value, rule, expect: 'pass' }
 
-await db.account.create({ data: { id: 1, name: 'Acme' } })
+await db.account.create({ data: { name: 'Acme' } })
 await db.lead.create({ data: { ...valid, accountId: 1 } })        // valid data passes
 
 for (const c of invalid)                                          // one test() per case in a suite

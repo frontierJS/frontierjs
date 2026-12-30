@@ -1027,7 +1027,7 @@ model Doc {
     await sys.doc.create({ data: { id: 2, ownerId: 2 } })
     const u1 = db.$setAuth({ id: 1 }) as any
     expect((await u1.doc.findMany()).map((r: any) => r.id)).toEqual([1])
-    await u1.doc.create({ data: { id: 3, ownerId: 1 } })
+    await u1.doc.create({ data: { id: 3, ownerId: 1 }, system: ['id'] })
     await expect(u1.doc.create({ data: { id: 4, ownerId: 2 } })).rejects.toThrow()
     db.$close()
   })

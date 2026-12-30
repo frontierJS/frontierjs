@@ -81,7 +81,6 @@ describe('lower()', () => {
             key: { raw: 'it', code: 'it', reads: [] },
             lifts: [],
             children: [
-              text(stat('\n      ')),
               el('li', 'Counter.mesa:17:7', [
                 text(
                   { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'], live: true } },
@@ -89,7 +88,6 @@ describe('lower()', () => {
                   { kind: 'binding', to: 'text', expr: { raw: 'it', code: 'it()', reads: ['it'], live: true } },
                 ),
               ]),
-              text(stat('\n    ')),
             ],
             else: null,
           }]),
@@ -254,14 +252,12 @@ describe('lower()', () => {
         key: { raw: 'a', code: 'a', reads: [] },
         lifts: [],
         children: [
-          text(stat('\n    ')),
           el('li', 'E.mesa:6:5', [
             text(
               { kind: 'binding', to: 'text', expr: { raw: 'a', code: '$$pat1().a', reads: ['a'], live: true } },
               { kind: 'binding', to: 'text', expr: { raw: 'i', code: 'i()', reads: ['i'], live: true } },
             ),
           ]),
-          text(stat('\n  ')),
         ],
         else: null,
       }]),

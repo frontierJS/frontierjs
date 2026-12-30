@@ -75,7 +75,7 @@ describe('injectHMR', () => {
 
   test('the default export becomes the wrapper, and the original is kept', async () => {
     const js = await wrapped()
-    expect(js).toContain('function __mesaOrigFn(__anchor, __props)')
+    expect(js).toContain('function __mesaOrigFn(__anchor, __props, __mark = __hmrMark)')
     expect(js).toContain('export default function __mesaHMRWrap(')
     expect(js).toContain('export { __mesaOrigFn }')
     // Exactly one default export, and it is the wrapper — the compiler's own
@@ -197,5 +197,73 @@ describe('FJS-4097: a hot-swapped child', () => {
     click('.c')
     expect(shown()).toEqual(['v2:c'])
     container.remove()
+  })
+})
+
+// A parent keeps importing the module it first loaded, and holds a ref and a
+// bound setter to the instance it first mounted; an update has to reach all three.
+describe('what a hot update hands on (FJS-5108)', () => {
+  const sfc = (script, markup) => `<script>\n${script}\n</script>\n${markup}`
+
+  async function version(name, source) {
+    const { result } = await compileSource(source, { filename: `${name}.mesa`, debug: false, css: false })
+    const js = injectHMR(result, `${ROOT}/src/${name}.mesa`, ROOT, CLIENT)
+      .replace(/^import .*$/gm, '').replaceAll('import.meta.hot', '__hot')
+      .replace(/^export \{.*\}$/m, '').replace(/^export (default )?/gm, '')
+    const hot = { accept(cb) { hot.update = cb } }
+    const mod = new Function('$$runtime', '__mesa_register', '__mesa_hot_update', '__hot',
+      `${js}\nreturn { default: __mesaHMRWrap, __mesaOrigFn, __setMark }`)(runtime, client.__mesa_register, client.__mesa_hot_update, hot)
+    return { mod, hot }
+  }
+
+  async function page(source, components) {
+    const { result } = await compileSource(source, { filename: 'P.mesa', debug: false, css: false })
+    const js = result.replace(/^import .*$/gm, '').replace(/^export default\s+/m, 'const __component = ')
+    const P = new Function('$$runtime', ...Object.keys(components), `${js}\nreturn __component`)(runtime, ...Object.values(components))
+    const host = document.body.appendChild(document.createElement('div'))
+    runtime.mount(host.appendChild(document.createComment('')), P, { props: {} })
+    await settle()
+    return host
+  }
+  const settle = async () => { runtime.flushSync(); await new Promise((r) => setTimeout(r, 0)) }
+  const click = async (host, sel) => { host.querySelector(sel).click(); await settle() }
+
+  test('a component nested in itself updates at both levels', async () => {
+    const box = (v) => `<div class="${v}"><slot/></div>`
+    const v1 = await version('Box', box('v1'))
+    const host = await page(sfc("import Box from './Box.mesa'", '<Box><Box/></Box>'), { Box: v1.mod.default })
+    v1.hot.update((await version('Box', box('v2'))).mod)
+    await settle()
+    expect(host.querySelectorAll('.v2 .v2').length).toBe(1)
+    expect(host.querySelectorAll('.v1').length).toBe(0)
+  })
+
+  test('an instance mounted after the update runs the new code, two edits on', async () => {
+    const v1 = await version('Late', '<i>v1</i>')
+    const host = await page(sfc("import Late from './Late.mesa'\nlet more=false", '<button onclick={() => more = true}>x</button><Late/>{#if more}<Late/>{/if}'), { Late: v1.mod.default })
+    const v2 = await version('Late', '<i>v2</i>')
+    v1.hot.update(v2.mod)
+    v2.hot.update((await version('Late', '<i>v3</i>')).mod)
+    await click(host, 'button')
+    expect([...host.querySelectorAll('i')].map((i) => i.textContent)).toEqual(['v3', 'v3'])
+  })
+
+  test('bind:value still writes the parent', async () => {
+    const src = (c) => sfc('export let v=0', `<button class="${c}" onclick={() => v++}>{v}</button>`)
+    const v1 = await version('Bound', src('a'))
+    const host = await page(sfc("import Bound from './Bound.mesa'\nlet n=1", '<p>{n}</p><Bound bind:v={n}/>'), { Bound: v1.mod.default })
+    await click(host, 'button')
+    v1.hot.update((await version('Bound', src('b'))).mod)
+    await click(host, 'button.b')
+    expect(host.querySelector('p').textContent).toBe('3')
+  })
+
+  test('bind:this answers the new methods', async () => {
+    const src = (w) => sfc(`export function hi(){ return '${w}' }`, '<i>c</i>')
+    const v1 = await version('Ref', src('old'))
+    const host = await page(sfc("import Ref from './Ref.mesa'\nlet r, out=''", '<button onclick={() => out = r.hi()}>{out}</button><Ref bind:this={r}/>'), { Ref: v1.mod.default })
+    v1.hot.update((await version('Ref', src('new'))).mod)
+    await click(host, 'button')
+    expect(host.querySelector('button').textContent).toBe('new')
   })
 })

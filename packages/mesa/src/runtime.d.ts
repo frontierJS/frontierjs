@@ -35,6 +35,11 @@ export function createSignal(value?: any, opts?: any): ({
         _subs: Set<any>;
     };
 } | ((next: any, force: any) => boolean))[];
+/**
+ * For an `{#each}` outside this file: called in its effect once the list is
+ * read, answers whether a forced write reached it since the last call.
+ */
+export function forcedWrites(): () => boolean;
 export function createEffect(fn?: any, opts?: any): () => void;
 /**
  * createRoot(fn) — run `fn` inside an owner scope that ends when you say so.
@@ -172,7 +177,7 @@ export function contextRead(key: string): Function | null;
  */
 export function captureContext(): (fn: Function) => any;
 export function htmlToFragment(html?: any, option?: any, clean?: any): any;
-export function svgToFragment(content?: any): any;
+export function svgToFragment(content?: any, option?: any): any;
 /**
  * Register a shadow root to receive component styles.
  * Called by mount() when a styleRoot option is provided.
@@ -602,6 +607,7 @@ export function settleAwaits(): Promise<void>;
  * @returns {(fn: Function) => any} run `fn` under a child of the captured owner
  */
 export function captureScope(): (fn: Function) => any;
+export function anchored(fn?: any): any;
 export function awaitBlock(anchor?: any, getPromise?: any, pendingBlock?: any, thenBlock?: any, catchBlock?: any, waits?: boolean): void;
 /**
  * onMounted(fn) — wraps an async function in a Promise that resolves after the
@@ -951,7 +957,7 @@ export function get(tracked?: any): any;
  * made that `undefined` — valid JavaScript, no warning, and the whole
  * expression silently wrong.
  */
-export function set(tracked?: any, value?: any, force?: any): any;
+export function set(tracked?: any, value?: any, force?: boolean): any;
 /**
  * `x++` / `x--` as an expression: write the new value, answer the OLD one.
  *
@@ -986,6 +992,13 @@ export function template(html?: any, flags?: any): () => any;
  */
 export function dynamicElement(tagFn?: any, tplFn?: any): () => HTMLElement;
 export function append(anchor?: any, dom?: any): void;
+/**
+ * `bind:this={name}` on an element: the variable holds the node while it is
+ * drawn and null after. The clear waits a microtask, so an `$.onDestroy` or an
+ * effect's cleanup in the same teardown still reads the node, and it leaves
+ * alone a variable another element has taken since.
+ */
+export function bindThis(el?: any, getter?: any, setter?: any): void;
 export function render(fn?: any, init?: any): void;
 export function contain(e?: any, last?: any): any;
 export function set_text(node?: any, value?: any): void;

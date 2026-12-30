@@ -12,7 +12,7 @@ model Patient {
 ```
 
 ```js
-await db.patient.create({ data: { id: 1, ssn: '123-45-6789' } })
+await db.patient.create({ data: { ssn: '123-45-6789' } })
 
 const seen = await db.patient.findUnique({ where: { id: 1 } })
 if ('ssn' in seen) throw new Error('a non-system read carries no @encrypted column')

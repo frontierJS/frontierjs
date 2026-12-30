@@ -594,10 +594,10 @@ describe('renderToHTML — target: server (FJS-D1634)', () => {
     expect(r.html).toBe(dom.html)
   })
 
-  it('compileOptions: { target: undefined } is the happy-dom path, told apart by the CSSOM\'s style text', async () => {
-    const f = file('Styled.mesa', `<script>let s = '0'</script><p style:margin-top={s}>x</p>`)
-    expect((await renderFile(f)).html).toBe('<p style="margin-top: 0;">x</p>')
-    expect((await renderFile(f, { compileOptions: { target: undefined } })).html).toBe('<p style="margin-top: 0px;">x</p>')
+  it('compileOptions: { target: undefined } is the happy-dom path, told apart by the head it cannot hand back', async () => {
+    const f = file('Titled.mesa', '<mesa:head><title>t</title></mesa:head><p>x</p>')
+    expect((await renderFile(f)).head).toBe('<title>t</title>')
+    expect((await renderFile(f, { compileOptions: { target: undefined } })).head).toBe('')
   })
 
   it('a refused file with a <script module> falls back to the DOM path and is named', async () => {

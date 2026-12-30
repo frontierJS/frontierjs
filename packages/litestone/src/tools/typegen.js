@@ -18,6 +18,7 @@ import { pluralize as pluralizeWord } from '@frontierjs/toolbelt/inflect'
 import { VIEW_REFUSED } from '../core/args.js'
 import { evaluate, truth, onlyWhen } from '@frontierjs/toolbelt/predicate'
 import { checkPredicate } from '../check-sql.js'
+import { callerlessKey } from '../core/ids.js'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -724,11 +725,13 @@ export interface CursorResult<T> {`,
     const moves = machines.some(a => a.declaredBy) ? 'string'
       : [...new Set(machines.flatMap(a => Object.keys(a.transitions)))].map(n => `'${n}'`).join(' | ')
     // What a write's `system: [...]` may name: a @system column, a @guarded one
-    // the audience can see, a field with declared moves, and the gate itself.
+    // the audience can see, a field with declared moves, a key the server
+    // assigns, and the gate itself.
     const lifts = [
       ...model.fields.filter(f => f.type.kind !== 'relation' && f.attributes.some(a =>
         a.kind === 'system' || (a.kind === 'guarded' && audience === 'system'))).map(f => f.name),
       ...machines.map(a => a.field),
+      ...[callerlessKey(model)].filter(Boolean),
       ...((model.attributes ?? []).some(a => a.kind === 'gate') ? ['@@gate'] : []),
     ]
     const sys = [...new Set(lifts)].map(n => `'${n}'`).join(' | ') || 'never'

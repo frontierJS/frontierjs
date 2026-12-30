@@ -128,12 +128,13 @@ describe('diagnostics the real compiler cannot reach', () => {
   test('a multi-line warning is flattened, so the module still parses', async () => {
     const plugin   = await freshPlugin({ compilerPath: STUB, hmr: false })
     const { code } = await transform(plugin, JSON.stringify({
-      warnings: ['first line\nsecond line'],
+      warnings: ['first line\nsecond line', 'from a\r\nCRLF file\rthat ends here'],
       result:   'export default function Stub() {}',
     }))
 
     // Without the flatten, `second line` lands outside the comment and is code.
     expect(code).toContain('// ⚠ Mesa: first line second line')
+    expect(code).toContain('// ⚠ Mesa: from a CRLF file that ends here')
     parses(code)
   })
 

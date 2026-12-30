@@ -99,3 +99,6 @@ export function findChrome(world?: {
 
 export function openChrome(options?: ChromeOptions): Promise<Chrome>
 export function createNetwork(browser: Chrome): Promise<Network>
+
+/** A `pgrep -f` pattern for the Chrome that holds this profile directory, and no other. */
+export function holderPattern(profile: string): string

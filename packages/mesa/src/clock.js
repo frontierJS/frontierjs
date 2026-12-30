@@ -159,14 +159,17 @@ export function virtualClock(startMs = Date.now()) {
     async settle({ limit = 1000 } = {}) {
       const finite = new Set(['after', 'frame'])
       let fired = 0
+      let failed = null
       await yieldTask()
       for (;;) {
         const t = next(Infinity, finite)
         if (!t) break
         if (fired >= limit) break
-        await runTo(t.at, () => { fired++ })
+        // A throwing timer is reported once the rest have run.
+        try { await runTo(t.at, () => { fired++ }) } catch (err) { failed ??= { err } }
         await yieldTask()
       }
+      if (failed) throw failed.err
       const armed = [...timers.values()].sort((a, b) => a.at - b.at || a.id - b.id).map(name)
       return { settled: armed.length === 0, armed }
     },

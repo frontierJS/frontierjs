@@ -234,7 +234,7 @@ const db = await createClient({
 })
 
 const me = db.$setAuth({ id: 'user_abc', plan: 'pro' })
-await me.candidate.create({ data: { id: 1, email: 'c@example.com', stage: 'new' } })
+await me.candidate.create({ data: { email: 'c@example.com', stage: 'new' } })
 await new Promise(r => setTimeout(r, 0))
 const [entry] = await db.asSystem().auditTrail.findMany()
 if (entry.actorId !== 'user_abc' || !/pro/.test(JSON.stringify(entry.meta))) throw new Error(`expected the actor and the meta, got ${JSON.stringify(entry)}`)
@@ -255,7 +255,7 @@ Log entries are queryable through the standard ORM API. The trail model above is
 
 ```js
 const trail = db.asSystem().auditTrail
-await db.$setAuth({ id: 'user_abc' }).candidate.create({ data: { id: 1, email: 'c@example.com', stage: 'new' } })
+await db.$setAuth({ id: 'user_abc' }).candidate.create({ data: { email: 'c@example.com', stage: 'new' } })
 await new Promise(r => setTimeout(r, 0))
 
 // All writes to Candidate — `model` holds the model name, the spelling `$audit({ model })` takes

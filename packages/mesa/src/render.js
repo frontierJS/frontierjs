@@ -200,7 +200,7 @@ function _hintFor(err) {
       `Guard the read with \`typeof ${missing} !== 'undefined'\` and render the server branch, ` +
       'or move it into `$.onMount`, which does not run here (RULE 19).'
   }
-  if (/setAttribute/.test(err.message ?? '')) {
+  if (/setAttribute/.test(err?.message ?? '')) {
     return '\n\nA spread carried an attribute NAME the DOM refuses. A browser refuses the same ' +
       'name, so nothing was injected — the cost is the whole page. Drop or rename the key where ' +
       'the spread is built.'

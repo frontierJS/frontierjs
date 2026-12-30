@@ -137,6 +137,16 @@ describe('WelcomeEmail template', () => {
 // ── Individual components ─────────────────────────────────────────────────────
 
 describe('Email components', () => {
+  it('the base sheet reaches slotted content', async () => {
+    const { renderComponent } = await getRender()
+    const { html } = await renderComponent(
+      `<script>import Email from './Email.mesa'</script><Email><h1>Hi</h1><a class="email-btn" href="#">Go</a></Email>`,
+      { filename: path.join(COMPONENTS, 'Slotted.mesa'), target: 'email' })
+    expect(html.match(/<h1[^>]*>Hi/)[0]).toContain('font-size:30px')
+    expect(html.match(/<a[^>]*>Go/)[0]).toContain('padding:12px 24px')
+    expect(html).toMatch(/@media[^{]*\{\s*\.email-container/)
+  })
+
   it('Button: VML + anchor', async () => {
     // Through the KIT renderer, not mesa's renderComponent — the VML lives in
     // a placeholder attribute until expandMsoPlaceholders() splices it back,

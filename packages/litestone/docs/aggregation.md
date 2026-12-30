@@ -353,9 +353,9 @@ model Event {
 
 ```js
 await db.event.createMany({ data: [
-  { id: 1, code: 'gb', properties: { gb: 1.5 } },
-  { id: 2, code: 'gb', properties: { gb: 2.25, rows: [10] } },
-  { id: 3, code: 'gb', properties: { other: 1 } },
+  { code: 'gb', properties: { gb: 1.5 } },
+  { code: 'gb', properties: { gb: 2.25, rows: [10] } },
+  { code: 'gb', properties: { other: 1 } },
 ] })
 await db.event.aggregate({ _sum: { properties: { path: ['gb'] } } })
 // { _sum: { 'properties.gb': 3.75 } }
@@ -376,7 +376,7 @@ member that is there and is not a number is **refused**, since `SUM` would read
 `"12"` as 0 and `MAX` would order it as text:
 
 ```js throws
-await db.event.create({ data: { id: 4, code: 'gb', properties: { gb: '12' } } })
+await db.event.create({ data: { code: 'gb', properties: { gb: '12' } } })
 await db.event.aggregate({ _sum: { properties: { path: ['gb'] } } })
 // ValidationError — Cannot aggregate SUM of properties.gb on Event — 1 row holds
 // properties.gb as JSON text rather than a number, which SUM would count as 0 or …
@@ -389,9 +389,9 @@ comparison or the direction beside the path; the member need not be selected:
 
 ```js
 await db.event.createMany({ data: [
-  { id: 1, code: 'gb',  properties: { gb: 1.5 } },
-  { id: 2, code: 'gb',  properties: { gb: 2.25 } },
-  { id: 3, code: 'cpu', properties: { gb: 4 } },
+  { code: 'gb',  properties: { gb: 1.5 } },
+  { code: 'gb',  properties: { gb: 2.25 } },
+  { code: 'cpu', properties: { gb: 4 } },
 ] })
 await db.event.groupBy({ by: ['code'], having: { _sum: { properties: { path: ['gb'], gt: 3.8 } } } })
 // [{ code: 'cpu' }]

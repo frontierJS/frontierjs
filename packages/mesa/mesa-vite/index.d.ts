@@ -16,14 +16,7 @@ export default function mesaPlugin(options?: {}): {
     load(id: any): string;
     transform(code: any, id: any): Promise<{
         code: any;
-        map: {
-            version: number;
-            file: string;
-            sources: string[];
-            sourcesContent: string[];
-            names: any[];
-            mappings: string;
-        };
+        map: any;
     }>;
     handleHotUpdate({ file, modules, server: s }: {
         file: any;

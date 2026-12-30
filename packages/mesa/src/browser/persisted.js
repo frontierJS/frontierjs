@@ -145,6 +145,9 @@ export function persisted(key, fallback, { parse = JSON.parse, format = JSON.str
       return decode(readRaw(cell, key, full))
     },
     set value(v) {
+      // The object read back may have been mutated, so writing the same string
+      // must parse it again.
+      lastRaw = null
       write(v === undefined ? null : format(v))
     },
     /** Remove the stored value; `.value` reads `fallback` again. */

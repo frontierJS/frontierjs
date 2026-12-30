@@ -3533,7 +3533,7 @@ model PushSubscription {
 enum UserKind { user bot peer }
 
 model User {
-  id             String    @id @default(uuid()) @allow(write, auth().isAdmin)
+  id             String    @id @default(uuid())
   // The address a password reset is mailed to. Written by its owner it is an
   // account taken over by whoever holds a session, with `isEmailVerified` still
   // true for an address nobody proved; a new one has to be verified before it

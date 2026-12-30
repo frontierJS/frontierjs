@@ -17,7 +17,7 @@
 
 import * as acorn from 'acorn'
 import { lower } from './ir.js'
-import { triggersOf, helperReads, helperAssigns, constantRead, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath, patternNames } from './triggers.js'
+import { EAGER_CALLBACK_METHODS, functionNames, scopeNames, triggersOf, helperReads, helperAssigns, constantRead, ruleScope, parseExpression, pathSites, watchedImportPaths, declaredIn, staticPath, patternNames } from './triggers.js'
 import { htmlEntitiesToText } from './entities.js'
 import { buildHost, hostRefusal } from './host/emit.js'
 import { TARGETS } from './host/targets.js'
@@ -119,7 +119,9 @@ export const LOC_ATTR = 'data-fjs-loc'
 export function locFileOf(config) {
   const file = config.filename ?? config.path ?? ''
   const root = (config.locRoot ?? '').replace(/[\\/]+$/, '')
-  if (root && file.startsWith(root)) return file.slice(root.length).replace(/^[\\/]+/, '')
+  if (root && file.startsWith(root) && /^[\\/]|^$/.test(file.slice(root.length))) {
+    return file.slice(root.length).replace(/^[\\/]+/, '')
+  }
   return file
 }
 
@@ -174,7 +176,7 @@ const attrValue = (v) => String(v).replace(/"/g, '&quot;')
  * Offset → 1-based line/column, over a line-start index built once per compile.
  * A per-element scan is O(source) each and there is one call per element.
  */
-function makeLocator(source) {
+export function makeLocator(source) {
   const starts = [0]
   for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) starts.push(i + 1)
   return (index) => {
@@ -209,7 +211,17 @@ const NON_DELEGATED_EVENTS = new Set([
   // Constraint validation reports per field, so a form-level listener is
   // delegation by another name and would never fire.
   'invalid',
+  // Media elements and <track>.
+  'play', 'playing', 'pause', 'ended', 'timeupdate', 'durationchange', 'ratechange', 'volumechange',
+  'loadstart', 'progress', 'suspend', 'emptied', 'stalled', 'waiting', 'seeking', 'seeked',
+  'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'encrypted', 'waitingforkey', 'cuechange',
+  // An element's own scrollend, an invoker's command, a canvas losing its context.
+  'scrollend', 'command', 'contextlost', 'contextrestored', 'webglcontextlost', 'webglcontextrestored',
 ])
+
+// A custom event (`onmy-event=`, `onfjs:pick=`) does not bubble unless its sender
+// asked for it, and its name is not a property name either.
+const delegates = (event) => /^[a-z\d]+$/i.test(event) && !NON_DELEGATED_EVENTS.has(event)
 
 export function assert(condition, msg) {
   if (condition) return
@@ -544,6 +556,8 @@ export function replaceKeyword(exp, fn, fullParse) {
   r.transform((n, pk) => {
     if (n.type !== 'Identifier' || pk === 'params') return
     const parent = r.getParent(n)
+    // `x.tags.map(x => x.id)`: the inner `x` is the callback's.
+    for (let up = parent; up; up = r.getParent(up)) if (scopeInside(up, NO_NAMES).has(n.name)) return
     // `a.b` names nothing to rename after the dot; `a[b]` does.
     if (pk === 'property' && parent?.type === 'MemberExpression' && !parent.computed) return
     if (pk === 'key' && parent?.type === 'Property' && !parent.computed) return
@@ -839,7 +853,13 @@ function assignedNames(t, names = []) {
 /** True when `name` is read through a call and has no setter, so a write cannot be emitted. */
 function noteUnwritableWrite(accessorMap, setterMap, name, shadowed) {
   const reg = accessorMap?.[READONLY_PROPS]
-  if (!reg || shadowed || setterMap?.[name]) return false
+  if (!reg || shadowed) return false
+  // An `{#each}` item named like a top-level `let` is not that `let`.
+  if (setterMap?.[name]) {
+    if (!reg.bound?.(name)) return false
+    reg.unwritable.add(name)
+    return true
+  }
   const acc = accessorMap[name]
   if (typeof acc !== 'string' || !acc.endsWith(')')) return false
   reg.unwritable.add(name)
@@ -879,7 +899,7 @@ const addBound = (p, names) => {
   else if (p.type === 'RestElement') addBound(p.argument, names)
   else if (p.type === 'ArrayPattern') p.elements.forEach((e) => addBound(e, names))
   else if (p.type === 'ObjectPattern')
-    p.properties.forEach((prop) => addBound(prop.value || prop.key, names))
+    p.properties.forEach((prop) => addBound(prop.value || prop.argument, names))
 }
 
 // What a scope DECLARES, as against what it receives as parameters.
@@ -969,7 +989,10 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
     // outside its async function. Without the flag acorn reads `await` as an
     // identifier and stops after it, without throwing, so `load(id)` stayed
     // bare and threw "id is not defined" when the handler ran (FJS-2129).
-    ast = acorn.parseExpressionAt(expr, 0, { ecmaVersion: 'latest', allowAwaitOutsideFunction: true })
+    // `import.meta` is refused outside a module, and an object literal holding
+    // one was then read as a block, whose `count` shorthand is a statement.
+    ast = acorn.parseExpressionAt(expr, 0,
+      { ecmaVersion: 'latest', allowAwaitOutsideFunction: true, allowImportExportEverywhere: true })
     // `{ if (cond) { … } }` is also an object literal holding a method named
     // `if`, whose parameter `cond` then shadows every read of it (FJS-3917).
     if (ast.type === 'ObjectExpression' && ast.properties.some(isStatementHeadMethod))
@@ -990,6 +1013,34 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
   // Function literals handed to a method call run inside the expression; the
   // depths say whether the walk is inside one that runs later, or inside a call
   // that already reads the watches.
+
+  // `for (cur of xs)` writes `cur` on each pass. A setter call is no loop target,
+  // so the pass goes into a temp and the body opens with the write.
+  const walkLoopWrite = (n, localScope) => {
+    const targets = assignedNames(n.left).filter((name) => setterMap?.[name] && !localScope.has(name))
+    if (!targets.length) return false
+    const item = `$$pass_${n.start}`
+    const write = n.left.type === 'Identifier'
+      ? `${setterMap[n.left.name]}(${item})`
+      : rewritePatternAssignment({ left: n.left, right: { type: 'Identifier', pass: item } }, {
+          source:    expr,
+          setterFor: (name) => (localScope.has(name) ? null : setterMap[name] || null),
+          rewriteSub: (sub) => sub.pass ??
+            rewriteExpr(expr.slice(sub.start, sub.end), accessorMap, setterMap, fireFns, localScope)
+        })
+    if (!write) return false
+    patches.push({ start: n.left.start, end: n.left.end, replacement: `const ${item}` })
+    walk(n.right, 'right', localScope)
+    // After the body's own patches: one at the same offset belongs behind this.
+    walk(n.body, 'body', localScope)
+    if (n.body.type === 'BlockStatement') {
+      patches.push({ start: n.body.start + 1, end: n.body.start + 1, replacement: ` ${write};` })
+    } else {
+      patches.push({ start: n.body.end, end: n.body.end, replacement: ' }' })
+      patches.push({ start: n.body.start, end: n.body.start, replacement: `{ ${write}; ` })
+    }
+    return true
+  }
 
   const walk = (n, parentKey, localScope) => {
     if (!n || typeof n !== 'object') return
@@ -1036,6 +1087,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
     // `catch (e)` beside a `let e` emitted `catch ($$runtime.get($$sig_e))`.
     if (n.type === 'CatchClause') {
       const inner = new Set([...localScope, ...collectBlockDeclared(n)])
+      if (n.param) walk(n.param, 'param', inner)     // `catch ({ message = fallback })` reads
       walk(n.body, 'body', inner)
       return
     }
@@ -1077,6 +1129,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
       }
       if (refused) return
     }
+    if (writeTarget && n.type !== 'AssignmentExpression' && walkLoopWrite(n, localScope)) return
     if (
       n.type === 'UpdateExpression' &&
       n.argument.type === 'Identifier' &&
@@ -1106,7 +1159,7 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
         const rightRw = rewriteExpr(rightRaw, accessorMap, setterMap, fireFns, localScope)
         let replacement
         if (op === '=') {
-          replacement = `${setter}(${rightRw})`
+          replacement = `${setter}(${asArgument(n.right, rightRw)})`
         } else {
           const base = op.slice(0, -1)
           const sigName = `$$sig_${left.name}`
@@ -1194,11 +1247,18 @@ export function rewriteExpr(expr, accessorMap, setterMap, fireFns, scope = new S
         if (!localScope.has(n.name)) {
           const acc = rewrites[n.name]
           if (acc !== undefined) {
-            patches.push({ start: n.start, end: n.end, replacement: acc })
+            patches.push({ start: n.start, end: n.end, replacement: n._isNewRoot ? `(${acc})` : acc })
             return
           }
         }
       }
+    }
+
+    // `new get(sig)(1)` constructs `get`; the read has to be parenthesized.
+    if (n.type === 'NewExpression') {
+      let root = n.callee
+      while (root.type === 'MemberExpression') root = root.object
+      if (root.type === 'Identifier') root._isNewRoot = true
     }
 
     // Mark computed MemberExpression property identifiers before walking them
@@ -1529,15 +1589,37 @@ function rewritePatternAssignment(n, { source, setterFor, rewriteSub }) {
 
   // The IIFE answers the right-hand value, which is what an assignment
   // expression evaluates to — `x = ([a, b] = pair)` keeps its meaning.
-  return `(($$dv) => { let ${pattern} = $$dv; ${assigns.join('; ')}; return $$dv })(${rewriteSub(n.right)})`
+  const body = `{ let ${pattern} = $$dv; ${assigns.join('; ')}; return $$dv }`
+  const right = asArgument(n.right, rewriteSub(n.right))
+  // A default or a computed key may suspend, and the wrapper has to suspend with it.
+  if (suspends(n.left, 'YieldExpression')) {
+    const kind = suspends(n.left, 'AwaitExpression') ? 'async function*' : 'function*'
+    return `(yield* (${kind} ($$dv) ${body}).call(this, ${right}))`
+  }
+  if (suspends(n.left, 'AwaitExpression')) return `(await (async ($$dv) => ${body})(${right}))`
+  return `(($$dv) => ${body})(${right})`
 }
+
+/** Whether `node` holds a `type` (await, yield) that belongs to the function around it. */
+function suspends(node, type) {
+  if (!node || typeof node !== 'object') return false
+  if (node.type === type) return true
+  if (FUNCTION_NODE.test(node.type)) return false
+  return Object.keys(node).some((k) =>
+    Array.isArray(node[k]) ? node[k].some((c) => suspends(c, type)) : !!node[k]?.type && suspends(node[k], type))
+}
+
+const FUNCTION_NODE = /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/
+
+/** `text` as ONE call argument: `a = (b, 5)` loses its parentheses in the AST, and is two without them. */
+const asArgument = (node, text) => (node.type === 'SequenceExpression' ? `(${text})` : text)
 
 const spanOf = (node) => ({ start: node.start, end: node.end })
 
 // `scope` is the local names visible around `node`; a caller handing it a
 // component-level node passes none.
 export function rewriteAssignments(src, node, ctx, scope = new Set()) {
-  const { setters, accessors, script } = ctx
+  const { setters, script } = ctx
   // Early return only if there are NEITHER local setters NOR proxy fire functions.
   // Without proxy fire fns, self-assignments like `themeNew = themeNew` also need rewriting.
   const hasSetters = setters && Object.keys(setters).length > 0
@@ -1583,7 +1665,7 @@ export function rewriteAssignments(src, node, ctx, scope = new Set()) {
         const rightRw = rewriteAssignments(rightRawOriginal, n.right, ctx, sc)
         let replacement
         if (op === '=') {
-          replacement = `${setter}(${rightRw})`
+          replacement = `${setter}(${asArgument(n.right, rightRw)})`
         } else {
           const base = op.slice(0, -1) // strip trailing =
           const sigName = `$$sig_${left.name}`
@@ -1607,11 +1689,8 @@ export function rewriteAssignments(src, node, ctx, scope = new Set()) {
         const replacement = rewritePatternAssignment(n, {
           source:    script.source,
           setterFor: setterOf,
-          rewriteSub: (sub) =>
-            rewriteExpr(
-              rewriteAssignments(script.source.slice(sub.start, sub.end), sub, ctx, sc),
-              accessors
-            )
+          // Reads are left alone here for the reason the right-hand side above is.
+          rewriteSub: (sub) => rewriteAssignments(script.source.slice(sub.start, sub.end), sub, ctx, sc)
         })
         if (replacement) {
           patches.push({ start: n.start, end: n.end, replacement })
@@ -1985,7 +2064,8 @@ xNode.template = (data) =>
       if (!node.raw) template = htmlEntitiesToText(template)
     } else {
       convert = config.hideLabel ? '$$runtime.htmlToFragmentClean' : '$$runtime.htmlToFragment'
-      template = template.replace(/<!---->/g, '<>')
+      // An author's own `<>` is only ever in an attribute value.
+      template = template.replace(/<>/g, '&lt;>').replace(/<!---->/g, '<>')
     }
     if (node.raw) {
       ctx.write(Q(template))
@@ -2058,17 +2138,20 @@ class Reader {
     const q = this.read()
     assert(q === '"' || q === '`' || q === "'", 'Expected a quoted value')
     let a = null,
-      p,
-      result = q
+      result = q,
+      depth = 0
     while (true) {
-      p = a
       // Running off the end here means the closing quote is missing. `read()`
       // says `EOF`, which names neither the string nor where it opened.
       if (this.end()) throw parseError(
         `Unterminated ${q} string, starting at: ` + this.source.substr(start, 30), start)
       a = this.read()
       result += a
-      if (a === q && p !== '\\') break
+      // HTML has no escape: `title="C:\dir\"` ends at that quote. An expression has.
+      if (a === '{') depth++
+      else if (a === '}' && depth) depth--
+      else if (a === '\\' && depth && !this.end()) result += this.read()
+      else if (a === q) break
     }
     return result
   }
@@ -2255,7 +2338,7 @@ export function parseHTML(source) {
           let isModule = false
           for (const a of tag.attributes) {
             if (['lang', 'language', 'type'].includes(a.name)) {
-              isJS = a.value.includes('javascript') || a.value.includes('ecmascript')
+              isJS = !a.value || a.value.includes('javascript') || a.value.includes('ecmascript')
             }
             if (a.name === 'module' || (a.name === 'context' && a.value === 'module')) {
               isModule = true
@@ -2289,7 +2372,7 @@ export function parseHTML(source) {
       }
 
       if (reader.probe('{')) {
-        if (reader.probe(/^\{[#/:@*]/)) {
+        if (reader.probe(/^\{(?:[#:@*]|\/(?![/*]))/)) {
           const bindStart = reader.index
           const bind = parseBinding(reader)
           if (bind.value[0] !== '*') flushText()
@@ -2297,7 +2380,8 @@ export function parseHTML(source) {
             addText(bind.raw)
             continue
           }
-          const v = bind.value
+          // `{#if` may be followed by any white space; one length, so offsets hold.
+          const v = bind.value.replace(/^([#:@]\w+)\s/, '$1 ').replace(/^#virtual\s+each\s/, '#virtual each ')
           // An {#await} head is checked below, after its one-line form is named.
           if (!v.startsWith('#await ')) assertBlockHead(v, bindStart)
           if (v.match(/^@\w+/)) {
@@ -2641,24 +2725,90 @@ function readTag(reader) {
  */
 function scanExpression(source, start) {
   assertAt(source[start] === '{', 'Expected an expression starting with {', start)
-  let i = start + 1
-  let depth = 1
-  let q = null
-  while (i < source.length) {
-    const a = source[i]
-    if (q) {
-      if (a === '\\') { i += 2; continue }   // a backslash escapes whatever follows it
-      if (a === q) q = null
-      i++
-      continue
-    }
-    if (a === '"' || a === "'" || a === '`') { q = a; i++; continue }
-    if (a === '{') depth++
-    else if (a === '}' && !--depth) return i + 1
-    i++
-  }
+  const end = closingBrace(source, start + 1)
+  if (end !== -1) return end + 1
   throw parseError(
     'Unterminated {…} expression, starting at: ' + source.substr(start, 30), start)
+}
+
+// What a `/` opens a regex after: an operator, an opening bracket, or one of these
+// words. After a value it divides.
+const REGEX_AFTER = /(?:^|[(,=:[!&|?{};+\-*%^~<>]|(?:^|[^\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|instanceof|else|do|yield|await|as|if|key|html|render))\s*$/
+
+/**
+ * The offset of the `}` that closes the JavaScript starting at `from`, or -1.
+ * A quote or a brace inside a string, a template, a regex or a comment is text.
+ */
+export function closingBrace(source, from) {
+  let depth = 1
+  let i = from
+  while (i < source.length) {
+    const a = source[i]
+    if (a === '"' || a === "'") i = afterString(source, i)
+    else if (a === '`') i = afterTemplate(source, i)
+    else if (a === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2)
+      if (end === -1) return -1
+      i = end + 2
+    } else if (a === '/' && source[i + 1] === '/') {
+      const end = afterLineComment(source, i, depth === 1)
+      if (source[end] === '}') return end
+      i = end
+    } else if (a === '/') i = afterRegex(source, i, from)
+    else {
+      if (a === '{') depth++
+      else if (a === '}' && !--depth) return i
+      i++
+    }
+  }
+  return -1
+}
+
+function afterString(source, i) {
+  const q = source[i++]
+  while (i < source.length && source[i] !== q) i += source[i] === '\\' ? 2 : 1
+  return i + 1
+}
+
+function afterTemplate(source, i) {
+  i++
+  while (i < source.length && source[i] !== '`') {
+    if (source[i] === '\\') i += 2
+    else if (source[i] === '$' && source[i + 1] === '{') {
+      const end = closingBrace(source, i + 2)
+      if (end === -1) return source.length
+      i = end + 1
+    } else i++
+  }
+  return i + 1
+}
+
+// `{x // note}` on one line still closes at its brace, which JavaScript would not do.
+function afterLineComment(source, i, outermost) {
+  let open = 0
+  while (i < source.length && source[i] !== '\n') {
+    if (source[i] === '{') open++
+    else if (source[i] === '}') {
+      if (open) open--
+      else if (outermost) return i
+    }
+    i++
+  }
+  return i
+}
+
+function afterRegex(source, i, from) {
+  // `{/if}` closes a block.
+  if (i === from && /^\/\w+\s*\}/.test(source.slice(i, i + 20))) return i + 1
+  if (!REGEX_AFTER.test(source.slice(Math.max(from, i - 40), i))) return i + 1
+  let inClass = false
+  for (let j = i + 1; j < source.length && source[j] !== '\n'; j++) {
+    if (source[j] === '\\') j++
+    else if (source[j] === '[') inClass = true
+    else if (source[j] === ']') inClass = false
+    else if (source[j] === '/' && !inClass) return j + 1
+  }
+  return i + 1      // nothing closes it on this line, so it was no regex
 }
 
 // A bare path: an identifier or a member chain, and nothing else. What `{…}`
@@ -2783,15 +2933,19 @@ export const parseAttributes = (source, option = {}) => {
       r.read()
       const { raw } = parseBinding(r)
       result.push({ name: '*' + raw, content: '*' + raw })
-    } else if (r.probe('{...')) {
-      const { raw, value } = parseBinding(r)
+    } else if (r.probe(/^\{\s*\.\.\./)) {
+      const { value } = parseBinding(r)
+      const raw = `{${value}}`
       assertExpression(value.slice(3), start)
       result.push({ name: raw, content: raw })
     } else {
-      let name = r.readAttribute()
+      let name = r.probe(/^\{\s/) ? `{${parseBinding(r).value}}` : r.readAttribute()
       if (r.readIf('=')) {
         if (r.probe('{')) {
-          const { raw, value } = parseBinding(r)
+          const bound = parseBinding(r)
+          const { value } = bound
+          // `bind:value={ name }` names the same target as `{name}`.
+          const raw = name.startsWith('bind:') ? `{${value}}` : bound.raw
           assertExpression(value, start)
           result.push({ name, value: raw, raw, content: r.sub(start), type: 'exp' })
         } else if (r.probeQuote()) {
@@ -2876,14 +3030,24 @@ function paramBindings(fn, into) {
   return into
 }
 
+/** Every name `node` calls or constructs, wherever in it the call is. */
+function calledNames(node, out = new Set()) {
+  if (!node || typeof node !== 'object') return out
+  if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.callee.type === 'Identifier') out.add(node.callee.name)
+  for (const k of Object.keys(node)) {
+    const c = node[k]
+    if (Array.isArray(c)) c.forEach((i) => calledNames(i, out))
+    else if (c?.type) calledNames(c, out)
+  }
+  return out
+}
+
 function collectRefs(node) {
   const refs = new Set()
   const walk = (n, parentKey, parent, shadowed) => {
     if (!n || typeof n !== 'object') return
-    if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type) && n.params.length) {
-      shadowed = paramBindings(n, new Set(shadowed))
-    }
-    if (n.type === 'Identifier' && !shadowed?.has(n.name)) {
+    shadowed = scopeInside(n, shadowed)
+    if (n.type === 'Identifier' && !shadowed.has(n.name)) {
       // Skip identifiers that are non-computed property keys — they're names,
       // not references to variables. Covers:
       //   { name: 'Alice' }       → 'name' is a Property key, not a ref
@@ -2901,7 +3065,7 @@ function collectRefs(node) {
       else if (c?.type) walk(c, k, n, shadowed)
     }
   }
-  walk(node, null, null)
+  walk(node, null, null, new Set())
   return refs
 }
 
@@ -2909,10 +3073,12 @@ function collectRefs(node) {
 // walked — `call` is the call it is handed to, if any — since a read inside a
 // function happens when it is called rather than where it is written. The
 // binding a declarator introduces is a name, not a read.
+const NO_NAMES = new Set()
 function readsName(node, name, enter) {
   let found = false
   const walk = (n, key, parent) => {
     if (found || !n || typeof n !== 'object') return
+    if (parent && scopeInside(n, NO_NAMES).has(name)) return      // a local of that name
     if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ClassBody)$/.test(n.type)) {
       if (!enter(n, key === 'arguments' && parent?.type === 'CallExpression' ? parent : null)) return
     }
@@ -2969,12 +3135,64 @@ function collectReactiveLabels(node, out = []) {
   return out
 }
 
+/**
+ * The expressions an attribute's NAME holds: a spread, `class:user` and
+ * `style:color` with no value, a modifier's `{…}` argument. A reader of values
+ * alone took `<Card {...user} />` for a tag that reads nothing.
+ */
+function attributeNameReads(a) {
+  const name = String(a?.name ?? '')
+  if (/^\{\s*\.\.\./.test(name)) return [name.slice(1, -1).trim().slice(3)]
+  if (a.value === undefined && /^(?:class|style):/.test(name)) return [toCamelCase(name.slice(6))]
+  if (a.value === undefined && name.startsWith('bind:')) return [name.slice(5)]
+  return name.includes('|') ? mustaches(name) : []
+}
+
+/** The code inside each `{…}` of a piece of template text. */
+function mustaches(text) {
+  const out = []
+  for (let i = text.indexOf('{'); i !== -1; i = text.indexOf('{', i)) {
+    const end = closingBrace(text, i + 1)
+    if (end === -1) { i++; continue }
+    out.push(text.slice(i + 1, end))
+    i = end + 1
+  }
+  return out
+}
+
+/** Code with its strings, comments and template prose blanked; a template's `${…}` stays. */
+function codeOnly(src) {
+  let out = ''
+  for (let i = 0; i < src.length;) {
+    const a = src[i]
+    let end = i + 1
+    if (a === '"' || a === "'") end = afterString(src, i)
+    else if (a === '`') {
+      end = afterTemplate(src, i)
+      for (let j = i + 1; j < end - 1; j++) {
+        if (src[j] === '\\') { j++; continue }
+        if (src[j] !== '$' || src[j + 1] !== '{') continue
+        const close = closingBrace(src, j + 2)
+        if (close === -1) break
+        out += ` ${codeOnly(src.slice(j + 2, close))} `
+        j = close
+      }
+    } else if (a === '/' && src[i + 1] === '*') end = (src.indexOf('*/', i + 2) + 1 || src.length) + 1
+    else if (a === '/' && src[i + 1] === '/') end = afterLineComment(src, i, false)
+    else if (a === '/') end = afterRegex(src, i, 0)
+    out += end === i + 1 ? a : ' '
+    i = end
+  }
+  return out
+}
+
 export function templateSource(node, out = []) {
   if (Array.isArray(node)) { for (const n of node) templateSource(n, out); return out }
   if (!node || typeof node !== 'object') return out
   for (const k of Object.keys(node)) {
     if (k === 'content' || k === 'openTag' || k === 'type' || k === 'name') continue
     const v = node[k]
+    if (k === 'attributes' && Array.isArray(v)) v.forEach((a) => out.push(...attributeNameReads(a)))
     if (typeof v === 'string') out.push(v)
     else if (v && typeof v === 'object') templateSource(v, out)
   }
@@ -3096,10 +3314,10 @@ const DOM_TWO_WAY = new Set(['value', 'checked', 'files'])
  * place that can tell a local apart) or inside a CSS comment.
  */
 function templateOnly(source) {
+  // One pass, so whichever opens first wins: a comment naming a <style> tag is not
+  // one, and neither is <StyledBox>.
   return String(source ?? '')
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!--[\s\S]*?-->|<script(?=[\s>])[\s\S]*?<\/script>|<style(?=[\s>])[\s\S]*?<\/style>/g, '')
 }
 
 /**
@@ -3108,28 +3326,10 @@ function templateOnly(source) {
  * A rule that scans template text scans the prose too, and prose about the
  * framework is exactly what a REPL example or a documentation page is made of:
  * `<p>It provides $.context.count</p>` is a sentence, not a use. Brace depth is
- * counted rather than matched with a regex so a nested block or an object
- * literal closes where it should. A brace inside a string inside an expression
- * miscounts, which errs toward scanning LESS — the right direction, since a
- * missed use is a bug that still reaches a test and a false refusal is a
- * component that cannot be written at all.
+ * counted by the scanner the parser uses, so the two agree on where one ends.
  */
 function templateExpressions(source) {
-  const t = templateOnly(source)
-  const out = []
-  for (let i = 0; i < t.length; i++) {
-    if (t[i] !== '{') continue
-    let depth = 1
-    let j = i + 1
-    while (j < t.length && depth > 0) {
-      if (t[j] === '{') depth++
-      else if (t[j] === '}') depth--
-      j++
-    }
-    out.push(t.slice(i + 1, j - 1))
-    i = j - 1
-  }
-  return out.join('\n')
+  return mustaches(templateOnly(source)).join('\n')
 }
 
 /**
@@ -3202,21 +3402,13 @@ function uncaughtTemplateReads(body, catching = [], holds = null) {
   const globalFailed = top.some((n) => n.type === 'snippet' && n.name === 'failed')
   const catches = holds || ((n) => isBoundary(n) &&
     (globalFailed || (n.body || []).some((c) => c.type === 'snippet' && c.name === 'failed')))
-  const braces = (s) => {
-    const out = []
-    for (let i = 0, depth = 0, from = -1; i < s.length; i++) {
-      if (s[i] === '{') { if (depth++ === 0) from = i + 1 }
-      else if (s[i] === '}' && depth > 0 && --depth === 0) out.push(s.slice(from, i))
-    }
-    return out
-  }
   const code = (node, out) => {
     if (Array.isArray(node)) { for (const n of node) code(n, out); return out }
     if (!node || typeof node !== 'object' || node.type === 'comment') return out
     if (catches(node)) { catching.push(node); return out }
-    if (node.type === 'text') { out.push(...braces(node.value || '')); return out }
+    if (node.type === 'text') { out.push(...mustaches(node.value || '')); return out }
     if (node.type === 'node') {
-      for (const a of node.attributes || []) out.push(...braces(a.raw ?? a.value ?? ''))
+      for (const a of node.attributes || []) out.push(...mustaches(a.raw ?? a.value ?? ''), ...attributeNameReads(a))
       return code(node.body, out)
     }
     for (const k of Object.keys(node)) {
@@ -3228,8 +3420,9 @@ function uncaughtTemplateReads(body, catching = [], holds = null) {
     return out
   }
   const namesIn = (parts) => new Set(
-    parts.join('\n').replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '')
-      .match(/(?<![\w$.])[A-Za-z_$][\w$]*/g) || []
+    // A block's own word (`@html`, `#key`) is not a name; after a spread's dots, one is.
+    parts.map((p) => codeOnly(p.replace(/^\s*[#:@]\w+/, ''))).join('\n')
+      .match(/(?<![\w$])(?<!(?<!\.\.)\.)[A-Za-z_$][\w$]*/g) || []
   )
   const snippets = top.filter((n) => n.type === 'snippet' && n.name !== 'failed' && n.name !== 'pending')
   const names = namesIn(code(top.filter((n) => n.type !== 'snippet'), []))
@@ -3426,7 +3619,7 @@ function refuseBareBuiltins(rawScript, source, ctx) {
   const rx = new RegExp(String.raw`(?<![\w$])\$(${REFUSED_BARE.join('|')})\b`)
   const hit = template.match(rx)
   if (hit) return say(hit[1], ' in the template')
-  for (const m of template.matchAll(/(?<![\w$.])\$([A-Za-z_]\w*)/g))
+  for (const m of template.matchAll(/(?<![\w$])(?<!(?<!\.\.)\.)\$([A-Za-z_]\w*)/g))
     if (isStore(m[1])) return storeSay(m[1], ' in the template')
 
   return null
@@ -3469,33 +3662,23 @@ function refuseCompiledDoorMisuse(ast) {
       ? n.object
       : null
 
-  const find = (node) => {
-    if (!node || typeof node !== 'object') return
-    if (node.type === 'VariableDeclarator') {
-      if (
-        node.init?.type === 'CallExpression' &&
-        node.init.callee?.type === 'Identifier' &&
-        node.init.callee.name === '$mounted' &&
-        node.id?.type === 'Identifier'
-      ) {
-        blessed.add(node.init.callee)
-        mountedVars.push(node.id.name)
-      }
-    }
-    for (const k of Object.keys(node)) {
-      const c = node[k]
-      if (Array.isArray(c)) c.forEach(find)
-      else if (c && typeof c === 'object' && c.type) find(c)
+  // Top level only: the template is gated on this name, and one declared inside a
+  // function is not in its scope.
+  for (const stmt of ast.body ?? []) {
+    for (const d of stmt.type === 'VariableDeclaration' ? stmt.declarations : []) {
+      const callee = d.init?.type === 'CallExpression' ? d.init.callee : null
+      if (callee?.type !== 'Identifier' || callee.name !== '$mounted' || d.id.type !== 'Identifier') continue
+      blessed.add(callee)
+      mountedVars.push(d.id.name)
     }
   }
-  find(ast)
 
   // Only a whole top-level statement is compiled; the same member anywhere else
   // is a property of the runtime's one shared context object.
   for (const stmt of ast.body ?? []) {
     if (stmt.type === 'VariableDeclaration') {
       for (const d of stmt.declarations) {
-        const o = sugarObject(d.init)
+        const o = d.id.type === 'Identifier' && sugarObject(d.init)
         if (o) blessed.add(o)
       }
     } else if (
@@ -3831,7 +4014,9 @@ function splitWatchPath(path) {
 // `FJS-1025`).
 function watchSigName(path) {
   const { root, dotPath } = splitWatchPath(path)
-  return dotPath ? `$$watch_${root}_${dotPath.replace(/\./g, '_')}` : `$$watch_${root}`
+  // `a.b_c` and `a.b.c` are two paths, so a `_` the author wrote is marked.
+  const name = [root, ...(dotPath ? dotPath.split('.') : [])].map((seg) => seg.replace(/_/g, '_$')).join('_')
+  return `$$watch_${name}`
 }
 
 // Whether `root` reads through a watch proxy: `$$proxy_x` for an import or a
@@ -3863,6 +4048,9 @@ function declarationHelpers(raw, st) {
    * @param {object} node     Original VariableDeclaration node (for nodeStart/nodeEnd)
    * @returns {boolean} true if fully expanded, false if a computed key forced passthrough
    */
+  const orDefault = (read, right) =>
+    `((${read}) !== undefined ? (${read}) : (${raw.slice(right.start, right.end)}))`
+
   const expandPattern = (pattern, initExpr, kind, node) => {
     // An awaited value is `undefined` until its load lands, and the author has
     // no place in a pattern to write the `?.` a named one would be read with.
@@ -3890,7 +4078,9 @@ function declarationHelpers(raw, st) {
         }
 
         const keyName = prop.key.name ?? prop.key.value
-        const memberExpr = `${initExpr}${soft || '.'}${keyName}`
+        const memberExpr = IDENT.test(keyName)
+          ? `${initExpr}${soft || '.'}${keyName}`
+          : `${initExpr}${soft}[${JSON.stringify(keyName)}]`
 
         // { name: pattern } — recurse for nested destructuring
         if (
@@ -3899,6 +4089,10 @@ function declarationHelpers(raw, st) {
         ) {
           const ok = expandPattern(prop.value, memberExpr, kind, node)
           if (!ok) return false
+          continue
+        }
+        if (prop.value.type === 'AssignmentPattern' && prop.value.left.type !== 'Identifier') {
+          if (!expandPattern(prop.value.left, orDefault(memberExpr, prop.value.right), kind, node)) return false
           continue
         }
 
@@ -3957,6 +4151,10 @@ function declarationHelpers(raw, st) {
         // Nested pattern
         if (el.type === 'ObjectPattern' || el.type === 'ArrayPattern') {
           expandPattern(el, memberExpr, kind, node)
+          return
+        }
+        if (el.type === 'AssignmentPattern' && el.left.type !== 'Identifier') {
+          expandPattern(el.left, orDefault(memberExpr, el.right), kind, node)
           return
         }
 
@@ -4023,8 +4221,8 @@ function declarationHelpers(raw, st) {
 
   /**
    * The names a destructuring pattern binds, and whether `expandPattern` can
-   * express all of it (`flat`): a rest element, a computed key or a pattern
-   * with a default of its own cannot be written as one member read per name.
+   * express all of it (`flat`): a rest element or a computed key cannot be
+   * written as one member read per name.
    */
   const patternBindings = (pattern) => {
     const names = []
@@ -4033,8 +4231,7 @@ function declarationHelpers(raw, st) {
       if (!p) return
       if (p.type === 'Identifier') names.push(p.name)
       else if (p.type === 'AssignmentPattern') {
-        if (p.left.type === 'Identifier') names.push(p.left.name)
-        else flat = false
+        walk(p.left)
       } else if (p.type === 'ObjectPattern') {
         for (const prop of p.properties) {
           if (prop.type === 'RestElement') { flat = false; walk(prop.argument) }
@@ -4197,6 +4394,15 @@ function collectDeclaration(node, raw, st, helpers) {
   ) {
     const decl = node.declaration
     for (const d of decl.declarations) {
+      if (d.id.type !== 'Identifier') {
+        errors.push({
+          message: `'export ${decl.kind} ${raw.slice(d.id.start, d.id.end)}' — a prop is declared by name, one each. ` +
+            `Write ${patternBindingNames([d.id]).map((n) => `'export ${decl.kind} ${n}'`).join(', ')}, ` +
+            `or drop 'export' to destructure a local value.`,
+          pos: node.start
+        })
+        continue
+      }
       const name = d.id?.name
       if (!name) continue
       if (refuseRedeclaration(name, node)) continue
@@ -4763,6 +4969,29 @@ function collectOpaqueValues(ast) {
   return { opaqueValues }
 }
 
+const isPattern = (v) => v.name.startsWith('$$pattern_')
+
+/**
+ * Whether `name` is `v` itself, or a name the pattern held by `v` binds. A
+ * callback in the initializer may read either, and reading what it declares is
+ * no dependency: `const { row } = make({ id: () => row.id })`.
+ */
+const isOwnName = (v, name, rawRefs) =>
+  name === v.name || (isPattern(v) && !!rawRefs[name]?.includes(v.name))
+
+/** How a callback in a pattern's initializer reads the names the pattern binds, or null when it reads none. */
+function patternAccessors(ctx, v) {
+  if (!v.patternNames?.length) return null
+  return Object.fromEntries(v.patternNames.map((name) => {
+    const own = ctx.analysis.vars[name]
+    if (own.kind === 'let') return [name, `$$runtime.get($$sig_${name})`]
+    return [name, own.isDerived ? `$$runtime.get(${name})` : name]
+  }))
+}
+
+/** `track(1, 2)` hands over two arguments where the source said `(1, 2)`, one value. */
+const wrapSequence = (code, node) => node?.type === 'SequenceExpression' ? `(${code})` : code
+
 /** Pass of analyzeScript: promotes every var that reads a reactive one, then sets each var's deps. */
 function closeReactiveSet(st, rawRefs, reactiveSet) {
   const { vars } = st
@@ -4779,7 +5008,7 @@ function closeReactiveSet(st, rawRefs, reactiveSet) {
     }
   }
   for (const v of Object.values(vars)) {
-    v.deps = (rawRefs[v.name] || []).filter((r) => reactiveSet.has(r) && r !== v.name)
+    v.deps = (rawRefs[v.name] || []).filter((r) => reactiveSet.has(r) && !isOwnName(v, r, rawRefs))
     v.isDerived = v.deps.length > 0
   }
 }
@@ -4843,7 +5072,13 @@ function deriveByRule(ast, st, rawRefs, reactiveSet, importedNameSet, signals) {
     if (v.kind !== 'const' || v.isDerived || v.ruleStatic || v.isProp || v.isAsync || v.isContextConsume || v.isWritableDerived) continue
     if ((rawRefs[v.name] || []).some((r) => r !== v.name && reactiveSet.has(r))) v.ruleStatic = true
   }
-  for (const v of Object.values(vars)) v.deps = (rawRefs[v.name] || []).filter((r) => reactiveSet.has(r) && r !== v.name)
+  for (const v of Object.values(vars)) {
+    const refs = (rawRefs[v.name] || []).filter((r) => !isOwnName(v, r, rawRefs))
+    if (isPattern(v)) v.patternNames = (rawRefs[v.name] || []).filter((r) => r !== v.name && isOwnName(v, r, rawRefs))
+    v.deps = refs.filter((r) => reactiveSet.has(r))
+    // The functions it may call, for the order the declarations are emitted in.
+    v.fnRefs = refs.filter((r) => isFunctionNode(vars[r]?.initNode))
+  }
 }
 
 /**
@@ -4874,10 +5109,12 @@ function refuseSelfReads(st) {
   // its own handle when derived. Inside a callback it is fine, and the
   // emitter reads it through the memo there (`FJS-1064`).
   for (const v of Object.values(vars)) {
-    if (v.kind !== 'const' || !v.initNode || !readsName(v.initNode, v.name, () => false)) continue
+    if (v.kind !== 'const' || !v.initNode) continue
+    const name = [v.name, ...(v.patternNames ?? [])].find((n) => readsName(v.initNode, n, () => false))
+    if (!name) continue
     errors.push(
-      `'${v.name}' reads itself in its own initializer, before it has a value. ` +
-      `Read it inside a callback the initializer hands out, which runs once '${v.name}' exists.`
+      `'${name}' reads itself in its own initializer, before it has a value. ` +
+      `Read it inside a callback the initializer hands out, which runs once '${name}' exists.`
     )
   }
 }
@@ -4891,10 +5128,11 @@ function refuseDerivedBeforeDeclaration(st) {
   // and a `let` through a signal, so neither throws; a callback handed to a
   // call is followed since `.map(...)` runs it at once.
   for (const v of Object.values(vars)) {
-    if (!v.isWritableDerived || !v.initNode) continue
+    const init = v.initNode ?? (v._syntheticInit ? parseExpression(v._syntheticInit) : null)
+    if (!v.isWritableDerived || !init) continue
     for (const c of Object.values(vars)) {
       if (c.kind !== 'const' || c.isDerived || c.isProp || c.nodeStart <= v.nodeStart) continue
-      if (!readsName(v.initNode, c.name, (_fn, call) => !!call)) continue
+      if (!readsName(init, c.name, (_fn, call) => !!call)) continue
       errors.push(
         `'$: ${v.name} = ...' reads '${c.name}', which is declared below it. A '$:' assignment ` +
         `runs where it is written, so '${c.name}' has no value yet. Move 'const ${c.name}' above the '$:' ` +
@@ -5069,7 +5307,8 @@ function refuseReservedNames(ast) {
   // scope used to emit a duplicate binding and report nothing — see
   // BUILTIN_LOCALS. Walked off ast.body rather than `vars`, because `vars` does
   // not carry function or class declarations and both collide.
-  for (const node of ast.body) {
+  for (const stmt of ast.body) {
+    const node = (stmt.type === 'ExportNamedDeclaration' && stmt.declaration) || stmt
     const claim = (id, kind) => {
       if (!id) return
       if (id.type === 'Identifier') {
@@ -5446,9 +5685,13 @@ export function scopeCSS(css, cssId, lower) {
     i++ // consume '{'
 
     // Strip comments from prelude before scoping, but preserve them in output
-    const commentPattern = /\/\*[\s\S]*?\*\//g
+    const commentPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g      // `accept="image/*"` is no comment
     const comments = []
-    const cleanPrelude = prelude.replace(commentPattern, m => { comments.push(m); return '' }).trim()
+    const cleanPrelude = prelude.replace(commentPattern, m => {
+      if (m[0] !== '/') return m
+      comments.push(m)
+      return ''
+    }).trim()
     const commentStr = comments.join(' ')
 
     if (cleanPrelude.startsWith('@')) {
@@ -5751,10 +5994,10 @@ export function buildRuntime() {
     const hasFailedGlobal  = !hasFailedLocal  && finalSnippets.some(s => s.name === 'failed')
 
     const pendingRef = (hasPendingLocal || hasPendingGlobal)
-      ? '(__anchor) => $$snippet_pending(__anchor)'
+      ? '$$runtime.anchored((__anchor) => $$snippet_pending(__anchor))'
       : 'null'
     const failedRef = (hasFailedLocal || hasFailedGlobal)
-      ? '(__anchor, $$err) => $$snippet_failed(__anchor, () => $$err)'
+      ? '$$runtime.anchored((__anchor, $$err) => $$snippet_failed(__anchor, () => $$err))'
       : 'null'
 
     // mountedVar — variable name of the $.mounted() call (e.g. 'mounting')
@@ -5767,10 +6010,14 @@ export function buildRuntime() {
     let promiseExpr
     if (mountedVar) {
       promiseExpr = mountExpr
-        ? `${mountedVar}.then(v => (v && (${mountExpr})))`  // async AND sync condition
+        // A function that returns nothing still opens the gate, so its value
+        // closes it only by being false; the condition is read either way.
+        ? `${mountedVar}.then(v => (v ?? true) && !!(${mountExpr}))`
         : mountedVar
     } else if (mountExpr) {
-      promiseExpr = `Promise.resolve(${mountExpr})`         // sync-only gate
+      // mountedBlock shows an undefined, which is what $.mounted answers; an
+      // unset prop here is a closed gate.
+      promiseExpr = `Promise.resolve(${mountExpr}).then(v => !!v)`
     } else {
       ctx.warning({ message: 'Warning: <mesa:mounted> requires a $.mounted(fn) call or mount={expr} attribute.' })
       promiseExpr = 'Promise.resolve(true)'
@@ -5782,6 +6029,7 @@ export function buildRuntime() {
     const snippetsToHoist = contentBody.filter(n => n.type === 'snippet')
     const contentBodyNoSnippets = contentBody.filter(n => n.type !== 'snippet')
 
+    snippetsToHoist.forEach(s => nameSnippet(ctx, s.name))
     snippetsToHoist.forEach(s => {
       runtime.push(ctx.makeSnippet(s))
     })
@@ -5827,7 +6075,8 @@ export function buildRuntime() {
   const bb = ctx.buildBlock(ctx.DOM, {
     inline: true,
     allowSingleBlock: true,
-    template: { name: '$$parentElement', cloneNode: true }
+    template: { name: '$$parentElement', cloneNode: true },
+    adoptable: ctx.config.hydratable && !TARGETS[ctx.config.target],
   })
 
   if (bb.singleBlock) {
@@ -5869,6 +6118,17 @@ export function buildRuntime() {
   )
 }
 
+/**
+ * A {#snippet}'s name, for {@render} and for an expression that hands it on:
+ * `{provideSlot('sidebar', sidebar)}` → `provideSlot('sidebar', $$snippet_sidebar)`.
+ * A script name of the same spelling is refused (checkSnippetNames); an {#each}
+ * or {#await} name in scope here still takes precedence.
+ */
+function nameSnippet(ctx, name) {
+  ctx.localSnippetNames.add(name)
+  if (ctx.accessors && ctx.accessors[name] === undefined) ctx.accessors[name] = `$$snippet_${name}`
+}
+
 export function buildBlock(data, option = {}) {
   const ctx = this
   const rootTemplate = xNode.node({ inline: true })
@@ -5900,6 +6160,8 @@ export function buildBlock(data, option = {}) {
   }
 
   const go = (data, isRoot, tpl) => {
+    const hasConst = data.body.some((n) => n.type === 'systag' && /^@const\b/.test(n.value))
+    const afterConsts = []
     let body = data.body.filter((n) => {
       if (['script', 'style'].includes(n.type)) return false
       if (n.type === 'comment' && !ctx.config.preserveComments) return false
@@ -5910,16 +6172,16 @@ export function buildBlock(data, option = {}) {
       }
       // Extract snippets — compile them as hoisted local functions, exclude from template
       if (n.type === 'snippet') {
-        ctx.localSnippetNames.add(n.name)
-        // Also expose the snippet function in ctx.accessors so template *expressions*
-        // (not just {@render}) can reference it by its original name.
-        // e.g. {provideSlot('sidebar', sidebar)} → provideSlot('sidebar', $$snippet_sidebar)
-        // A script name of the same spelling is refused (checkSnippetNames); an
-        // {#each} or {#await} name in scope here still takes precedence.
-        if (ctx.accessors && ctx.accessors[n.name] === undefined) {
-          ctx.accessors[n.name] = `$$snippet_${n.name}`
+        nameSnippet(ctx, n.name)
+        if (!hasConst) {
+          binds.push(ctx.makeSnippet(n))
+          return false
         }
-        binds.push(ctx.makeSnippet(n))
+        // Emitted here and compiled after the {@const}s beside it, whose names it
+        // would otherwise read as the plain values they had at mount.
+        const slot = xNode.block()
+        binds.push(slot)
+        afterConsts.push(() => slot.push(ctx.makeSnippet(n)))
         return false
       }
       return true
@@ -6103,26 +6365,23 @@ export function buildBlock(data, option = {}) {
               )
             }
 
-            // Compile co-located snippets into the outer (component) scope
-            // so boundaryBlock can reference $$snippet_pending/failed as closures.
-            // Guard against duplicates — two boundaries with the same co-located
-            // snippet name would both try to emit `const $$snippet_pending = ...`.
-            if (!ctx._hoistedBoundarySnippets) ctx._hoistedBoundarySnippets = new Set()
+            // Co-located snippets are declared beside the boundaryBlock call, which
+            // names them. A name declared already, by another boundary or by a
+            // global snippet, is a second `const` in one scope or one out of
+            // reach in another branch, so that boundary gets a scope of its own.
+            const ownScope = bodySnippets.some(s => ctx.localSnippetNames.has(s.name))
+            const out = ownScope ? xNode.block() : binds
             bodySnippets.forEach(s => {
-              if (ctx._hoistedBoundarySnippets.has(s.name)) {
-                ctx.analysis.warnings.push(
-                  `<mesa:boundary>: snippet '${s.name}' is already defined by another boundary. ` +
-                  `Define it once as a global snippet outside all boundaries instead.`
-                )
-                return
-              }
-              ctx._hoistedBoundarySnippets.add(s.name)
-              ctx.localSnippetNames.add(s.name)
-              if (ctx.accessors && ctx.accessors[s.name] === undefined) {
-                ctx.accessors[s.name] = `$$snippet_${s.name}`
-              }
-              binds.push(ctx.makeSnippet(s))
+              nameSnippet(ctx, s.name)
+              out.push(ctx.makeSnippet(s))
             })
+            if (ownScope) binds.push(xNode('boundary:scope', { body: out }, (w, nd) => {
+              w.writeLine('{')
+              w.indent++
+              w.add(nd.body)
+              w.indent--
+              w.writeLine('}')
+            }))
 
             // Content = non-snippet children of <mesa:boundary>
             const contentBody = (n.body || []).filter(nd => nd.type !== 'snippet')
@@ -6145,13 +6404,13 @@ export function buildBlock(data, option = {}) {
               : '[]'
 
             const pendingRef = (hasPendingLocal || hasPendingGlobal)
-              ? '(__anchor) => $$snippet_pending(__anchor)'
+              ? '$$runtime.anchored((__anchor) => $$snippet_pending(__anchor))'
               : 'null'
             const failedRef = (hasFailedLocal || hasFailedGlobal)
-              ? '(__anchor, $$err, $$reset) => $$snippet_failed(__anchor, () => $$err, () => $$reset)'
+              ? '$$runtime.anchored((__anchor, $$err, $$reset) => $$snippet_failed(__anchor, () => $$err, () => $$reset))'
               : 'null'
 
-            binds.push(xNode('boundary:bind',
+            out.push(xNode('boundary:bind',
               { label, statesExpr, block: contentBlock.block, pendingRef, failedRef },
               (w, nd) => {
                 w.write(true, `$$runtime.boundaryBlock(${nd.label.name}, () => (${nd.statesExpr}), `)
@@ -6276,14 +6535,17 @@ export function buildBlock(data, option = {}) {
               const cssText = (styleNode.content ?? '').trim()
               if (cssText) {
                 binds.push(xNode('headStyle', { cssText }, (w, nd) => {
-                  const escaped = nd.cssText.replace(/`/g, '\\`').replace(/\\${/g, '\\${')
+                  const escaped = nd.cssText.replace(/[\\`]|\$\{/g, '\\$&')
                   w.write(true, `$$runtime.addHeadStyle(\`${escaped}\`);`, true)
                 }))
               }
             }
 
             // Handle non-style children normally
-            if (nonStyleChildren.length > 0) {
+            const draws = (c) => c.type === 'text' ? c.value.trim() : c.type !== 'comment' || ctx.config.preserveComments
+            if (nonStyleChildren.some(draws)) {
+              // A template with no tag in it is a text node, not a factory.
+              const textOnly = nonStyleChildren.every((c) => c.type === 'text' || c.type === 'comment')
               const headBlock = ctx.buildBlock(nonStyleNode, { inline: true })
               binds.push(xNode('headBlock', { block: headBlock }, (w, nd) => {
                 if (nd.block.source) {
@@ -6296,9 +6558,9 @@ export function buildBlock(data, option = {}) {
                   w.write(true, '})());', true)
                 } else {
                   // nd.block.template is a $$runtime.template(...) factory — call it to get DOM
-                  w.write(true, '$$runtime.addToHead(')
+                  w.write(true, `$$runtime.addToHead(${textOnly ? '$$runtime.makeBlock(' : ''}`)
                   w.add(nd.block.template)
-                  w.write('());', true)
+                  w.write(textOnly ? ')());' : '());', true)
                 }
               }))
             }
@@ -6340,7 +6602,9 @@ export function buildBlock(data, option = {}) {
             hydrationVar(ctx, label, dynamicElementBlock(n.start))
             binds.push(xNode('dynamic-element', { label, tagExp, block }, (w, nd) => {
               w.write(true, `$$runtime.keyBlock(${nd.label.name}, () => (${nd.tagExp}), `)
-              w.write(`$$runtime.makeBlock($$runtime.dynamicElement(() => (${nd.tagExp}), `)
+              // svgToFragment hands back the nodes themselves, not a factory.
+              const built = nd.block.template.svg ? '() => ' : ''
+              w.write(`$$runtime.makeBlock($$runtime.dynamicElement(() => (${nd.tagExp}), ${built}`)
               w.add(nd.block.template)
               w.write(')')
               if (nd.block.source) {
@@ -6517,7 +6781,7 @@ export function buildBlock(data, option = {}) {
           const decl = constDeclaration(ctx, n.value)
           if (decl.error) ctx.analysis.errors.push(decl.error)
           else {
-            ctx.detectDependency(decl.value)
+            ctx.detectDependency(n.value.slice('@const '.length))
             binds.push(xNode('constTag', { lines: decl.lines }, (w, nd) => {
               for (const l of nd.lines) w.writeLine(l)
             }))
@@ -6539,7 +6803,10 @@ export function buildBlock(data, option = {}) {
           )
         }
       } else if (n.type === 'comment') {
-        const _cn = tpl.push(n.content); labelRequest?.set(_cn)
+        // A node of its own: pushed as a string it joined the text beside it,
+        // and every walk past it counted one node too few.
+        const _cn = tpl.push(xNode.baseNode('node:author-comment', { content: n.content }, (w, nd) => w.write(nd.content)))
+        labelRequest?.set(_cn)
       }
     }
     body.forEach((n) => {
@@ -6551,11 +6818,16 @@ export function buildBlock(data, option = {}) {
         throw locateThrown(ctx, e, n)
       }
     })
+    afterConsts.forEach((make) => make())
 
     labelRequest?.resolve()
   }
 
   try { go(data, true, rootTemplate) } finally { closeConsts() }
+
+  // The adopting pass rewrites a template call. A page that is only text is
+  // built as a bare text node, which it never sees.
+  if (option.adoptable && rootTemplate.children.every((c) => c.$type === 'node:text')) requireFragment = true
 
   let innerBlock = null
   if (binds.body.length) {
@@ -6811,14 +7083,12 @@ export function makeKeyBlock(data, label) {
  */
 function splitArgs(src) {
   const out = []
-  let depth = 0, quote = null, start = 0
+  let depth = 0, start = 0
   for (let i = 0; i < src.length; i++) {
     const c = src[i]
-    if (quote) {
-      if (c === quote && src[i - 1] !== '\\') quote = null
-      continue
-    }
-    if (c === '"' || c === "'" || c === '`') { quote = c; continue }
+    if (c === '"' || c === "'") { i = afterString(src, i) - 1; continue }
+    if (c === '`') { i = afterTemplate(src, i) - 1; continue }
+    if (c === '/' && !/[/*]/.test(src[i + 1])) { i = afterRegex(src, i, start) - 1; continue }
     if (c === '(' || c === '[' || c === '{') depth++
     else if (c === ')' || c === ']' || c === '}') depth--
     else if (c === ',' && depth === 0) { out.push(src.slice(start, i)); start = i + 1 }
@@ -7010,8 +7280,10 @@ export function parseRenderTag(value) {
 export function constScope(ctx) {
   const outer = ctx._constScope
   const frame = ctx._constScope = []
+  const plain = ctx._plainConsts
   return () => {
     ctx._constScope = outer
+    ctx._plainConsts = plain
     if (!ctx.accessors) return
     for (const { name, prev } of frame.reverse()) {
       if (prev === undefined) delete ctx.accessors[name]
@@ -7067,7 +7339,10 @@ export function constDeclaration(ctx, tagValue) {
   if (error) return { error }
   const verdict = {}
   const code = ctx.accessors ? templateRead(ctx, value, verdict) : value
-  const memo = (ruledLive(verdict) ?? code !== value) ? `$$_const_${names.join('_')}` : null
+  // A default (`{ a = d }`) or a computed key is an expression of its own.
+  const taken = pattern && eachPattern(pattern.source, ctx.accessors)
+  const live = ruledLive(verdict) || (pattern && taken !== pattern.source)
+  const memo = live ? `$$_const_${names.join('$$')}` : null
   const register = (name, read) => {
     if (!ctx.accessors) return
     ctx._constScope?.push({ name, prev: ctx.accessors[name] })
@@ -7079,7 +7354,7 @@ export function constDeclaration(ctx, tagValue) {
     // own key, so a name that is not used wakes nothing.
     names.forEach((nm) => register(nm, `${memo}().${nm}`))
     lines = [
-      `const ${memo} = $$runtime.createMemo(() => { const ${pattern.source} = ${code}; return { ${names.join(', ')} }; });`,
+      `const ${memo} = $$runtime.createMemo(() => { const ${taken} = ${code}; return { ${names.join(', ')} }; });`,
       `const { ${names.join(', ')} } = ${memo}();`,
     ]
   } else if (memo) {
@@ -7087,7 +7362,8 @@ export function constDeclaration(ctx, tagValue) {
     lines = [`const ${memo} = $$runtime.createMemo(() => (${code}));`, `const ${names[0]} = ${memo}();`]
   } else {
     for (const nm of names) if (ctx.accessors?.[nm] !== undefined) register(nm, nm)
-    lines = [`const ${pattern ? pattern.source : names[0]} = ${code};`]
+    ctx._plainConsts = [...(ctx._plainConsts ?? []), ...names]
+    lines = [`const ${pattern ? taken : names[0]} = ${code};`]
   }
   return { names, value, code, lines }
 }
@@ -7108,14 +7384,15 @@ export function makeRenderTag(data, label) {
   // a GETTER — see makeSnippet. A value read here would be read once, when the
   // snippet's DOM is built, and never again.
   const callArgs = args
-    .map(a => `() => (${ctx.accessors ? rewriteExpr(a, ctx.accessors) : a})`)
+    .map(a => `() => (${ctx.accessors ? rewriteExpr(a, ctx.accessors, ctx.setters, ctx.proxyFireFns) : a})`)
     .join(', ')
 
   ctx.detectDependency(rawCallArgs || expr)
 
   // Route: local snippet vs variable-held snippet
-  const isLocalSnippet = ctx.localSnippetNames.has(snippetName)
-  const varAccessor = !isLocalSnippet && ctx.accessors?.[snippetName]
+  // A snippet parameter or an {#each} item of the same name is the nearer one.
+  const isLocalSnippet = ctx.localSnippetNames.has(snippetName) && !shadowsSnippet(ctx, snippetName)
+  const varAccessor = !isLocalSnippet && (ctx.accessors?.[snippetName] ?? (scriptBinds(ctx, snippetName) ? snippetName : null))
 
   return xNode('render-tag', { label, snippetName, callArgs, isLocalSnippet, varAccessor, isOptional }, (w, n) => {
     if (n.isLocalSnippet) {
@@ -7133,7 +7410,7 @@ export function makeRenderTag(data, label) {
     } else {
       // Unknown name — assume local snippet (will fail at runtime if wrong)
       w.writeLine(hyd
-        ? `${site(`$$snippet_${n.snippetName}`, n.label.name, n.callArgs).replace('($$a) => $$snippet_' + n.snippetName + '(', '($$a) => $$snippet_' + n.snippetName + '?.(')};`
+        ? `${site(`$$snippet_${n.snippetName}`, n.label.name, n.callArgs).replace(`$$snippet_${n.snippetName}(`, (callee) => callee.slice(0, -1) + '?.(')};`
         : `$$snippet_${n.snippetName}?.(${n.callArgs ? `${n.label.name}, ${n.callArgs}` : n.label.name});`)
     }
   })
@@ -7396,7 +7673,7 @@ export function makeEachBlock(data, option) {
   const nodeItems = trimEmptyNodes(data.mainBlock)
 
   const block = this.buildBlock(
-    { body: nodeItems.length ? nodeItems : [data.mainBlock[0]] },
+    { body: nodeItems.length ? nodeItems : data.mainBlock },
     { allowSingleBlock: true, each: eachRowOptions(this, header, patFn) }
   )
 
@@ -7590,7 +7867,8 @@ export function makeAwaitBlock(data, label) {
       : null
   } finally { this.unkeyed-- }
 
-  const thenValue = data.parts.thenValue?.match(/^:then\s*(.*)/s)?.[1]?.trim() || null
+  // A default or a computed key in the pattern reads the accessors outside it.
+  const thenValue = eachPattern(data.parts.thenValue?.match(/^:then\s*(.*)/s)?.[1]?.trim() || null, this.accessors)
   const thenBlock = data.parts.then?.length
     ? withAwaitParam(this, thenValue, () => this.buildBlock(
         { body: data.parts.then },
@@ -7598,7 +7876,7 @@ export function makeAwaitBlock(data, label) {
       ).block)
     : null
 
-  const catchValue = data.parts.catchValue?.match(/^:catch\s*(.*)/s)?.[1]?.trim() || null
+  const catchValue = eachPattern(data.parts.catchValue?.match(/^:catch\s*(.*)/s)?.[1]?.trim() || null, this.accessors)
   const catchBlock = data.parts.catch?.length
     ? withAwaitParam(this, catchValue, () => this.buildBlock(
         { body: data.parts.catch },
@@ -7997,11 +8275,14 @@ export function routeSlots(node, preserveComments) {
  */
 export function styleSource(attr, prop) {
   if (!attr.value) return { raw: toCamelCase(prop), template: false }
-  if (attr.type === 'exp' || (attr.value.startsWith('{') && attr.value.endsWith('}'))) {
+  if (attr.type === 'exp' || isOneHole(attr.value)) {
     return { raw: unwrapExp(attr.value), template: false }
   }
   return { raw: attr.value, template: true }
 }
+
+/** Whether a quoted value is one `{expr}` and nothing else: `{a}px {b}` opens and closes with a brace too. */
+export const isOneHole = (value) => value.startsWith('{') && closingBrace(value, 1) === value.length - 1
 
 /** What `class:name` reads: bare reads the variable of that name, otherwise
  *  the expression. `bindProp` and `lowerAttributes` (`ir.js`) both read it. */
@@ -8098,6 +8379,15 @@ export function componentAttributes(node) {
  * and the IR both read it, so a binding one target accepts the other does too.
  */
 export function elementBindTarget(ctx, attr, varName) {
+  if (templateBinds(ctx, varName)) {
+    ctx.analysis.errors.push(
+      `bind:${attr}={${varName}} — '${varName}' is bound by the block around it (an {#each} item, a snippet ` +
+      `parameter, a {:then} value or a {@const}), and that is a copy nothing else reads. Bind the place it ` +
+      `came from: \`{#each names as name, i}\` with \`bind:${attr}={names[i]}\`, or a field, \`bind:${attr}={${varName}.field}\`.`
+    )
+    return null
+  }
+
   const varEntry = ctx.analysis?.vars?.[varName]
 
   // Rule 22 — bind: is only valid on export let props.
@@ -8212,7 +8502,7 @@ export function elementBindTarget(ctx, attr, varName) {
  * errors carry.
  */
 export function bindSetter(ctx, a, at) {
-  const setter = a.target ? ctx.setters?.[a.target] : null
+  const setter = a.target && !templateBinds(ctx, a.target) ? ctx.setters?.[a.target] : null
   if (setter) return setter
   ctx.analysis?.errors.push(a.kind === 'bind-this'
     ? (a.target
@@ -8311,7 +8601,7 @@ function checkTemplateNamesBound(ctx, instanceSrc) {
     } else if (v.type === 'systag' && v.value?.startsWith('@render ')) {
       // Not a header: its own text would bind the name it is checked for.
       renders.push(v)
-    } else if (['each', 'snippet', 'await', 'systag'].includes(v.type)) {
+    } else if (['each', 'virtual-each', 'snippet', 'await', 'systag'].includes(v.type)) {
       headers.push(v.value, v.name, v.rawArgs, v.parts?.thenValue, v.parts?.catchValue)
       headers.push(v.thenValue, v.catchValue)
     }
@@ -8744,7 +9034,7 @@ export function bindProp(prop, node, element) {
       ctx.analysis.errors.push('bind:group requires a variable: bind:group={myArr}')
       return null
     }
-    const setter = ctx.setters?.[varName]
+    const setter = templateBinds(ctx, varName) ? null : ctx.setters?.[varName]
     const getter = ctx.accessors?.[varName]
     if (!setter || !getter) {
       ctx.analysis.errors.push(`bind:group={${varName}} — '${varName}' must be a top-level let variable`)
@@ -8773,8 +9063,8 @@ export function bindProp(prop, node, element) {
     const setter = bindSetter(ctx, { kind: 'bind-this', target: prop.value ? unwrapExp(prop.value) : null }, '')
     if (!setter) return null
     return {
-      bind: xNode('bindThis', { el: element.bindName(), setter }, (w, n) => {
-        w.writeLine(`${n.setter}(${n.el});`)
+      bind: xNode('bindThis', { el: element.bindName(), getter: ctx.accessors[unwrapExp(prop.value)], setter }, (w, n) => {
+        w.writeLine(`$$runtime.bindThis(${n.el}, () => ${n.getter}, ${n.setter});`)
       })
     }
   }
@@ -8802,8 +9092,8 @@ export function bindProp(prop, node, element) {
       const innerExpr = isWrapped ? maskMod.arg.slice(1, -1).trim() : maskMod.arg
       const maskExpr  = isWrapped ? rewriteExpr(innerExpr, ctx.accessors) : maskMod.arg
 
-      // Only wrap in createEffect if the inner expression is a known reactive variable
-      const innerIsReactive = isWrapped && !!ctx.accessors?.[innerExpr]
+      // An expression that reads a signal is read again when it changes.
+      const innerIsReactive = isWrapped && maskExpr !== innerExpr
 
       if (innerIsReactive) {
         return {
@@ -8863,7 +9153,7 @@ export function bindProp(prop, node, element) {
     const { optsStr, hasListenerOpts } = mods
 
     // Delegate bubbling events with no special options to a single root listener.
-    const canDelegate = !hasListenerOpts && !mods.hasWrappers && !NON_DELEGATED_EVENTS.has(event)
+    const canDelegate = !hasListenerOpts && !mods.hasWrappers && delegates(event)
 
     if (canDelegate) {
       ctx.delegatedEvents.add(event)
@@ -9183,6 +9473,9 @@ function _collectTemplateExpressions(body, out = [], headers = true) {
       }
       _collectTemplateExpressions(part.body, out, headers)
     }
+    // {#await} keeps its branches by name rather than in a list.
+    if (node.type === 'await')
+      for (const k of ['main', 'then', 'catch']) _collectTemplateExpressions(node.parts?.[k], out, headers)
     if (headers && typeof node.value === 'string' && (node.type === 'each' || node.type === 'key' || node.type === 'await')) {
       const m = node.value.match(/^[#:/](?:each|key|await)\s+([\s\S]+?)(?:\s+as\s+[\s\S]+)?$/)
       if (m) out.push(m[1].trim())
@@ -9339,7 +9632,9 @@ function _checkUnreadDerived(ctx) {
   // same pass: one that says "<style>" was taken for the block's opening tag,
   // and everything up to the real `</style>` (a snippet that read the value)
   // was cut as stylesheet.
+  // A bare `style:background-color` reads `backgroundColor`, which it does not spell.
   const markup = (ctx.source ?? '').replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/g, '')
+    .replace(/\sstyle:([\w-]+)(?=[\s/>])/g, (whole, prop) => `${whole} ${toCamelCase(prop)}`)
   const beyondTeardown = (fn, call) => !_callsHook(call, ['onDestroy', 'onCleanup'])
 
   for (const v of Object.values(vars ?? {})) {
@@ -9554,26 +9849,21 @@ function _checkDerivedAssigned(ctx) {
   const derived = new Set(Object.values(ctx.analysis.vars ?? {})
     .filter((v) => v.kind === 'const' && v.isDerived && !v.isProp).map((v) => v.name))
   if (!derived.size) return
-  const declares = (fn, name) => {
-    const names = []
-    const collect = (p) => {
-      if (!p) return
-      if (p.type === 'Identifier') names.push(p.name)
-      else if (p.type === 'AssignmentPattern') collect(p.left)
-      else if (p.type === 'RestElement') collect(p.argument)
-      else if (p.type === 'ObjectPattern') p.properties.forEach((q) => collect(q.value ?? q.argument))
-      else if (p.type === 'ArrayPattern') p.elements.forEach(collect)
-    }
-    fn.params.forEach(collect)
-    for (const s of fn.body?.type === 'BlockStatement' ? fn.body.body : [])
-      if (s.type === 'VariableDeclaration') s.declarations.forEach((d) => collect(d.id))
-    return names.includes(name)
+  // The names a node declares for everything under it.
+  const declaredBy = (n) => {
+    if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type)) return functionNames(n)
+    if (n.type === 'BlockStatement') return scopeNames(n.body)
+    if (n.type === 'SwitchStatement') return scopeNames(n.cases.flatMap((c) => c.consequent))
+    if (n.type === 'ForStatement') return scopeNames([n.init])
+    if (n.type === 'ForOfStatement' || n.type === 'ForInStatement') return scopeNames([n.left])
+    if (n.type === 'CatchClause' && n.param) return new Set(patternBindingNames([n.param]))
+    return null
   }
   const found = new Map()
   const walk = (n, shadowed) => {
     if (!n || typeof n !== 'object') return
-    if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(n.type))
-      shadowed = new Set([...shadowed, ...[...derived].filter((d) => declares(n, d))])
+    const own = declaredBy(n)
+    if (own?.size) shadowed = new Set([...shadowed, ...own])
     const target = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null
     if (target?.type === 'Identifier' && derived.has(target.name) && !shadowed.has(target.name))
       if (!found.has(target.name)) found.set(target.name, target.start)
@@ -9900,6 +10190,7 @@ function emitDeferredPropDefaults(ctx, deferredPropDefaults, names) {
       xNode.raw(`if ($$option.props?.${name} === undefined) ${write};`)
     )
     if (!varName) mod.code.push(xNode.raw(`$$runtime.propDefault('${name}', () => (${defaultExpr}));`))
+    else emitVarWatchProxy(ctx, ctx.analysis.vars[name], mod.code)
   })
 }
 
@@ -9991,8 +10282,8 @@ function emitWatchHandlers(ctx, requireWatchSig) {
     // they are NOT: the watch signal is a bare change notification carrying
     // `undefined`, so the value has to be read off the proxy separately.
     const depInfo = wh.deps
-      .map((dep) => {
-        const { root } = splitWatchPath(dep)
+      .map((dep, depIdx) => {
+        const { root, dotPath } = splitWatchPath(dep)
         const acc = ctx.accessors[root]
         if (isProxyAccessor(acc, root)) {
           const sigVar = watchSigName(dep)
@@ -10014,6 +10305,13 @@ function emitWatchHandlers(ctx, requireWatchSig) {
           return declared
             ? { subscribe: `$$runtime.get(${declared})`, value }
             : { subscribe: null, value }
+        }
+        if (acc && dotPath) {
+          // A path into a derived `const`: the handler is about that field, not the
+          // whole object, and a change that leaves the field alone is not one.
+          const field = `$$field_wh${whIdx}_${depIdx}`
+          mod.code.push(xNode.raw(`const ${field} = $$runtime.createMemo(() => ${acc}${dep.slice(root.length).replace(/\??\./g, '?.')});`))
+          return { subscribe: `${field}()`, value: `${field}()` }
         }
         if (acc) return { subscribe: acc, value: acc }
         return { subscribe: null, value: dep }
@@ -10069,9 +10367,10 @@ function emitPostCallHooks(ctx) {
   const { postCallHooks } = ctx.analysis
   // ── 7b-post. $: fn(), handler — post-execution hooks ─────────────────────
   // Wraps a locally-declared function so the handler runs after every call.
-  ;(postCallHooks ?? []).forEach((hook) => {
+  ;(postCallHooks ?? []).forEach((hook, i, all) => {
     const { fnName, handlerRaw, isAsync } = hook
-    const origVar = `__orig_${fnName}`
+    const nth = all.slice(0, i).filter((h) => h.fnName === fnName).length
+    const origVar = `__orig_${fnName}${nth ? `$${nth}` : ''}`
 
     // The hook works by REPLACING the binding — `fn = (...args) => { … }` — so
     // the name has to be assignable. A `const` (very often a destructured one,
@@ -10090,16 +10389,21 @@ function emitPostCallHooks(ctx) {
     }
 
     const rewrittenHandler = rewriteExpr(handlerRaw, ctx.accessors, ctx.setters, ctx.proxyFireFns)
+    // A `let` is a signal, read and written through its own pair.
+    const setter = ctx.setters[fnName]
+    const take = `const ${origVar} = ${setter ? `$$runtime.untrack(() => ${ctx.accessors[fnName]})` : fnName}; `
+    const give = (wrapper) => setter ? `${setter}(${wrapper});` : `${fnName} = ${wrapper};`
 
     if (isAsync) {
       mod.code.push(xNode.raw(
-        `const ${origVar} = ${fnName}; ` +
-        `${fnName} = async (...__args) => { const __r = await ${origVar}(...__args); (${rewrittenHandler})(); return __r; };`
+        take +
+        // The function answers what it always did; an async one is waited for here only.
+        give(`(...__args) => { const __r = ${origVar}(...__args); const __h = ${rewrittenHandler}; ` +
+        `if (typeof __r?.then === 'function') __r.then(() => __h(), () => {}); else __h(); return __r; }`)
       ))
     } else {
       mod.code.push(xNode.raw(
-        `const ${origVar} = ${fnName}; ` +
-        `${fnName} = (...__args) => { const __r = ${origVar}(...__args); (${rewrittenHandler})(); return __r; };`
+        take + give(`(...__args) => { const __r = ${origVar}(...__args); (${rewrittenHandler})(); return __r; }`)
       ))
     }
   })
@@ -10307,7 +10611,7 @@ function planWatchProxies(ctx) {
   // not decidable here, and guessing would refuse `let rows = []`.
   const primitiveInit = (v) => {
     const n = v?.initNode
-    if (!n) return true                                    // `let x` — undefined
+    if (!n) return !v?._syntheticInit                      // `let x` — undefined; a pattern's name is not
     if (n.type === 'Literal')          return !n.regex && (n.value === null || typeof n.value !== 'object')
     if (n.type === 'TemplateLiteral')  return true
     if (n.type === 'Identifier')       return n.name === 'undefined' || n.name === 'NaN'
@@ -10334,7 +10638,7 @@ function planWatchProxies(ctx) {
   // because their proxy needs to be emitted AFTER the variable is declared in mod.code,
   // not in mod.head where the variable doesn't exist yet (TDZ crash).
   const localVarRoots = new Set(
-    [...proxyRoots].filter((r) => vars[r] && !vars[r].isProp)
+    [...proxyRoots].filter((r) => vars[r] && (!vars[r].isProp || vars[r].kind === 'var'))
   )
   const importProxyRoots = new Set(
     [...proxyRoots].filter((r) => !localProxyRoots.has(r) && !localVarRoots.has(r))
@@ -10553,6 +10857,26 @@ function emitLocalWatchProxy(ctx, v, sigR, out) {
   ))
 }
 
+/** The `$:` path watches on a name that holds no signal: a static `const`, or an `export var` prop. */
+function emitVarWatchProxy(ctx, v, out) {
+  const varPaths = ctx.localVarProxyPaths && Object.hasOwn(ctx.localVarProxyPaths, v.name) ? ctx.localVarProxyPaths[v.name] : null
+  if (varPaths?.length) {
+    out.push(xNode.raw(`const $$proxy_${v.name} = $$runtime.watchProxy(${v.name});`))
+    ctx.accessors[v.name] = `$$proxy_${v.name}`
+    varPaths.forEach(({ sigVar, fireVar, dotPath }) => {
+      if (fireVar) {
+        out.push(xNode.raw(`const [${sigVar}, ${fireVar}] = $$runtime.watchPath(${v.name}, '${dotPath}', '${v.name}');`))
+      } else {
+        out.push(xNode.raw(`const [${sigVar}] = $$runtime.watchPath(${v.name}, '${dotPath}', '${v.name}');`))
+      }
+    })
+    const sigVars = varPaths.map(({ sigVar }) => sigVar)
+    out.push(xNode.raw(
+      `$$runtime.createEffect(() => { ${sigVars.map(s => `${s}();`).join(' ')} });`
+    ))
+  }
+}
+
 /** Phase of emitScript: props: `export let`, `export const`, `export var`. */
 function emitProps(ctx) {
   const { vars } = ctx.analysis
@@ -10572,12 +10896,24 @@ function emitProps(ctx) {
   // reads a binding in its temporal dead zone, and the component throws
   // `ReferenceError` at mount naming neither the prop nor the file — so it is
   // applied in step 5b instead, once every declaration exists.
-  const defaultNeedsDeferring = (v, ctx) => {
-    if (!v.initRaw || !v.initNode) return false
-    return [...collectRefs(v.initNode)].some(
-      (r) => ctx.analysis.reactiveNames?.includes(r) || (vars[r] && !vars[r].isProp)
-    )
+  // A class is one of them, an `export` written further down is another, and a
+  // function the fallback calls reads what its own body names.
+  const functions = new Map(), classes = new Set()
+  for (const stmt of ctx.script.ast.body) {
+    const node = stmt.declaration ?? stmt
+    if (node.type === 'FunctionDeclaration') functions.set(node.id?.name, node)
+    if (node.type === 'ClassDeclaration') classes.add(node.id?.name)
   }
+  const readsUnready = (node, v, seen) => {
+    const called = calledNames(node)
+    return [...collectRefs(node)].some((r) => {
+      if (ctx.analysis.reactiveNames?.includes(r) || classes.has(r)) return true
+      if (vars[r]) return !vars[r].isProp || (v.kind !== 'var' && r !== v.name && !ctx.accessors[r])
+      if (!called.has(r) || !functions.has(r) || seen.has(r)) return false
+      return readsUnready(functions.get(r), v, seen.add(r))
+    })
+  }
+  const defaultNeedsDeferring = (v) => !!v.initRaw && !!v.initNode && readsUnready(v.initNode, v, new Set())
 
   const deferredPropDefaults = {}
 
@@ -10585,14 +10921,14 @@ function emitProps(ctx) {
     const sigR = `$$sig_${v.name}`,
       sigW = `$$set_${v.name}`
 
-    const hasReactiveDeps = defaultNeedsDeferring(v, ctx)
+    const hasReactiveDeps = defaultNeedsDeferring(v)
 
     if (!hasReactiveDeps) {
       // Simple default — safe to inline in head.
       const defaultExpr = v.initRaw ? rewriteExpr(v.initRaw, ctx.accessors) : 'undefined'
       mod.head.push(
         xNode.raw(
-          `const ${sigR} = $$runtime.track($$option.props?.${v.name} !== undefined ? $$option.props.${v.name} : ${defaultExpr});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`
+          `const ${sigR} = $$runtime.track($$option.props?.${v.name} !== undefined ? $$option.props.${v.name} : ${wrapSequence(defaultExpr, v.initNode)});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`
         )
       )
     } else {
@@ -10637,7 +10973,7 @@ function emitProps(ctx) {
     // through a `$$set_` binding: FJS-D209 is that the child has no setter,
     // and one declared here for the compiler's own use is one the child can
     // spell. `export let` reuses its setter and needs no second mechanism.
-    if (defaultNeedsDeferring(v, ctx)) {
+    if (defaultNeedsDeferring(v)) {
       mod.head.push(
         xNode.raw(
           `const ${sigR} = $$runtime.track($$option.props?.${v.name});`
@@ -10648,11 +10984,11 @@ function emitProps(ctx) {
     const defaultExpr = v.initRaw ? rewriteExpr(v.initRaw, ctx.accessors) : 'undefined'
     mod.head.push(
       xNode.raw(
-        `const ${sigR} = $$runtime.track($$option.props?.${v.name} !== undefined ? $$option.props.${v.name} : ${defaultExpr});`
+        `const ${sigR} = $$runtime.track($$option.props?.${v.name} !== undefined ? $$option.props.${v.name} : ${wrapSequence(defaultExpr, v.initNode)});`
       )
     )
     }
-    const fallback = v.initRaw && !defaultNeedsDeferring(v, ctx)
+    const fallback = v.initRaw && !defaultNeedsDeferring(v)
       ? `, () => (${rewriteExpr(v.initRaw, ctx.accessors)})`
       : ''
     mod.head.push(
@@ -10672,7 +11008,7 @@ function emitProps(ctx) {
   Object.values(vars)
     .filter((v) => v.isProp && v.kind === 'var')
     .forEach((v) => {
-      if (defaultNeedsDeferring(v, ctx)) {
+      if (defaultNeedsDeferring(v)) {
         // Snapshot still means snapshot: step 5b runs before any effect, so the
         // value taken is the one the declarations were initialized with.
         mod.head.push(
@@ -10687,6 +11023,7 @@ function emitProps(ctx) {
           } : (${v.initRaw ?? 'undefined'});`
         )
       )
+      emitVarWatchProxy(ctx, v, mod.head)
       }
     })
 
@@ -10750,7 +11087,9 @@ function sortDeclarations(ctx) {
     for (const v of nonPropVars) {
       const refs = v.initNode ? collectRefs(v.initNode) : new Set()
       const named = [...refs].filter((r) => classNames.has(r))
-      if (named.length) classEdges.set(v.name, named)
+      // A function reads the class when it is called, so declaring it needs none.
+      if (named.length && isFunctionNode(v.initNode)) v.classRefs = named
+      else if (named.length) classEdges.set(v.name, named)
     }
   }
 
@@ -10800,6 +11139,10 @@ function asyncUpstream(vars, name) {
 
 /** Phase of emitScript: each declaration buffered as its own bucket of code. */
 function emitDeclarations(ctx, sorted) {
+  // A class goes last: its method bodies may name any variable here, and a name
+  // is rewritten by the accessor its declaration registers. Where the class is
+  // PLACED is `emitStatements`'s, by source position.
+  sorted = [...sorted.filter((v) => !v.classNode), ...sorted.filter((v) => v.classNode)]
   const { vars } = ctx.analysis
   const { module: mod, script } = ctx
   const raw = script.source
@@ -10905,7 +11248,8 @@ function emitDeclarations(ctx, sorted) {
         v.initNode?.type === 'AwaitExpression'
           ? raw.slice(v.initNode.argument.start, v.initNode.argument.end)
           : init
-      const rewrittenArg = rewriteExpr(argRaw, ctx.accessors)
+      const argNode = v.initNode?.type === 'AwaitExpression' ? v.initNode.argument : v.initNode
+      const rewrittenArg = rewriteExpr(argNode ? rewriteAssignments(argRaw, argNode, ctx) : argRaw, ctx.accessors)
       // Under the flag the server records the value and the client starts from
       // it. A load whose deps are tracked only by running it is left to run.
       const flagged = ctx.config?.hydratable && v.initNode && (!v.isDerived || v.deps.length)
@@ -10937,7 +11281,7 @@ function emitDeclarations(ctx, sorted) {
       // It re-derives on the triggers written in it, never on what a call's
       // body reads (`FJS-D2372`), spelled as a template binding is.
       const src = v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init
-      const acc = { ...ctx.accessors, [v.name]: `$$runtime.get(${v.name})` }
+      const acc = { ...ctx.accessors, [v.name]: `$$runtime.get(${v.name})`, ...patternAccessors(ctx, v) }
       const scope = scriptRuleScope(ctx)
       const ruled = scope && ruleBinding(ctx, src, (s) => rewriteExpr(s, acc), { scope, shadow: [v.name], warn: false })
       const rewrittenInit = ruled ? ruled.code : rewriteExpr(src, acc)
@@ -10949,7 +11293,10 @@ function emitDeclarations(ctx, sorted) {
       if (v.ruleStatic) {
         const once = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
         mod.code.push(xNode.raw(`const ${v.name} = $$runtime.untrack(() => (${once}));`))
-      } else mod.code.push(xNode.raw(`const ${v.name} = ${init};`))
+      } else {
+        const own = patternAccessors(ctx, v)
+        mod.code.push(xNode.raw(`const ${v.name} = ${own ? rewriteExpr(init, { ...ctx.accessors, ...own }) : wrapSequence(init, v.initNode)};`))
+      }
       if (ctx.config?.dev && v.destructured) {
         mod.code.push(xNode.raw(
           `$$runtime.warnDestructuredAccessors(${v.name}, ${JSON.stringify(v.destructured.keys)}, ${JSON.stringify(v.destructured.site)});`
@@ -10960,22 +11307,7 @@ function emitDeclarations(ctx, sorted) {
       // If this const has $: path watches, emit the proxy setup HERE (after the
       // declaration) to avoid TDZ crash. These are simple static proxies — no
       // re-proxy effect needed since const can't be reassigned.
-      const varPaths = ctx.localVarProxyPaths && Object.hasOwn(ctx.localVarProxyPaths, v.name) ? ctx.localVarProxyPaths[v.name] : null
-      if (varPaths?.length) {
-        mod.code.push(xNode.raw(`const $$proxy_${v.name} = $$runtime.watchProxy(${v.name});`))
-        ctx.accessors[v.name] = `$$proxy_${v.name}`
-        varPaths.forEach(({ sigVar, fireVar, dotPath }) => {
-          if (fireVar) {
-            mod.code.push(xNode.raw(`const [${sigVar}, ${fireVar}] = $$runtime.watchPath(${v.name}, '${dotPath}', '${v.name}');`))
-          } else {
-            mod.code.push(xNode.raw(`const [${sigVar}] = $$runtime.watchPath(${v.name}, '${dotPath}', '${v.name}');`))
-          }
-        })
-        const sigVars = varPaths.map(({ sigVar }) => sigVar)
-        mod.code.push(xNode.raw(
-          `$$runtime.createEffect(() => { ${sigVars.map(s => `${s}();`).join(' ')} });`
-        ))
-      }
+      emitVarWatchProxy(ctx, v, mod.code)
     } else if (v.kind === 'let') {
       const sigR = `$$sig_${v.name}`,
         sigW = `$$set_${v.name}`
@@ -10996,7 +11328,7 @@ function emitDeclarations(ctx, sorted) {
         // It re-derives on the names and paths written in its initializer and
         // nothing a helper's body reads (`FJS-D2373`), as a `$: expr` does. A
         // pattern's per-name members carry no node and read their holder.
-        const rewrittenInit = rewriteExpr(init, ctx.accessors)
+        const rewrittenInit = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
         const scope = v.initNode && scriptRuleScope(ctx)
         const derive = scope
           ? `() => { ${[...triggersOf(v.initNode, scope).triggers.values()].map((t) => rewriteExpr(pathRead(t.path), ctx.accessors) + '; ').join('')}return $$runtime.untrack(() => (${rewrittenInit})); }`
@@ -11008,8 +11340,11 @@ function emitDeclarations(ctx, sorted) {
       } else {
         // Plain let — snapshot at init, independent thereafter. A function in it
         // may write another `let`, as one held by a const may.
+        // Its own name is registered first: a callback it hands out may read it.
+        ctx.accessors[v.name] = `$$runtime.get(${sigR})`
+        ctx.setters[v.name] = sigW
         const rewrittenInit = rewriteExpr(v.initNode ? rewriteAssignments(init, v.initNode, ctx) : init, ctx.accessors)
-        mod.code.push(xNode.raw(`const ${sigR} = $$runtime.track(${rewrittenInit});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`))
+        mod.code.push(xNode.raw(`const ${sigR} = $$runtime.track(${wrapSequence(rewrittenInit, v.initNode)});\nconst ${sigW} = (v) => $$runtime.set(${sigR}, v);`))
         if (ctx.config?.dev) mod.code.push(xNode.raw(`$$runtime.__dev?.r(${sigR}, '${v.name}', 'let');`))
       }
 
@@ -11046,11 +11381,17 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
    */
   const _byName = new Map(sorted.map((v) => [v.name, v]))
   const _flushed = new Set()
-  const flushDecl = (v) => {
-    if (!v || _flushed.has(v)) return
-    _flushed.add(v)  // before recursing: a cycle is already reported above
+  const _walked = new Set()
+  // An arrow reads its names when it is called, so one that is only declared
+  // pulls none of them up. A declaration that uses it may call it at once, and
+  // then everything it reads has to exist.
+  const flushDecl = (v, called = !isFunctionNode(v?.initNode)) => {
+    if (!v || (called ? _walked : _flushed).has(v)) return
+    if (called) _walked.add(v)  // before recursing: a cycle is already reported above
     for (const dep of (classEdges.get(v.name) || [])) flushDecl(_byName.get(dep))
-    for (const dep of (v.deps || [])) flushDecl(_byName.get(dep))
+    if (called) for (const dep of [...(v.classRefs || []), ...(v.deps || []), ...(v.fnRefs || [])]) flushDecl(_byName.get(dep), true)
+    if (_flushed.has(v)) return
+    _flushed.add(v)
     for (const n of declBuckets.get(v) || []) mod.code.push(n)
   }
   // Anything with no statement of its own in `ast.body` — a synthetic
@@ -11128,15 +11469,23 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
       for (const d of node.declarations) {
         if (d.id.type === 'Identifier') continue
         const patches = []
+        const read = (n) => patches.push({ start: n.start, end: n.end, replacement: rewriteExpr(raw.slice(n.start, n.end), ctx.accessors) })
         const walk = (p, shorthand) => {
           const id = p?.type === 'AssignmentPattern' ? p.left : p
           if (!p) return
           if (taken(id)) {
             patches.push({ start: p.start, end: p.end, replacement: `${shorthand ? `${id.name}: ` : ''}$$taken_${id.name}` })
           } else if (p.type === 'ObjectPattern') {
-            for (const prop of p.properties) if (prop.type === 'Property') walk(prop.value, prop.shorthand)
+            for (const prop of p.properties) {
+              if (prop.type !== 'Property') continue
+              if (prop.computed) read(prop.key)
+              walk(prop.value, prop.shorthand)
+            }
           } else if (p.type === 'ArrayPattern') {
             for (const el of p.elements) walk(el)
+          } else if (p.type === 'AssignmentPattern') {
+            read(p.right)
+            walk(p.left)
           }
         }
         walk(d.id)
@@ -11205,13 +11554,17 @@ function emitStatements(ctx, { sorted, classEdges, emittedClassStarts, declBucke
       const [msN, fnN, optsN] = _timer.call.arguments
       let opts = ''
       if (optsN?.type === 'ObjectExpression') {
-        const props = optsN.properties.map((p) => {
-          if (p.type === 'SpreadElement') return `...${part(p.argument)}`
-          const keySrc = p.computed ? `[${part(p.key)}]` : raw.slice(p.key.start, p.key.end)
-          if (p.method || p.kind !== 'init') return raw.slice(p.start, p.end)
-          const name = p.computed ? null : (p.key.name ?? p.key.value)
-          const value = part(p.value)
-          return name === 'key' || name === 'when' ? `${keySrc}: () => (${value})` : `${keySrc}: ${value}`
+        // Rewritten whole and then taken apart: a method (`when() { … }`) is no
+        // expression once it is cut out of the literal.
+        const src = `(${part(optsN)})`
+        const props = parseExpression(src).properties.map((p) => {
+          const text = src.slice(p.start, p.end)
+          const name = p.type === 'SpreadElement' || p.computed ? null : (p.key.name ?? p.key.value)
+          if (name !== 'key' && name !== 'when') return text
+          const value = src.slice(p.value.start, p.value.end)
+          if (p.kind === 'get') return `${name}: () => (function ${value})()`
+          if (p.method) return `${name}: () => (function ${value})`
+          return `${name}: () => (${value})`
         })
         opts = `, { ${props.join(', ')} }`
       } else if (optsN) {
@@ -11316,6 +11669,7 @@ export function emitScript(ctx) {
 
   // The template is compiled after this, against the same map.
   ctx.scriptAccessors = { ...ctx.accessors }
+  if (ctx.accessors[READONLY_PROPS]) ctx.accessors[READONLY_PROPS].bound = (name) => templateBinds(ctx, name)
 }
 
 /**
@@ -11659,9 +12013,25 @@ function templateScope(ctx) {
  * the script left is a template binding.
  */
 function templateBinds(ctx, name) {
+  // A {@const} over nothing reactive has no accessor to tell it by.
+  if (ctx._plainConsts?.includes(name)) return true
   const script = ctx.scriptAccessors
   if (!script || !Object.hasOwn(ctx.accessors, name)) return false
   return !Object.hasOwn(script, name) || ctx.accessors[name] !== script[name]
+}
+
+/** Whether a block binds `name` to something other than the snippet declared under it. */
+export const shadowsSnippet = (ctx, name) =>
+  templateBinds(ctx, name) && ctx.accessors[name] !== `$$snippet_${name}`
+
+/** Whether the script or the module declares or imports `name`, reactive or not. */
+export function scriptBinds(ctx, name) {
+  if (ctx.analysis?.vars?.[name] || moduleScopeNames(ctx).has(name)) return true
+  return (ctx.script?.ast?.body ?? []).some((n) => {
+    const d = n.type === 'ExportNamedDeclaration' ? n.declaration : n
+    if (d?.type === 'VariableDeclaration') return patternBindingNames(d.declarations.map((x) => x.id)).includes(name)
+    return d?.id?.name === name
+  })
 }
 
 /** The rule's scope as the script reads it: a name nobody declared is a global. */
@@ -11734,7 +12104,7 @@ function boundaryCalls(node, raw, renderTag, marks = null) {
   let ok = true
   let n$ = 0
   const fail = () => { ok = false; return '' }
-  const keyOf = (m) => (m.computed ? gen(m.property, false) : `'${m.property.name}'`)
+  const keyOf = (m) => (m.computed ? whole(m.property) : `'${m.property.name}'`)
   // `x?.rest` as `x == null ? undefined : x.rest`, `x` evaluated once.
   const guard = (code, rest) => {
     const v = `$$c${n$++}`
@@ -11748,12 +12118,12 @@ function boundaryCalls(node, raw, renderTag, marks = null) {
     let at = q.start
     for (const e of q.expressions) { strings += raw.slice(at, e.start) + '0'; at = e.end }
     strings = `((s) => s)${strings}${raw.slice(at, q.end)}`
-    const holes = q.expressions.map((e) => gen(e, false))
+    const holes = q.expressions.map((e) => whole(e))
     const t = n.tag
     if (isFunctionNode(t) || t.type === 'Super') return fail()
-    if (t.type !== 'MemberExpression') return calling(t, gen(t, false), [strings, ...holes])
+    if (t.type !== 'MemberExpression') return calling(t, whole(t), [strings, ...holes])
     if (t.property.type === 'PrivateIdentifier' || t.object.type === 'Super') return fail()
-    return method(t, t.object, gen(t.object, false), keyOf(t), [strings, ...holes])
+    return method(t, t.object, whole(t.object), keyOf(t), [strings, ...holes])
   }
   // An import's call is spelled so a dev runtime can see what its body read;
   // `ref` is the source node the code stands for, the import's name or not.
@@ -11777,7 +12147,7 @@ function boundaryCalls(node, raw, renderTag, marks = null) {
   const chain = (n) => {
     const { base, links } = chainLinks(n)
     if (base.type === 'Super' || isFunctionNode(base) || base.type === 'ImportExpression') return fail()
-    const head = gen(base, false)
+    const head = whole(base)
     // The receiver is the chain's base only at the first link, guarded or not.
     const on = (i) => (i === 0 ? base : links[i - 1])
     const from = (code, i, guarded) => {
@@ -11788,20 +12158,26 @@ function boundaryCalls(node, raw, renderTag, marks = null) {
         if (l.property.type === 'PrivateIdentifier') return fail()
         const call = links[i + 1]
         const key = keyOf(l)
-        if (!call.optional) return from(method(l, on(i), code, key, call.arguments.map((a) => gen(a, false))), i + 2, false)
+        if (!call.optional) return from(method(l, on(i), code, key, call.arguments.map((a) => whole(a))), i + 2, false)
         // `a.b?.(c)`: the method is looked up once, as `callMethod` would,
         // and called on its receiver only when it is there.
         const r = `$$c${n$++}`
-        return `((${r}) => ${guard(`$$runtime.untrack(() => ${r}[${key}])`, (f) =>
-          from(method(l, on(i), f, `'call'`, [r, ...call.arguments.map((a) => gen(a, false))]), i + 2, false))})(${code})`
+        // A computed key is read out here, where it is tracked.
+        const k = l.computed ? `$$c${n$++}` : key
+        const [params, given] = l.computed ? [`${r}, ${k}`, `${code}, ${key}`] : [r, code]
+        return `((${params}) => ${guard(`$$runtime.untrack(() => ${r}[${k}])`, (f) =>
+          from(method(l, on(i), f, `'call'`, [r, ...call.arguments.map((a) => whole(a))]), i + 2, false))})(${given})`
       }
-      if (l.type === 'CallExpression') return from(calling(on(i), code, l.arguments.map((a) => gen(a, false))), i + 1, false)
-      const step = l.computed ? `${code}[${gen(l.property, false)}]` : `${code}.${l.property.type === 'PrivateIdentifier' ? '#' : ''}${l.property.name}`
+      if (l.type === 'CallExpression') return from(calling(on(i), code, l.arguments.map((a) => whole(a))), i + 1, false)
+      const step = l.computed ? `${code}[${whole(l.property)}]` : `${code}.${l.property.type === 'PrivateIdentifier' ? '#' : ''}${l.property.name}`
       return from(step, i + 1, false)
     }
     // A parenthesized base loses its parentheses in the node's range.
     return from(base.type === 'Identifier' || base.type === 'ThisExpression' ? head : `(${head})`, 0, false)
   }
+  // The parentheses of `(n, k)` are outside its range, and written into a call
+  // without them it is two arguments.
+  const whole = (n) => wrapSequence(gen(n, false), n)
   const gen = (n, top) => {
     if (!ok) return ''
     if (isFunctionNode(n)) return raw.slice(n.start, n.end)
@@ -11810,15 +12186,15 @@ function boundaryCalls(node, raw, renderTag, marks = null) {
     if (n.type === 'ChainExpression' && !(top && renderTag) && chainLinks(n).links.some((l) => l.type === 'CallExpression')) return chain(n)
     if (n.type === 'NewExpression') {
       if (isFunctionNode(n.callee)) return fail()
-      return `$$runtime.construct(${[gen(n.callee, false), ...n.arguments.map((a) => gen(a, false))].join(', ')})`
+      return `$$runtime.construct(${[whole(n.callee), ...n.arguments.map((a) => whole(a))].join(', ')})`
     }
     if (n.type === 'CallExpression' && !(top && renderTag)) {
       const c = n.callee
       if (isFunctionNode(c) || c.type === 'Super' || c.type === 'ImportExpression') return fail()
-      const args = n.arguments.map((a) => gen(a, false))
-      if (c.type !== 'MemberExpression') return calling(c, gen(c, false), args)
+      const args = n.arguments.map((a) => whole(a))
+      if (c.type !== 'MemberExpression') return calling(c, whole(c), args)
       if (c.property.type === 'PrivateIdentifier' || c.object.type === 'Super') return fail()
-      return method(c, c.object, gen(c.object, false), keyOf(c), args)
+      return method(c, c.object, whole(c.object), keyOf(c), args)
     }
     let out = ''
     let at = n.start
@@ -12067,13 +12443,17 @@ function _collectHandlers(body, out = []) {
  * for a mutating method, `member` for a property write, whose `prop` is the
  * name it ends in (null for a computed or element key); `fn` is the function
  * it sits in, for RULE 43's `x = x` in the same function; `own` is a
- * handler's element's other attributes (see `_collectHandlers`).
+ * handler's element's other attributes (see `_collectHandlers`), and `within`
+ * the functions `fn` runs inside as a `forEach` or `map` callback.
  */
 function _laterWrites(ctx) {
   const out = []
   let own = null
   let at = null
-  const push = (w, n) => out.push({ ...w, own, at: at ?? ctx.script?.posOf?.(n.start) })
+  const push = (w, n) => out.push({ ...w, within: runsIn.get(w.fn), own, at: at ?? ctx.script?.posOf?.(n.start) })
+  // The function a callback runs inside, for one handed to `forEach` or `map`:
+  // an `x = x` after that call follows the callback's own writes.
+  const runsIn = new Map()
   const visitFn = (n, shadow, fn, where) => {
     const inner = new Set([...shadow, ...declaredIn(n)])
     for (const p of n.params) visit(p, inner, n, where)
@@ -12091,6 +12471,8 @@ function _laterWrites(ctx) {
         const sp = staticPath(t)
         if (sp && !shadow.has(sp.root)) push({ name: sp.root, path: sp.path, how: 'member', prop: staticKey(t), fn, where }, n)
       }
+      if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && EAGER_CALLBACK_METHODS.has(n.callee.property.name))
+        for (const a of n.arguments) if (isFnLiteral(a)) runsIn.set(a, [fn, ...(runsIn.get(fn) ?? [])])
       if (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && !n.callee.computed && MUTATORS.has(n.callee.property.name)) {
         const obj = n.callee.object
         const sp = obj.type === 'Identifier' ? { root: obj.name, path: obj.name } : obj.type === 'MemberExpression' ? staticPath(obj) : null
@@ -12231,7 +12613,7 @@ function warnUnseenWrites(ctx) {
     if (v.kind !== 'let' || v.isProp || v.isAsync || v.isContextConsume || watchedRoots.has(v.name) || refs.has(v.name)) continue
     if (!readers.has(v.name)) continue
     for (const w of writes) {
-      if (w.name !== v.name || w.how === '=' || reassigns(w.fn, v.name)) continue
+      if (w.name !== v.name || w.how === '=' || [w.fn, ...(w.within ?? [])].some((fn) => reassigns(fn, v.name))) continue
       const shown = readerOf(v.name, w.how === 'member' ? w.prop : null, w.own)
       if (!shown) continue
       const n = v.name
@@ -12346,10 +12728,21 @@ const VERDICT_TAG = /^([ \t]*)\/\*\$\$(live|once)\*\//
 function _isCompleteBindLine(line) {
   if (!/;\s*$/.test(line)) return false
   let ticks = 0
+  let depth = 0
   for (let i = 0; i < line.length; i++) {
-    if (line[i] === '`' && line[i - 1] !== '\\') ticks++
+    const c = line[i]
+    if (c === '`' && line[i - 1] !== '\\') ticks++
+    else if (c === '(' || c === '{') depth++
+    else if (c === ')' || c === '}') depth--
   }
-  return ticks % 2 === 0
+  if (ticks % 2) return false
+  // A quoted backtick makes the count even on a line whose literal is still
+  // open, and a quoted bracket unbalances one that is whole.
+  if (!depth && !(ticks && /['"]/.test(line))) return true
+  try {
+    acorn.parse(line, { ecmaVersion: 'latest', sourceType: 'module' })
+    return true
+  } catch { return false } // the statement runs on to a later line
 }
 
 /**
@@ -12682,11 +13075,11 @@ function _domHasInteractivity(node) {
     }
   }
 
-  // Recurse into children and body
-  if (_domHasInteractivity(node.children)) return true
-  if (_domHasInteractivity(node.body))     return true
-
-  return false
+  // A block keeps its branches under its own keys, and `parts` is a list for
+  // {#if} and an object for {#await}.
+  const { parts } = node
+  const branches = Array.isArray(parts) ? parts.map((p) => p?.body) : [parts?.main, parts?.then, parts?.catch]
+  return [node.children, node.body, node.mainBlock, node.elseBlock, node.elsePart, ...branches].some(_domHasInteractivity)
 }
 
 /**
@@ -12699,15 +13092,18 @@ function _domHasInteractivity(node) {
  *
  * The block is replaced by the same number of blank lines rather than deleted,
  * so every line number in a warning still points at the line the author wrote.
+ * `cut` is how far every offset past it then falls short of the author's.
  *
  * @returns {{ body: string, frontmatter: object|undefined }}
  */
 function stripFrontmatter(source) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/.exec(source)
+  // The empty block is its own form: without it, `---` twice ran on to the
+  // next `---` in the page and took the markup between them.
+  const match = /^---\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*\r?\n?)/.exec(source)
   if (!match) return { body: source, frontmatter: undefined }
 
   const fm = {}
-  for (const line of match[1].split(/\r?\n/)) {
+  for (const line of (match[1] ?? '').split(/\r?\n/)) {
     const colon = line.indexOf(':')
     if (colon === -1) continue
     const key = line.slice(0, colon).trim()
@@ -12715,8 +13111,26 @@ function stripFrontmatter(source) {
   }
 
   const blanks = match[0].split('\n').length - 1
-  return { body: '\n'.repeat(blanks) + source.slice(match[0].length), frontmatter: fm }
+  return { body: '\n'.repeat(blanks) + source.slice(match[0].length), frontmatter: fm, cut: match[0].length - blanks }
 }
+
+// `Map.mesa` emitted as `function Map` hides the global from its own script and
+// from emitted code: `new Map()` there built the component, for ever.
+const GLOBAL_OBJECTS = new Set([
+  'Array', 'BigInt', 'Boolean', 'Date', 'Error', 'Function', 'Intl', 'JSON', 'Map', 'Math', 'Number',
+  'Object', 'Promise', 'Proxy', 'RangeError', 'Reflect', 'RegExp', 'Set', 'String', 'Symbol',
+  'SyntaxError', 'TypeError', 'URL', 'URLSearchParams', 'WeakMap', 'WeakRef', 'WeakSet',
+])
+
+// These are ordinary component names as well, so one is only given up where the
+// file uses it as the global.
+const GLOBAL_LOOKALIKES = new Set([
+  'Audio', 'Blob', 'Comment', 'CustomEvent', 'Document', 'Element', 'Event', 'File', 'FormData', 'Headers',
+  'History', 'Image', 'Location', 'Node', 'Notification', 'Option', 'Range', 'Request', 'Response', 'Selection',
+  'Text', 'Worker',
+])
+const usesAsGlobal = (source, name) =>
+  new RegExp(String.raw`(?:\b(?:new|instanceof)\s+${name}\b)|(?<![\w$.</])${name}\s*[.(]`).test(source ?? '')
 
 function safeComponentIdent(name, ctx) {
   // A JS identifier may not START with a digit, and the character sweep that
@@ -12727,11 +13141,12 @@ function safeComponentIdent(name, ctx) {
   // wrote. That is Invariant 15's exact shape, and `404.mesa` is the ordinary
   // name for a static site's not-found page rather than an odd one.
   if (/^[0-9]/.test(name)) name = `_${name}`
-  if (!RESERVED_WORDS.has(name) && !moduleScopeNames(ctx).has(name)) return name
+  const taken = (n) => RESERVED_WORDS.has(n) || moduleScopeNames(ctx).has(n) || GLOBAL_OBJECTS.has(n)
+  if (!taken(name) && !(GLOBAL_LOOKALIKES.has(name) && usesAsGlobal(ctx.source, name))) return name
   // Deterministic, and still legible in a stack trace: `new` → `new_Component`.
   let candidate = `${name}_Component`
   let n = 2
-  while (RESERVED_WORDS.has(candidate) || moduleScopeNames(ctx).has(candidate)) {
+  while (taken(candidate)) {
     candidate = `${name}_Component${n++}`
   }
   return candidate
@@ -12813,7 +13228,15 @@ function createCompileContext(source, config) {
   // open the line — is worthless if an app has to know to ask for it.
   if (config.loc === undefined) config.loc = !!config.dev
 
-  const _locate = config.loc ? makeLocator(source) : null
+  // `writtenIn` is the file a generated template stands for, `at(offset)` a
+  // place in this source as one in that file; `compileMd` hands it over.
+  const { writtenIn } = config
+  const _locatorOf = () => {
+    if (!writtenIn) return makeLocator(source)
+    const locate = makeLocator(writtenIn.source)
+    return (index) => locate(writtenIn.at(index))
+  }
+  const _locate = config.loc ? _locatorOf() : null
   let _diagLocate = null
   const _locFile = locFileOf(config)
 
@@ -12841,7 +13264,7 @@ function createCompileContext(source, config) {
      */
     posOf(index) {
       if (index == null) return null
-      _diagLocate ??= makeLocator(source)
+      _diagLocate ??= _locatorOf()
       const { line, column } = _diagLocate(index)
       return `${_locFile || '<mesa>'}:${config.locLines?.[line - 1] ?? line}:${column}`
     },
@@ -12849,6 +13272,7 @@ function createCompileContext(source, config) {
     // own frontmatter parser (Sierra's scanner does) is unaffected; a caller
     // that has only the compiled ctx can now see what the file declared.
     frontmatter: _fm.frontmatter,
+    frontmatterCut: _fm.cut ?? 0,
     source,
 
     buildBlock: function (...a) {
@@ -13001,6 +13425,7 @@ function collectBlocks(ctx) {
     for (const a of node.attributes ?? []) {
       if (!['lang', 'language', 'type'].includes(a.name)) continue
       const v = String(a.value ?? '')
+      if (!v) continue
       if (v.includes('javascript') || v.includes('ecmascript')) continue
       throw new Error(
         `<script ${a.name}="${v}"> — Mesa compiles JavaScript only, and this block ` +
@@ -13044,7 +13469,8 @@ function collectBlocks(ctx) {
       try {
         ast = acorn.parse(moduleSrc, { sourceType: 'module', ecmaVersion: 'latest' })
       } catch { ast = null }
-      if (ast?.body.some((n) => n.type === 'ExportDefaultDeclaration')) {
+      const asDefault = (s) => (s.exported.name ?? s.exported.value) === 'default'
+      if (ast?.body.some((n) => n.type === 'ExportDefaultDeclaration' || (n.exported && asDefault(n)) || n.specifiers?.some((s) => s.exported && asDefault(s)))) {
         throw new Error(
           `<script module> cannot 'export default' — the component is the module's ` +
           `default export. Give it a name: 'export const x = …'.` +
@@ -13667,6 +14093,8 @@ async function assembleOutput(ctx, hook) {
   // so the compiler cannot read them itself without answering in coordinates
   // nobody else uses. `stripSourceMarks` is exported for that caller.
   if (!config.sourceMarks) ctx.result = stripSourceMarks(ctx.result)
+  else if (config.writtenIn) ctx.result = ctx.result.replace(MARK, (_, at) => mark(config.writtenIn.at(+at)))
+  else if (ctx.frontmatterCut) ctx.result = ctx.result.replace(MARK, (_, at) => mark(+at + ctx.frontmatterCut))
 
   await hook('build')
 }
@@ -13752,8 +14180,11 @@ export const PRESERVE_WHITESPACE = new Set(['pre', 'textarea'])
  * whitespace is JavaScript — `{a.split('  ')}` — so it is copied as written. In
  * Markdown prose (`pathOnly`) a `{…}` holding whitespace is text, not an expression.
  */
+// HTML's own white space. A no-break or an ideographic space is a character.
+const HTML_SPACE = /[ \t\n\r\f]+/g
+
 function collapseText(text, pathOnly) {
-  if (pathOnly) return text.replace(/\s+/g, ' ')
+  if (pathOnly) return text.replace(HTML_SPACE, ' ')
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -13761,10 +14192,10 @@ function collapseText(text, pathOnly) {
     if (open < 0) break
     let end
     try { end = scanExpression(text, open) } catch { break }   // parseText reports it
-    out += text.slice(i, open).replace(/\s+/g, ' ') + text.slice(open, end)
+    out += text.slice(i, open).replace(HTML_SPACE, ' ') + text.slice(open, end)
     i = end
   }
-  return out + text.slice(i).replace(/\s+/g, ' ')
+  return out + text.slice(i).replace(HTML_SPACE, ' ')
 }
 
 function compactDOM(dom, full, pathOnly) {
@@ -13784,7 +14215,7 @@ function compactDOM(dom, full, pathOnly) {
       // wrapped paragraph in every .mesa file, with nothing wrong-looking in
       // the source. Collapse to a single space, which is what HTML says a run
       // of whitespace means.
-      else if (n.value.trim()) n.value = collapseText(n.value, pathOnly)
+      else if (/[^ \t\n\r\f]/.test(n.value)) n.value = collapseText(n.value, pathOnly)
       // Whitespace-only nodes keep the old rule exactly: a newline run goes
       // (that is the indentation between block elements), a bare space between
       // two inline elements stays. The DOM traversal counts these nodes, so
@@ -13916,7 +14347,8 @@ export function mesaRollup(options = {}) {
         const ctx = await compileSource(code, { ...opts, filename: id })
         let js = ctx.result
         if (ctx.css?.result) {
-          const cssId = id.replace(/[^\w.\-]/g, '') + '.css'
+          // The hash keeps `/a/b.mesa` and `/ab.mesa` apart once the slashes go.
+          const cssId = `${id.replace(/[^\w.\-]/g, '')}.${cssHash(id)}.css`
           cssCache[cssId] = ctx.css.result
           js += `\nimport '${cssId}';`
         }

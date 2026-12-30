@@ -1352,7 +1352,7 @@ describe('create-allow-blind-to-a-read-ruled-parent', () => {
     const sys = db.asSystem()
     await sys.repository.create({ data: { id: 78, ownerId: 1 } })
     await sys.workflowJob.create({ data: { id: 5, runnerId: 9 } })
-    await expect(db.$setAuth({ id: 2, runnerId: 9 }).commitStatus.create({ data: { id: 1, repositoryId: 78, jobId: 5 } }))
+    await expect(db.$setAuth({ id: 2, runnerId: 9 }).commitStatus.create({ data: { id: 1, repositoryId: 78, jobId: 5 }, system: ['id'] }))
       .rejects.toThrow(/repositoryId 78 names no Repository/)
     db.$close()
   })

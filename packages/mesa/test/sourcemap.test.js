@@ -39,20 +39,20 @@ describe('what gets a mapping', () => {
 
   it('nothing, when the line appears twice in the source', () => {
     const line = `  callTheThing(value)\n`
-    expect(map(line + line, `a\n${line}b\n`)).toBeNull()
+    expect(map(line + line, `a\n${line}b\n`).mappings).toBe('')
   })
 
   it('nothing, when the line appears twice in the output', () => {
     const line = `  callTheThing(value)`
-    expect(map(line, `${line}\n${line}\n`)).toBeNull()
+    expect(map(line, `${line}\n${line}\n`).mappings).toBe('')
   })
 
   it('nothing for punctuation and short lines', () => {
-    expect(map('  }\n  })\n', '  }\n  })\n')).toBeNull()
+    expect(map('  }\n  })\n', '  }\n  })\n').mappings).toBe('')
   })
 
   it('nothing for a comment', () => {
-    expect(map('  // an explanatory remark\n', 'x\n  // an explanatory remark\n')).toBeNull()
+    expect(map('  // an explanatory remark\n', 'x\n  // an explanatory remark\n').mappings).toBe('')
   })
 
   it('one mapping per generated line, in ascending order', () => {
@@ -94,13 +94,13 @@ describe('a declaration that was REWRITTEN still maps', () => {
     // declaration tier refuses them too. The wrong answer here is a mapping.
     const src = 'let thing = 0\nlet thing = 0'
     const gen = 'const $$sig_thing = $$runtime.track(0)\nconst $$sig_thing = $$runtime.track(0)'
-    expect(buildSourceMap(src, gen, '/T.mesa')).toBeNull()
+    expect(buildSourceMap(src, gen, '/T.mesa').mappings).toBe('')
   })
 
   it('a name with two generated declaration sites maps to neither', () => {
     const src = 'let thing = 0'
     const gen = 'const $$sig_thing = $$runtime.track(0)\nconst $$sig_thing = $$runtime.track(1)'
-    expect(buildSourceMap(src, gen, '/T.mesa')).toBeNull()
+    expect(buildSourceMap(src, gen, '/T.mesa').mappings).toBe('')
   })
 
   it('an import survives the semicolon the emitter adds', async () => {

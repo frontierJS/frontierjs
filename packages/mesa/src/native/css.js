@@ -52,11 +52,18 @@ export function unwrapGlobal(s) {
   let out = '', i = 0
   for (let at; (at = s.indexOf(':global(', i)) !== -1;) {
     let j = at + 8, depth = 1
+    let list = false, quote = null
     for (; j < s.length && depth; j++) {
-      if (s[j] === '(') depth++
-      else if (s[j] === ')') depth--
+      if (quote) { if (s[j] === '\\') j++; else if (s[j] === quote) quote = null }
+      else if (s[j] === '"' || s[j] === "'") quote = s[j]
+      else if (s[j] === '(' || s[j] === '[') depth++
+      else if (s[j] === ')' || s[j] === ']') depth--
+      else if (s[j] === ',' && depth === 1) list = true
     }
-    out += s.slice(i, at) + s.slice(at + 8, depth ? j : j - 1)
+    const inner = s.slice(at + 8, depth ? j : j - 1)
+    const alone = !s.slice(0, at).trim() && !s.slice(j).trim()
+    // Written bare, the rest of the selector would join only the item beside it.
+    out += s.slice(i, at) + (list && !alone ? `:is(${inner})` : inner)
     i = j
   }
   return out + s.slice(i)

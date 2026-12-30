@@ -87,7 +87,7 @@ function holdsHandle(n, isHandle, plainCall = () => false) {
     case 'ConditionalExpression': return holds(n.consequent) || holds(n.alternate)
     case 'LogicalExpression': return holds(n.left) || holds(n.right)
     case 'Identifier': return isHandle(n.name)
-    case 'MemberExpression': { const sp = staticPath(n); return sp ? isHandle(sp.root) : holds(n.object) }
+    case 'MemberExpression': { const sp = staticPath(n); return sp ? isHandle(sp.root, true) : holds(n.object) }
     case 'ObjectExpression': return n.properties.some((p) => p.kind === 'get')
     default: return false
   }
@@ -123,6 +123,61 @@ function returnsPlainObject(fn, holds) {
 }
 
 /**
+ * `isHandle` as the body of `fn` sees it for one `call`: a parameter holds what
+ * the call hands it and a local what it is given, so `const p = presence();
+ * return { here: p }` and `box(presence())` both hold one. A name that is
+ * filled in a way not read here is taken to hold one. A field read off such a
+ * name (`{ x: m.x }`) is a value copied out, and holds none.
+ */
+function handlesInside(fn, call, isHandle, plainCall) {
+  const filled = new Map()
+  const fill = (name, node, outer = false) => filled.set(name, [...(filled.get(name) ?? []), { node, outer }])
+  const bind = (id, node, outer) => {
+    if (id.type === 'AssignmentPattern') { bind(id.left, node, outer); bind(id.left, id.right); return }
+    if (id.type === 'Identifier') { fill(id.name, node, outer); return }
+    for (const name of patternNames(id)) fill(name, node?.type === 'ObjectExpression' ? null : node, outer)
+  }
+  const spread = call.arguments.findIndex((a) => a.type === 'SpreadElement')
+  fn.params.forEach((p, i) => {
+    if (p.type === 'RestElement' || (spread !== -1 && i >= spread)) for (const name of patternNames(p)) fill(name, null)
+    else bind(p, call.arguments[i], true)
+  })
+  const visit = (n) => {
+    if (!n || typeof n.type !== 'string') return
+    if (n.type === 'FunctionDeclaration' && n.id) fill(n.id.name, null)
+    if (isFunction(n)) return
+    if (n.type === 'VariableDeclarator') bind(n.id, n.init ?? undefined)
+    if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier' && filled.has(n.left.name)) fill(n.left.name, n.right)
+    if (n.type === 'ForOfStatement' && n.left.type === 'VariableDeclaration') bind(n.left.declarations[0].id, n.right)
+    if (n.type === 'CatchClause' && n.param) for (const name of patternNames(n.param)) fill(name, null)
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end') continue
+      const c = n[k]
+      if (Array.isArray(c)) c.forEach(visit)
+      else if (c && typeof c.type === 'string') visit(c)
+    }
+  }
+  visit(fn.body)
+
+  const asking = new Set()
+  const holdsAny = (n, sees) => {
+    if (n.type === 'ObjectExpression') return n.properties.some((p) => p.kind === 'get' || holdsAny(p.value ?? p.argument, sees))
+    if (n.type === 'ArrayExpression') return n.elements.some((e) => e && holdsAny(e, sees))
+    return holdsHandle(n, sees, plainCall)
+  }
+  const inside = (name, field = false) => {
+    if (!filled.has(name)) return isHandle(name, field)
+    if (field) return false
+    if (asking.has(name)) return false
+    asking.add(name)
+    try {
+      return filled.get(name).some(({ node, outer }) => node === null || (node !== undefined && holdsAny(node, outer ? isHandle : inside)))
+    } finally { asking.delete(name) }
+  }
+  return inside
+}
+
+/**
  * The names a function literal or body declares for itself: its parameters,
  * and every `var`, `let`, `const`, `function` and `class` inside it, block
  * scope flattened. Flattening can only hide a trigger behind a same-named
@@ -155,7 +210,7 @@ export function declaredIn(fn) {
  * directly in it. A nested block's own names are its own, so a read outside
  * that block still reaches the component's.
  */
-function scopeNames(body, names = new Set()) {
+export function scopeNames(body, names = new Set()) {
   const vars = (n) => {
     if (!n || typeof n.type !== 'string' || isFunction(n) || n.type === 'StaticBlock') return
     if (n.type === 'VariableDeclaration' && n.kind === 'var') for (const d of n.declarations) patternNames(d.id, names)
@@ -175,27 +230,29 @@ function scopeNames(body, names = new Set()) {
 }
 
 /** The names in scope throughout a function: its parameters, its own name and its body's scope. */
-function functionNames(fn) {
+export function functionNames(fn) {
   const names = new Set()
   for (const p of fn.params ?? []) patternNames(p, names)
   if (fn.type === 'FunctionExpression' && fn.id) names.add(fn.id.name)
   return fn.body.type === 'BlockStatement' ? scopeNames(fn.body.body, names) : names
 }
 
-/** `a.b['c']` as `{ root, path }`, the path ending before the first computed key that is not a literal. */
+/**
+ * `a.b['c']` as `{ root, path, exact }`, the path ending before the first
+ * computed key that is not a literal; `exact` when no such key cut it short.
+ */
 export function staticPath(n) {
   const segs = []
   let cur = n
-  let cut = false
+  let exact = true
   while (cur.type === 'MemberExpression') {
-    if (cur.computed && cur.property.type !== 'Literal') { segs.length = 0; cut = true }
-    else if (!cut) segs.unshift(cur.computed ? String(cur.property.value) : cur.property.name)
-    else segs.length = 0
+    if (cur.computed && cur.property.type !== 'Literal') { segs.length = 0; exact = false }
+    else segs.unshift(cur.computed ? String(cur.property.value) : cur.property.name)
     cur = cur.object
     if (cur.type === 'ChainExpression') cur = cur.expression
   }
   if (cur.type !== 'Identifier') return null
-  return { root: cur.name, path: [cur.name, ...segs].join('.') }
+  return { root: cur.name, path: [cur.name, ...segs].join('.'), exact }
 }
 
 /**
@@ -408,7 +465,6 @@ export function triggersOf(node, scope, opts = {}) {
       const obj = c.object.type === 'ChainExpression' ? c.object.expression : c.object
       if (c.computed) walk(c.property, shadow, inArrow)
       if (obj.type === 'Identifier') readName(obj.name, shadow, inArrow, true)
-      else if (obj.type === 'MemberExpression') { if (!readPath(obj, shadow, inArrow)) walk(obj, shadow, inArrow) }
       else walk(obj, shadow, inArrow)
       if (!isRender) calls.push({ name: '.' + (c.computed ? '[]' : c.property.name), kind: 'member', inArrow, later: isLater() })
     } else if (isFunction(c)) {
@@ -693,13 +749,18 @@ export function ruleScope(ast, vars, watched, importedNames, moduleNames = [], t
   // A function whose literal calls itself is asked again before it is
   // answered; not plain, so the recursion ends and a handle is never lost.
   const asking = new Set()
-  const plainCall = (call) => {
+  const plainCallIn = (sees) => (call) => {
     if (call.callee.type !== 'Identifier' || call.optional) return false
     const fn = localFunction(call.callee.name)
     if (!fn || fn.async || fn.generator || asking.has(fn)) return false
     asking.add(fn)
-    try { return returnsPlainObject(fn, (x) => holdsHandle(x, isHandle, plainCall)) } finally { asking.delete(fn) }
+    try {
+      const plainCall = plainCallIn(sees)
+      const inside = handlesInside(fn, call, sees, plainCall)
+      return returnsPlainObject(fn, (x) => holdsHandle(x, inside, plainCallIn(inside)))
+    } finally { asking.delete(fn) }
   }
+  const plainCall = plainCallIn(isHandle)
   for (const v of Object.values(vars)) {
     // An `export var` is a prop read once, at mount: a snapshot, as any `var`.
     if (v.isProp) { kinds.set(v.name, v.kind === 'var' ? 'var' : 'prop'); continue }
@@ -751,23 +812,32 @@ export function watchedImportPaths(analysis, importedNames) {
  * Where each of `paths` is read in the expression, outside every function
  * literal: `[{ start, end, path }]`, the longest read at each site. The
  * emitter reads such a path once, tracked, and hands the value in, so a
- * getter behind it does not run a second time inside the untracked value.
+ * getter behind it does not run a second time inside the untracked value. A
+ * method is left where it is called, since its receiver is its `this`, and so
+ * is a path past a `?.` that the chain reads on from: handed in by itself, the
+ * rest of the chain no longer stops at a nullish link.
  */
 export function pathSites(node, paths) {
   const want = new Set(paths)
   const out = []
-  const visit = (n) => {
+  const guarded = (n) => {
+    for (let c = n; c.type === 'MemberExpression' || c.type === 'CallExpression'; c = c.object ?? c.callee) if (c.optional) return true
+    return false
+  }
+  const visit = (n, parent) => {
     if (!n || typeof n.type !== 'string' || isFunction(n)) return
-    if (n.type === 'MemberExpression') {
+    const called = parent?.type === 'CallExpression' && parent.callee === n
+    const readOn = parent?.type === 'MemberExpression' && parent.object === n
+    if (n.type === 'MemberExpression' && !called && !(readOn && guarded(n))) {
       const sp = staticPath(n)
-      if (sp && want.has(sp.path) && !n.computed) { out.push({ start: n.start, end: n.end, path: sp.path }); return }
+      if (sp?.exact && want.has(sp.path) && !n.computed) { out.push({ start: n.start, end: n.end, path: sp.path }); return }
     }
     if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression') return
     for (const k in n) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue
       const c = n[k]
-      if (Array.isArray(c)) c.forEach(visit)
-      else if (c && typeof c.type === 'string') visit(c)
+      if (Array.isArray(c)) c.forEach((x) => visit(x, n))
+      else if (c && typeof c.type === 'string') visit(c, n)
     }
   }
   visit(node)

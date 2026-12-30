@@ -85,7 +85,7 @@ describe('a string in a File column is never a path (FJS-2061)', () => {
   test('a JSON body cannot spell the wrapper', async () => {
     const { db, puts } = await client()
     const forged = JSON.parse(JSON.stringify(fromPath(secret)))
-    await expect(db.$setAuth({ id: 7 }).photo.create({ data: { id: 1, name: 'x', original: forged } }))
+    await expect(db.$setAuth({ id: 7 }).photo.create({ data: { id: 1, name: 'x', original: forged }, system: ['id'] }))
       .rejects.toThrow()
     expect(puts).toEqual([])
     db.$close()

@@ -1614,7 +1614,8 @@ binding target must be `let` (or `export let` on the parent side).
 ### 10.2 Element Reference — `bind:this`
 
 **On DOM elements** — sets the variable to the live `HTMLElement` after mount. Cleared to
-`null` on destroy.
+`null` once the element is removed, a microtask later, so a cleanup in the same teardown
+still reads it.
 
 ```html
 <script>let canvas</script>

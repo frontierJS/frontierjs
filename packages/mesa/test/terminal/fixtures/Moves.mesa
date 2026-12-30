@@ -1,0 +1,12 @@
+<script>
+  let items = [{ id: 1, t: 'one' }, { id: 2, t: 'two' }]
+  let open = false
+  let yes = false
+  let none = null
+</script>
+<button onclick={() => open = !open}>open</button>
+<button onclick={() => items = [...items].reverse()}>reverse</button>
+<button onclick={() => { items[0].t = 'NEW'; items = items }}>edit</button>
+{#each items as it (it.id)}<p>row {it.t}</p>{#if open}<p>more {it.id}</p>{/if}{/each}
+<select bind:value={yes}><option value={true}>Yes</option><option value={false}>No</option></select>
+<select bind:value={none}><option value={1}>Some</option><option value={null}>Nobody</option></select>

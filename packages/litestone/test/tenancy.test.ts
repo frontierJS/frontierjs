@@ -635,7 +635,7 @@ describe('a row cannot be moved out of its tenant', () => {
     const err: any = await caller.doc.upsertMany({ data: [
       { id: 9, workspaceId: 1, title: 'new' },
       { id: 1, workspaceId: 2, title: 'mine' },
-    ] }).catch((e: any) => e)
+    ], system: ['id'] }).catch((e: any) => e)
     expect(err.message).toMatch(/data\[1\] of 2 failed/)
     expect(err.message).toMatch(/Outside your workspaceId/)
     expect((await sys.doc.findUnique({ where: { id: 1 } })).workspaceId).toBe(1)
@@ -651,10 +651,10 @@ describe('a row cannot be moved out of its tenant', () => {
     const caller = db.$setAuth({ id: 'u1' })
 
     await expect(caller.task.upsertMany({ data: [{ id: 1, status: 'locked' }] })).rejects.toThrow(/post-update/)
-    await expect(caller.task.upsertMany({ data: [{ id: 2, status: 'open' }, { id: 2, status: 'locked' }] })).rejects.toThrow(/post-update/)
+    await expect(caller.task.upsertMany({ data: [{ id: 2, status: 'open' }, { id: 2, status: 'locked' }], system: ['id'] })).rejects.toThrow(/post-update/)
     expect((await sys.task.findMany()).map((t: any) => [t.id, t.status])).toEqual([[1, 'open']])
     // A new row may start locked: the rule is about the row after an UPDATE.
-    expect(await caller.task.upsertMany({ data: [{ id: 1, status: 'done' }, { id: 3, status: 'locked' }] })).toEqual({ count: 2 })
+    expect(await caller.task.upsertMany({ data: [{ id: 1, status: 'done' }, { id: 3, status: 'locked' }], system: ['id'] })).toEqual({ count: 2 })
   })
 
   it('still allows an ordinary edit — the rule is about the tenant, not the row', async () => {
@@ -1318,7 +1318,7 @@ model OrderLine {
 
   it('the stamp and the create refusal stay', async () => {
     const db = await seed()
-    const made = await db.$setAuth({ id: 1, shopId: 1 }).order.create({ data: { id: 9, buyerId: 100, label: 'x' } })
+    const made = await db.$setAuth({ id: 1, shopId: 1 }).order.create({ data: { id: 9, buyerId: 100, label: 'x' }, system: ['id'] })
     expect(made.shopId).toBe(1)
     await expect(db.$setAuth({ id: 100 }).order.create({ data: { id: 10, shopId: 1, buyerId: 100, label: 'y' } }))
       .rejects.toThrow('Outside your shopId')

@@ -13,6 +13,8 @@
 // and `isServerFilled` — which read a field and belong nowhere near a pure
 // generator.
 
+import { ID_GENERATORS } from '@frontierjs/toolbelt/ids'
+
 export { generateUlid, generateCuid, generateNanoid, ID_GENERATORS, GENERATED_DEFAULTS, mintId }
   from '@frontierjs/toolbelt/ids'
 
@@ -57,6 +59,48 @@ export function isServerAssignedId(field, model) {
   if (field.type?.name !== 'Int') return false
   const keyWidth = (model?.fields ?? []).filter((/** @type {any} */ f) => f.attributes?.some((/** @type {any} */ a) => a.kind === 'id')).length
   return keyWidth === 1
+}
+
+/**
+ * May the CALLER state this model's key, and how is one made?
+ *
+ * The create-mode JSON Schema asks, which must offer the column; `x-mint`, which
+ * tells a client how to fill it; and the write boundary, which must accept it.
+ * Asked of `@@sync` because that is the declaration that makes a client-stated
+ * key necessary — a row written with no server reachable is named by its
+ * children before any INSERT has happened. `@@sync(read)` writes nothing on a
+ * device, so it answers null and its create form offers no key (`FJS-D488`);
+ * nor does an `on:` that omits `create` (`FJS-D1289`).
+ *
+ * A composite key answers null: minting one member of a key is not minting the
+ * key, and the other members are offered for the caller to supply already.
+ *
+ * @param {any} model
+ * @returns {{ field: string, kind: string } | null}
+ */
+export function mintableId(model) {
+  const sync = model?.attributes?.find((/** @type {any} */ a) => a.kind === 'sync')
+  if (!sync || sync.policy === 'read' || (sync.on && !sync.on.includes('create'))) return null
+  const ids = (model.fields ?? []).filter((/** @type {any} */ f) => f.attributes.some((/** @type {any} */ a) => a.kind === 'id'))
+  if (ids.length !== 1) return null
+  const gen = ids[0].attributes.find((/** @type {any} */ a) => a.kind === 'default')?.value
+  if (gen?.kind !== 'call' || !ID_GENERATORS[gen.fn]) return null
+  return { field: ids[0].name, kind: gen.fn }
+}
+
+/**
+ * The key an ordinary caller may not choose on a create, or null.
+ *
+ * One the server assigns, on a model no client mints for. A caller who picks it
+ * can take the id of a removed row and inherit whatever still names it in a
+ * plain column.
+ *
+ * @param {any} model
+ * @returns {string | null}
+ */
+export function callerlessKey(model) {
+  if (mintableId(model)) return null
+  return model?.fields?.find((/** @type {any} */ f) => isServerAssignedId(f, model))?.name ?? null
 }
 
 // ─── who fills the column ─────────────────────────────────────────────────────

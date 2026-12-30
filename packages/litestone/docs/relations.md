@@ -691,7 +691,7 @@ model Folder {
 ```
 
 ```js
-await db.task.createMany({ data: [
+await db.asSystem().task.createMany({ data: [
   { id: 5, title: 'root' }, { id: 6, title: 'a', parentId: 5 }, { id: 7, title: 'b', parentId: 6 },
 ] })
 
@@ -782,13 +782,13 @@ await db.task.count({ where: { id: 5 }, recursive: true })
 A row cannot be made its own ancestor. The write is refused, naming the field:
 
 ```js throws
-await db.task.create({ data: { id: 1, title: 'root' } })
+await db.task.create({ data: { title: 'root' } })
 await db.task.update({ where: { id: 1 }, data: { parentId: 1 } })
 // ValidationError: parentId points at the row itself — a row cannot be its own parent
 ```
 
 ```js throws
-await db.task.createMany({ data: [{ id: 1, title: 'root' }, { id: 2, title: 'a', parentId: 1 }, { id: 3, title: 'b', parentId: 2 }] })
+await db.asSystem().task.createMany({ data: [{ id: 1, title: 'root' }, { id: 2, title: 'a', parentId: 1 }, { id: 3, title: 'b', parentId: 2 }] })
 await db.task.update({ where: { id: 1 }, data: { parentId: 3 } })   // 3 is below 1
 // ValidationError: parentId would make "1" its own ancestor — the parent chain
 // above 3 already passes through it

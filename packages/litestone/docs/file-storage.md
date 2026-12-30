@@ -245,6 +245,6 @@ const db = await createClient({
 })
 const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const body = new Blob([bytes]).stream()   // a request's req.body, in a handler
-const row = await db.upload.create({ data: { id: 1, file: fromStream(body, { name: 'a.png', size: bytes.length }) } })
+const row = await db.upload.create({ data: { file: fromStream(body, { name: 'a.png', size: bytes.length }) } })
 if (row.sha256 !== new Bun.CryptoHasher('sha256').update(bytes).digest('hex')) throw new Error(`sha256 is ${row.sha256}`)
 ```

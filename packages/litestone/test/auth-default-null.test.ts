@@ -87,9 +87,9 @@ describe('the tenancy claim column still fills a null (FJS-2032)', () => {
   it('a tenant caller sending workspaceId: null lands in its own tenant', async () => {
     const db: any = await createClient({ schema: tenanted, db: ':memory:' })
     const me = db.$setAuth({ id: 'u1', workspaceId: 'w1' })
-    const row = await me.project.create({ data: { id: 1, name: 'p', workspaceId: null } })
+    const row = await me.project.create({ data: { id: 1, name: 'p', workspaceId: null }, system: ['id'] })
     expect(row.workspaceId).toBe('w1')
-    await me.project.createMany({ data: [{ id: 2, name: 'p', workspaceId: null }] })
+    await me.project.createMany({ data: [{ id: 2, name: 'p', workspaceId: null }], system: ['id'] })
     expect((await db.asSystem().project.findUnique({ where: { id: 2 } })).workspaceId).toBe('w1')
     db.$close()
   })

@@ -62,6 +62,8 @@ import { readFile, writeFile, mkdir, realpath } from 'fs/promises'
 import { existsSync, unlinkSync, readdirSync, statSync, accessSync, constants } from 'fs'
 import { tmpdir }     from 'os'
 import { fileURLToPath, pathToFileURL } from 'url'
+import { createRequire } from 'module'
+import { parse as parseModule } from 'acorn'
 import { compileSource } from './compiler.js'
 import { initRenderer, renderToParts, escapeHTML } from './render.js'
 
@@ -212,18 +214,25 @@ function sweepLiveTemp() {
   _liveTemp.clear()
 }
 
+// Marks this module's signal listeners, across copies of it: two loaded copies
+// each counting the other as an app's own handler never re-raise, and Ctrl-C
+// stops working.
+const SIGNAL_SWEEP = Symbol.for('mesa.signalSweep')
+
 function signalSweep(sig) {
-  return function handler() {
+  function handler() {
     sweepLiveTemp()
     // Node's default for a signal is to exit WITHOUT firing 'exit', and merely
     // having a listener suppresses that default — so Ctrl-C on a build would
     // stop working. Re-raise to restore it, but only when nothing else is
     // listening: an app with its own shutdown handler owns the decision, and
     // re-raising would run that handler a second time.
-    if (process.listenerCount(sig) > 1) return
+    if (process.listeners(sig).some((l) => !l[SIGNAL_SWEEP])) return
     process.removeListener(sig, handler)
     process.kill(process.pid, sig)
   }
+  handler[SIGNAL_SWEEP] = true
+  return handler
 }
 
 function installExitSweep() {
@@ -261,21 +270,45 @@ function sweepStaleTemp(dir) {
   }
 }
 
-// ── Import specifier regex ────────────────────────────────────────────────────
-// Matches: import X from './foo.mesa'
-//          import { a } from "./bar.md"
-//          import * as X from './baz.mesa'
-//          import './skin.css'
-//
-// Indented too. The compiler hoists an instance script's imports to column 0
-// but prints a `<script module>` as written, trimmed as a whole, so the second
-// indented import in one was never followed and the render died on *Cannot find
-// module* for a component the build had compiled fine.
-//
-// The `from` form refuses to start where a quote follows `import`: started on a
-// side-effect line, its lazy run reaches the NEXT import's `from` and the
-// side-effect specifier is never rewritten (`FJS-4730`).
-const IMPORT_RE = /^([ \t]*import(?:\s+(?![\s'"])[\s\S]*?from\s+|\s*)['"])([^'"]+)(['"])/gm
+// ── Import specifiers ─────────────────────────────────────────────────────────
+// Read off the parsed module, never matched in its text: a pattern also finds
+// the import line in a comment or a template literal, rewrites a commented-out
+// copy in place of the real one, and misses `export … from`, `import()` and
+// any spelling it did not list.
+const IMPORT_NODES = new Set(['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'])
+
+/** Every specifier literal in a module, in source order: `{ spec, start, end }`. */
+function importSources(js, { tolerant } = {}) {
+  let ast
+  try {
+    ast = parseModule(js, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })
+  } catch (err) {
+    // A file that already collected compile errors is refused by name at the
+    // entry, so its broken output is not a second failure here.
+    if (tolerant) return []
+    throw err
+  }
+  const found = []
+  const stack = [ast]
+  while (stack.length) {
+    const node = stack.pop()
+    if (IMPORT_NODES.has(node.type) && typeof node.source?.value === 'string') {
+      found.push({ spec: node.source.value, start: node.source.start, end: node.source.end })
+    }
+    for (const value of Object.values(node)) {
+      for (const child of Array.isArray(value) ? value : [value]) {
+        if (typeof child?.type === 'string') stack.push(child)
+      }
+    }
+  }
+  return found.sort((a, b) => a.start - b.start)
+}
+
+// ESM reads a specifier as a URL, so a raw path holding one of these names a
+// different file. Only then: Vite's import analysis refuses the URL form.
+function toSpecifier(file) {
+  return /[#?%]/.test(file) ? pathToFileURL(file).href : file
+}
 
 function isMesaSpecifier(spec) {
   return spec.endsWith('.mesa') || spec.endsWith('.md')
@@ -387,6 +420,12 @@ function resolveMesaImport(spec, importer) {
   if (spec.startsWith('.') || path.isAbsolute(spec))
     return path.resolve(path.dirname(importer), spec)
 
+  // Node ignores the parent argument of `import.meta.resolve` and answers from
+  // mesa's own directory; Bun honors it, with the import conditions.
+  if (!process.versions.bun) {
+    try { return createRequire(importer).resolve(spec) } catch { /* no require condition */ }
+  }
+
   try {
     return fileURLToPath(import.meta.resolve(spec, pathToFileURL(importer).href))
   } catch {
@@ -428,8 +467,8 @@ function refuseCompileErrors(problems) {
 // tree, which is a string replace.
 const _fileCache = new Map()
 
-function fileKey(canonical, source, { compileOptions, descope, transformSource }) {
-  return digest(JSON.stringify([canonical, digest(source), compileOptions, descope, fnId(transformSource)]))
+function fileKey(canonical, source, { compileOptions, transformSource }) {
+  return digest(JSON.stringify([canonical, digest(source), compileOptions, fnId(transformSource)]))
 }
 
 async function compileFile(canonical, source, opts) {
@@ -467,32 +506,15 @@ async function compileFile(canonical, source, opts) {
   if (refused) ctx = await compileAs({ target: undefined })
   const mode = opts.compileOptions?.target === 'server' && !refused ? 'server' : 'dom'
 
-  // De-scope CSS — but only for the targets that INLINE it.
-  //
-  // email and fragment push every declaration into a `style=""` attribute, so
-  // the selectors are consumed by the inliner and never shipped; flattening
-  // them to plain selectors keeps that simple.
-  //
-  // The html target is the opposite: the CSS is shipped as a `<style>` block
-  // and the scope class is what keeps one component's rules off another's
-  // markup. De-scoping it there made every component's styles GLOBAL to the
-  // page — measured on a prerendered Sierra route, where one island's
-  // `button { background }` restyled every other button on the page. It went
-  // unnoticed because it cancelled out a second bug: scoped selectors were
-  // emitted in an ancestor form that could not match the element carrying the
-  // class, so de-scoping was the only reason component styles applied at all.
-  // Both are fixed; this must not be re-generalized to every target.
+  // Scoped for every target. The inliner reads the selector and puts the
+  // declarations on the elements carrying the scope class, so a selector
+  // stripped of it styled every other component's markup in the email too.
   const cssRaw = ctx.css?.result ?? ''
   const cssId  = ctx.css?.id
-  let css = cssRaw
-  if (cssId && cssRaw && opts.descope) {
-    css = cssRaw.replace(new RegExp(`\\.${cssId}\\b`, 'g'), '')
-  }
   return {
     js:      ctx.result,
     cssRaw,
     cssId,
-    css,
     islands: ctx.islands ?? [],
     errors:  ctx.analysis?.errors?.length ? [...ctx.analysis.errors] : [],
     // The mode this file was ACTUALLY compiled in, which after a fallback is
@@ -567,7 +589,7 @@ async function compileTree(filePath, visited = new Map(), opts = {}, sourceOverr
   }
 
   let js = unit.js
-  const { cssRaw, cssId, css } = unit
+  const { cssRaw, cssId } = unit
   // Per-component styles, keyed by the scope hash. The concatenated `css` above
   // is what a caller drops into one <style> blob; this is the same content split
   // so a consumer can name each component's id, on a `<style id="mHASH">` or in
@@ -582,7 +604,7 @@ async function compileTree(filePath, visited = new Map(), opts = {}, sourceOverr
   // CSS share one — which is what makes the dedupe sound, and is the whole
   // reason the hash is content-addressed. Concatenating blindly shipped a
   // design system's one style block once per component that used it.
-  const styles = cssRaw ? [{ id: cssId, css }] : []
+  const styles = cssRaw ? [{ id: cssId, css: cssRaw }] : []
   const seen   = new Set(cssId && cssRaw ? [cssId] : [])
 
   const modules = new Map([[canonical, js]])
@@ -596,23 +618,17 @@ async function compileTree(filePath, visited = new Map(), opts = {}, sourceOverr
 
   // Find + rewrite .mesa/.md imports
   const rewrites = []
-  // Every match collected BEFORE the loop awaits. Walking with IMPORT_RE.exec
-  // kept the position in the shared regex's `lastIndex` across the await on
-  // each child, so a second render compiling at the same time moved it, and
-  // each skipped imports the other had passed — an unrewritten `.mesa` import
-  // that the runtime then loaded as a path string (`FJS-1661`). `matchAll`
-  // walks a clone.
-  for (const m of [...js.matchAll(IMPORT_RE)]) {
+  for (const source of importSources(js, { tolerant: unit.errors.length > 0 })) {
     // An aliased specifier becomes an absolute path BEFORE anything else looks
     // at it, so both branches below — a Mesa dependency and a plain sibling
     // module — see a path rather than a bare name they would resolve as a
     // package. Applied here rather than in each branch because the two must not
     // be able to disagree about where `@/x` points.
-    const spec = applyAlias(m[2], opts.alias) ?? m[2]
+    const spec = applyAlias(source.spec, opts.alias) ?? source.spec
 
     if (RUNTIME_SPECIFIERS.has(spec)) {
       const abs = runtimePath(RUNTIME_SPECIFIERS.get(spec))
-      if (abs) rewrites.push({ match: m[0], prefix: m[1], tmpPath: abs, suffix: m[3] })
+      if (abs) rewrites.push({ ...source, to: abs })
       continue
     }
 
@@ -631,16 +647,9 @@ async function compileTree(filePath, visited = new Map(), opts = {}, sourceOverr
       // path by now — and rewriting one that was written absolute costs nothing,
       // since it resolves to itself.
       if (spec.startsWith('.') || path.isAbsolute(spec)) {
-        rewrites.push({
-          match:  m[0],
-          prefix: m[1],
-          // An absolute PATH and not a file:// URL. Node takes either; Vite's
-          // import-analysis refuses the URL form, and one of the two callers
-          // here is a Vite SSR runner — the same rewrite the Mesa branch below
-          // does with `child.tmpPath`.
-          tmpPath: path.resolve(path.dirname(canonical), spec),
-          suffix: m[3],
-        })
+        // An absolute PATH where it can be one: Vite's import-analysis refuses
+        // a file:// URL, and one of the two callers here is a Vite SSR runner.
+        rewrites.push({ ...source, to: path.resolve(path.dirname(canonical), spec) })
       }
       continue
     }
@@ -655,14 +664,13 @@ async function compileTree(filePath, visited = new Map(), opts = {}, sourceOverr
       if (s.id) seen.add(s.id)
       styles.push(s)
     }
-    rewrites.push({ match: m[0], prefix: m[1], tmpPath: child.tmpPath, suffix: m[3] })
+    rewrites.push({ ...source, to: child.tmpPath })
   }
 
-  // A function replacement, because `$$` in a replacement STRING means one `$`
-  // and the runtime is imported as `$$runtime` — the namespace would come out
-  // `$runtime` and every call in the module would be a ReferenceError.
-  for (const { match, prefix, tmpPath: childTmp, suffix } of rewrites) {
-    js = js.replace(match, () => prefix + childTmp + suffix)
+  // Last first, so each range still names the text it was read from.
+  for (const { start, end, to } of rewrites.reverse()) {
+    const quote = js[start]
+    js = js.slice(0, start) + quote + toSpecifier(to).replace(/[\\'"`]/g, '\\$&') + quote + js.slice(end)
   }
 
   // Named after the text it holds, now that the text is final — a child's path
@@ -741,14 +749,24 @@ async function compileTreeOnTarget(rootPath, opts, source) {
  * rewritten frame is named in the message, because a prerender of hundreds of
  * pages reports one line and the reader may never see the stack.
  */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function attributeToSource(err, sources) {
   if (!sources?.size || typeof err?.stack !== 'string') return err
+  // A stack names a module by its path or by its URL, which percent-encodes a
+  // space; a pattern over either shape misses the other.
+  const names = new Map()
+  for (const [tmp, src] of sources) {
+    names.set(pathToFileURL(tmp).href, src)
+    names.set(tmp, src)
+  }
+  const frames = new RegExp([...names.keys()].map(escapeRegExp).join('|'), 'g')
   let culprit = null
-  err.stack = err.stack.replace(/(?:file:\/\/)?(\/\S*?\.mjs)/g, (m, p) => {
-    const src = sources.get(p)
-    if (!src) return m
-    culprit ??= src
-    return src
+  err.stack = err.stack.replace(frames, (name) => {
+    culprit ??= names.get(name)
+    return names.get(name)
   })
   if (culprit) {
     const line = `[Mesa renderComponent] ${path.basename(culprit)} threw during render — ${culprit}`
@@ -791,9 +809,9 @@ function fnId(fn) {
 
 // A null source is the entry read from disk, which compileTree records in the
 // tree's deps like any other file, so the check before reuse covers it.
-function treeKey(rootPath, source, { compileOptions, tmpDir, descope, alias, transformSource }) {
+function treeKey(rootPath, source, { compileOptions, tmpDir, alias, transformSource }) {
   const src = typeof source === 'string' ? digest(source) : null
-  return digest(JSON.stringify([rootPath, src, compileOptions, tmpDir, descope, alias, fnId(transformSource)]))
+  return digest(JSON.stringify([rootPath, src, compileOptions, tmpDir, alias, fnId(transformSource)]))
 }
 
 /** Is every file the tree was compiled from still what it was? */
@@ -878,7 +896,7 @@ ${bodyHTML}
 function htmlToText(html) {
   if (!html) return ''
 
-  return html
+  return dropHidden(html
     /*
      * ── Drop what is not readable content, BEFORE tags are stripped ──────
      *
@@ -914,11 +932,10 @@ function htmlToText(html) {
     .replace(/<!--\[if[^\]]*\]><!-->/gi, '')
     .replace(/<!--<!\[endif\]-->/gi, '')
     .replace(/<!--\[if[\s\S]*?<!\[endif\]-->/gi, '')
-    .replace(/<(\w+)\b[^>]*style="[^"]*display:\s*none[^"]*"[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<!--[\s\S]*?-->/g, ''))
 
     // Block elements → newlines before text
-    .replace(/<(h[1-6])[^>]*>/gi, '\n\n')
+    .replace(HEADING_OPEN, '\n\n')
     .replace(/<\/(h[1-6])>/gi,    '\n\n')
     /*
      * A CLOSING tag emits a newline as well as the opening one. The opening
@@ -932,22 +949,22 @@ function htmlToText(html) {
      * together — a `<p>` of body text followed by a button came out as
      * `Body wordsGo (…)`.
      */
-    .replace(/<(p|div|section|article|header|footer|li)[^>]*>/gi, '\n')
+    .replace(BLOCK_OPEN, '\n')
     .replace(/<\/(p|div|section|article|header|footer|li)>/gi,    '\n')
     // Closing tag only. Source indentation already puts a newline before the
     // opening one, so matching both buys nothing a cell can see.
     .replace(/<\/(table|tbody|thead|tfoot|tr|td|th)>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<hr\s*\/?>/gi, '\n' + '─'.repeat(40) + '\n')
+    .replace(/<br\b[^>]*>/gi, '\n')
+    .replace(/<hr\b[^>]*>/gi, '\n' + '─'.repeat(40) + '\n')
+    // Images: alt text, before the links that may hold one
+    .replace(IMAGE_ALT, (_, alt) => alt ? `[${alt}]` : '')
     // Links: preserve URL
-    .replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, text) => {
+    .replace(ANCHOR, (_, href, text) => {
       const t = stripTags(text).trim()
       return href && href !== t ? `${t} (${href})` : t
     })
-    // Images: alt text
-    .replace(/<img[^>]*alt="([^"]*)"[^>]*>/gi, (_, alt) => alt ? `[${alt}]` : '')
     // Strip remaining tags
-    .replace(/<[^>]+>/g, '')
+    .replace(TAG, '')
     // Decode entities. The named list is short on purpose, but numeric refs
     // have to be general: a fixed list left `&#847;` (the zero-width spacer
     // email preheaders are padded with) sitting in the text as literal
@@ -971,8 +988,47 @@ function htmlToText(html) {
     .trim()
 }
 
+// A quoted attribute value may hold ">", so a tag ends at the first ">" outside
+// one; ending it at any ">" leaves the rest of the value in the text.
+const ATTRS = `(?:"[^"]*"|'[^']*'|[^'">])*`
+const TAG       = new RegExp(`<[/!]?[a-zA-Z]${ATTRS}>`, 'g')
+const ANCHOR    = new RegExp(`<a\\b${ATTRS}?\\shref="([^"]*)"${ATTRS}>([\\s\\S]*?)</a>`, 'gi')
+const IMAGE_ALT = new RegExp(`<img\\b${ATTRS}?\\salt="([^"]*)"${ATTRS}>`, 'gi')
+const HEADING_OPEN = new RegExp(`<h[1-6]${ATTRS}>`, 'gi')
+const BLOCK_OPEN   = new RegExp(`<(?:p|div|section|article|header|footer|li)${ATTRS}>`, 'gi')
+const OPEN_TAG  = new RegExp(`<([a-zA-Z][^\\s/>]*)(${ATTRS})>`, 'g')
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
+
+/**
+ * Remove each `display:none` element with everything in it. The close tag is
+ * counted, since the first one of the same name closes a nested child and the
+ * rest of the hidden block would be read out.
+ */
+function dropHidden(html) {
+  let out = ''
+  let kept = 0
+  for (const m of html.matchAll(OPEN_TAG)) {
+    const [tag, name, attrs] = m
+    if (m.index < kept || !/\sstyle="[^"]*display:\s*none/i.test(attrs)) continue
+    out += html.slice(kept, m.index)
+    kept = m.index + tag.length
+    if (VOID_TAGS.has(name.toLowerCase()) || attrs.endsWith('/')) continue
+    const pair = new RegExp(`<(/?)${escapeRegExp(name)}(?=[\\s/>])${ATTRS}>`, 'gi')
+    pair.lastIndex = kept
+    let depth = 1
+    for (let p = pair.exec(html); p; p = pair.exec(html)) {
+      if (p[1]) depth--
+      else if (!p[0].endsWith('/>')) depth++
+      if (depth) continue
+      kept = pair.lastIndex
+      break
+    }
+  }
+  return out + html.slice(kept)
+}
+
 function stripTags(html) {
-  return html.replace(/<[^>]+>/g, '')
+  return html.replace(TAG, '')
 }
 
 /**
@@ -1168,8 +1224,6 @@ export async function renderComponent(source, options = {}) {
   // does not exist yet — a build pointing at `outDir/.mesa-tmp` should not have
   // to mkdir it first, and the failure otherwise surfaces as a write error deep
   // in compileTree rather than as "your tmpDir is wrong".
-  // Only the inlining targets flatten scoped selectors — see compileTree.
-  const _descope = target === 'email' || target === 'fragment'
   //
   // Named by its real path: Bun lists a directory once and answers a later
   // import of a new file in it from that listing, looked up under the link's
@@ -1194,7 +1248,7 @@ export async function renderComponent(source, options = {}) {
     const problems = []
     // Pass source directly — no temp .mesa file needed at entry point.
     const { tree: result } = await compileTreeOnTarget(
-      srcPath, { compileOptions: _compileOptions, tmpDir: _tmpDir, descope: _descope, alias, transformSource, noEmit: true, problems }, source
+      srcPath, { compileOptions: _compileOptions, tmpDir: _tmpDir, alias, transformSource, noEmit: true, problems }, source
     )
     const { modules, css, islands: treeIslands } = result
     refuseCompileErrors(problems)
@@ -1229,7 +1283,7 @@ export async function renderComponent(source, options = {}) {
 
   // 1. Compile recursively — sourceOverride means rootPath doesn't need to exist on disk.
   //    Or reuse the tree an earlier call compiled, when no file in it has changed.
-  const treeOpts = { compileOptions: _compileOptions, tmpDir: _tmpDir, descope: _descope, alias, transformSource }
+  const treeOpts = { compileOptions: _compileOptions, tmpDir: _tmpDir, alias, transformSource }
   const key = treeKey(rootPath, source, treeOpts)
   // The cache holds the BUILD, not its result, so renders that arrive while
   // a tree compiles wait for that one compile rather than each starting
@@ -1247,7 +1301,7 @@ export async function renderComponent(source, options = {}) {
       // component rather than a scratch file.
       const sources = new Map()
       for (const [canonical, { tmpPath }] of visited) sources.set(tmpPath, canonical)
-      const mod = await import(tree.tmpPath)
+      const mod = await import(toSpecifier(tree.tmpPath))
       return { mod, sources, deps, css: tree.css.trim(), islands: tree.islands, styles: tree.styles, unlowered: tree.unlowered, mode: tree.mode }
     })()
     _treeCache.set(key, build)
@@ -1349,7 +1403,7 @@ export async function renderComponent(source, options = {}) {
  * @param {object} options   — same as renderComponent(), minus `source` and `filename`
  */
 export async function renderFile(filePath, options = {}) {
-  const abs    = path.isAbsolute(filePath) ? filePath : path.join(options.cwd ?? process.cwd(), filePath)
+  const abs    = path.resolve(options.cwd ?? process.cwd(), filePath)
   const source = await readFile(abs, 'utf8')
   return renderComponent(source, { ...options, filename: abs, cwd: path.dirname(abs) })
 }

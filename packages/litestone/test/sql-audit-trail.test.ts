@@ -536,7 +536,7 @@ describe('the engine\'s own reads file no read entry (FJS-3714)', () => {
     await tick()
     await sys.auditRow.deleteMany({})
 
-    const note = await db.$setAuth({ id: 5 }).note.create({ data: { id: 1, encounterId: 1 } })
+    const note = await db.$setAuth({ id: 5 }).note.create({ data: { id: 1, encounterId: 1 }, system: ['id'] })
     expect(note.clinic).toBe(7)
     await tick()
     const entries = (await sys.auditRow.findMany({ orderBy: { id: 'asc' } })).map((r: any) => `${r.operation} ${r.model}`)
@@ -788,7 +788,7 @@ describe('a refused search, $search, count, exists, aggregate or groupBy files d
   test('the engine asking whether a parent is readable files no read of it', async () => {
     const { out, filed } = await seeded()
     let refused: any
-    expect(await filed(async () => { refused = await out.visit.create({ data: { id: 1, patientId: 1 } }).catch((e: any) => e) })).toEqual([])
+    expect(await filed(async () => { refused = await out.visit.create({ data: { id: 1, patientId: 1 }, system: ['id'] }).catch((e: any) => e) })).toEqual([])
     expect(refused).toBeInstanceOf(Error)
   })
 })
@@ -1138,7 +1138,7 @@ describe('a system write @@require refuses throws and files a denied entry (FJS-
     await sys.memo.createMany({ data: [{ id: 1, careId: 5 }, { id: 2, careId: 9 }, { id: 3, careId: 5 }] })
     const out = db.$setAuth({ id: 9 })
     expect(await out.memo.upsertMany({ data: [{ id: 1, careId: 9 }, { id: 3, careId: 9 }] })).toEqual({ count: 0 })
-    await expect(out.memo.upsertMany({ data: [{ id: 4, careId: 5 }] })).rejects.toThrow()
+    await expect(out.memo.upsertMany({ data: [{ id: 4, careId: 5 }], system: ['id'] })).rejects.toThrow()
     await expect(out.memo.upsertMany({ data: [{ id: 2, careId: 13 }] })).rejects.toThrow()
     await tick()
     expect(await denied(sys)).toEqual(['update Memo null 9', 'create Memo null 9', 'update Memo null 9'])
@@ -1357,7 +1357,7 @@ describe('history(id) is one row\'s trail, for whoever may read the row (FJS-499
     await sys.note.create({ data: { id: 1, ownerId: 'bo', title: 'private' } })
     await sys.note.delete({ where: { id: 1 } })
     await settle()
-    await as('ana').note.create({ data: { id: 1, ownerId: 'ana', title: 'new' } })
+    await as('ana').note.create({ data: { id: 1, ownerId: 'ana', title: 'new' }, system: ['id'] })
     const seen = await as('ana').note.history(1)
     expect(seen.map((e: any) => e.after?.title)).toEqual(['new'])
     await expect(sys.$transaction((t: any) => t.note.history(1))).rejects.toThrow('inside a $transaction')

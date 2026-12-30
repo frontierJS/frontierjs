@@ -4,9 +4,10 @@ export function makeBatchRows(shape?: any, ctx?: any, deps?: any): {
         data: any[];
         stamped: Set<any>[];
     }>;
-    stampBatch: (data: any[], { system, updatedBy }?: {
+    stampBatch: (data: any[], { system, updatedBy, keyGraded }?: {
         system?: any;
         updatedBy?: boolean;
+        keyGraded?: boolean;
     }) => {
         rows: any[];
         minted: any[];

@@ -198,6 +198,11 @@ export function parseHTML(source?: any): {
     type: string;
     body: any[];
 };
+/**
+ * The offset of the `}` that closes the JavaScript starting at `from`, or -1.
+ * A quote or a brace inside a string, a template, a regex or a comment is text.
+ */
+export function closingBrace(source?: any, from?: any): any;
 export function parseText(source?: any, options?: {}): {
     parts: {
         value: any;
@@ -625,6 +630,8 @@ export function emitScript(ctx?: any): void;
  * late-binding builder passes that need to rewrite expressions.
  */
 export function emitTransforms(ctx?: any): void;
+/** Whether the script or the module declares or imports `name`, reactive or not. */
+export function scriptBinds(ctx?: any, name?: any): any;
 /**
  * One template expression under the rule, as code. `verdict`, when given,
  * learns whether the site is live: `live` true when any expression handed
@@ -719,6 +726,7 @@ export function compile(source?: any, config?: {}): Promise<{
      */
     posOf(index: any): string;
     frontmatter: any;
+    frontmatterCut: any;
     source: any;
     buildBlock: (...a: any[]) => any;
     makeifBlock: (...a: any[]) => any;
@@ -866,8 +874,10 @@ export function parseAttributes(source?: any, option?: {}): ({
 })[];
 export function contentFallback(value?: any, snippet?: any): string;
 export function slotProp(name?: any): any;
+export function isOneHole(value?: any): boolean;
 export function classSource(attr?: any, name?: any): any;
 export const CHEAP_PROP: RegExp;
+export function shadowsSnippet(ctx?: any, name?: any): boolean;
 export function ruledLive(v?: any): boolean;
 export const REACHED_ELEMENT: Set<string>;
 export function dynamicElementBlock(start?: any): any;

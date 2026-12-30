@@ -292,10 +292,10 @@ describe('a create rule reading a parent the caller cannot read', () => {
     const { db, me } = await seed()
     for (const teamId of [1, 2, 999])
       for (const userId of [41, 42])
-        expect(await answer(me.teamMember.create({ data: { id: 9, teamId, userId } }))).toBe('AccessDeniedError')
+        expect(await answer(me.teamMember.create({ data: { id: 9, teamId, userId }, system: ['id'] }))).toBe('AccessDeniedError')
     // A team the caller reads is read for real, both ways.
     expect(await answer(me.teamMember.create({ data: { id: 9, teamId: 3, userId: 41 } }))).toBe('AccessDeniedError')
-    expect(await answer(me.teamMember.create({ data: { id: 9, teamId: 3, userId: 42 } }))).toBe('created')
+    expect(await answer(me.teamMember.create({ data: { id: 9, teamId: 3, userId: 42 }, system: ['id'] }))).toBe('created')
     db.$close()
   })
 
@@ -324,7 +324,7 @@ describe('a create rule reading a parent the caller cannot read', () => {
       const out = []
       for (const level of [4, 6])
         for (const teamId of [1, 999])
-          out.push(await answer(db.$setAuth({ id: 1, level }).guest.create({ data: { id: 9 + teamId, teamId } })))
+          out.push(await answer(db.$setAuth({ id: 1, level }).guest.create({ data: { id: 9 + teamId, teamId }, system: ['id'] })))
       db.$close()
       return out
     }
@@ -360,7 +360,7 @@ describe('a create rule reading a parent the caller cannot read', () => {
     const me = db.$setAuth({ id: 1 })
     for (const bId of [2, 999])
       for (const userId of [41, 42])
-        expect(await answer(me.pair.create({ data: { id: 9, aId: 1, bId, userId } }))).toBe('AccessDeniedError')
+        expect(await answer(me.pair.create({ data: { id: 9, aId: 1, bId, userId }, system: ['id'] }))).toBe('AccessDeniedError')
     db.$close()
   })
 
@@ -369,7 +369,7 @@ describe('a create rule reading a parent the caller cannot read', () => {
     for (const verb of ['createMany', 'upsertMany'])
       for (const teamId of [1, 2, 999])
         for (const userId of [41, 42]) {
-          const err: any = await me.teamMember[verb]({ data: [{ id: 9, teamId, userId }] }).catch((e: any) => e)
+          const err: any = await me.teamMember[verb]({ data: [{ id: 9, teamId, userId }], system: ['id'] }).catch((e: any) => e)
           expect(err.cause?.name ?? err.name).toBe('AccessDeniedError')
         }
     db.$close()
@@ -379,8 +379,8 @@ describe('a create rule reading a parent the caller cannot read', () => {
     const { db, me } = await seed('tenancy { strategy row  column workspaceId  claim workspaceId }')
     for (const teamId of [1, 4, 999])
       for (const userId of [41, 42])
-        expect(await answer(me.teamMember.create({ data: { id: 9, teamId, userId } }))).toBe('AccessDeniedError')
-    expect(await answer(me.teamMember.create({ data: { id: 9, teamId: 3, userId: 42 } }))).toBe('created')
+        expect(await answer(me.teamMember.create({ data: { id: 9, teamId, userId }, system: ['id'] }))).toBe('AccessDeniedError')
+    expect(await answer(me.teamMember.create({ data: { id: 9, teamId: 3, userId: 42 }, system: ['id'] }))).toBe('created')
     db.$close()
   })
 
@@ -429,7 +429,7 @@ describe('a create rule reading a parent the caller cannot read', () => {
       const out = []
       for (const teamId of [1, 2])
         for (const userId of [41, 42])
-          out.push(await answer(me.teamMember.create({ data: { id: 10 * teamId + userId % 10, teamId, userId } })))
+          out.push(await answer(me.teamMember.create({ data: { id: 10 * teamId + userId % 10, teamId, userId }, system: ['id'] })))
       db.$close()
       return out
     }
@@ -564,15 +564,15 @@ describe('a parent the row being written opens', () => {
   test('the row that opens the parent is written, and the parent is read', async () => {
     const { db, me } = await seed()
     expect(await me.patient.findUnique({ where: { id: 1 } })).toBe(null)
-    expect((await me.glassBreak.create({ data: brk(9, 1) })).patientId).toBe(1)
+    expect((await me.glassBreak.create({ data: brk(9, 1), system: ['id'] })).patientId).toBe(1)
     expect((await me.patient.findUnique({ where: { id: 1 } })).id).toBe(1)
     db.$close()
   })
 
   test('a row that does not open it is the missing-parent refusal, and nothing is left', async () => {
     const { db, me } = await seed()
-    const hidden  = await refusal(me.glassBreak.create({ data: brk(9, 1, 2) }))
-    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2) }))
+    const hidden  = await refusal(me.glassBreak.create({ data: brk(9, 1, 2), system: ['id'] }))
+    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2), system: ['id'] }))
     expect(hidden).toBeInstanceOf(ForeignKeyError)
     expect(shape(hidden)).toEqual(shape(missing))
     expect(await db.asSystem().glassBreak.count()).toBe(0)
@@ -583,9 +583,9 @@ describe('a parent the row being written opens', () => {
   // parent, ahead of the key, so the two answer alike there too.
   test('a duplicate id answers alike for a hidden parent and a missing one', async () => {
     const { db, me } = await seed()
-    await me.glassBreak.create({ data: brk(9, 1) })
-    const hidden  = await refusal(me.glassBreak.create({ data: { ...brk(9, 1, 2), clinicId: 10 } }))
-    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2) }))
+    await me.glassBreak.create({ data: brk(9, 1), system: ['id'] })
+    const hidden  = await refusal(me.glassBreak.create({ data: { ...brk(9, 1, 2), clinicId: 10 }, system: ['id'] }))
+    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2), system: ['id'] }))
     expect(hidden.name).toBe(missing.name)
     expect(hidden.status).toBe(409)
     db.$close()
@@ -593,12 +593,12 @@ describe('a parent the row being written opens', () => {
 
   test('createMany grades each row once the batch is written', async () => {
     const { db, me } = await seed()
-    const e = await refusal(me.glassBreak.createMany({ data: [brk(8, 1, 2), brk(9, 1, 3)] }))
+    const e = await refusal(me.glassBreak.createMany({ data: [brk(8, 1, 2), brk(9, 1, 3)], system: ['id'] }))
     expect(e).toBeInstanceOf(ForeignKeyError)
     expect(e.batchIndex).toBe(0)
     expect(await db.asSystem().glassBreak.count()).toBe(0)
     // A later row of the batch may open the parent an earlier one names.
-    expect((await me.glassBreak.createMany({ data: [brk(8, 1, 2), brk(9, 1)] })).count).toBe(2)
+    expect((await me.glassBreak.createMany({ data: [brk(8, 1, 2), brk(9, 1)], system: ['id'] })).count).toBe(2)
     db.$close()
   })
 
@@ -606,9 +606,9 @@ describe('a parent the row being written opens', () => {
   // anything is written: a duplicate id never reaches the INSERT.
   test("another tenant's parent is refused before the write", async () => {
     const { db, me } = await seed()
-    await me.glassBreak.create({ data: brk(9, 1) })
-    expect(await refusal(me.glassBreak.create({ data: brk(9, 2) }))).toBeInstanceOf(ForeignKeyError)
-    expect(await refusal(me.glassBreak.create({ data: brk(10, 2) }))).toBeInstanceOf(ForeignKeyError)
+    await me.glassBreak.create({ data: brk(9, 1), system: ['id'] })
+    expect(await refusal(me.glassBreak.create({ data: brk(9, 2), system: ['id'] }))).toBeInstanceOf(ForeignKeyError)
+    expect(await refusal(me.glassBreak.create({ data: brk(10, 2), system: ['id'] }))).toBeInstanceOf(ForeignKeyError)
     expect(await db.asSystem().glassBreak.count()).toBe(1)
     db.$close()
   })
@@ -616,15 +616,15 @@ describe('a parent the row being written opens', () => {
   test('upsert and upsertMany grade the create half once the row is written', async () => {
     const { db, me } = await seed()
     const up = (patientId: number, actorId: number) =>
-      me.glassBreak.upsert({ where: { id: 9 }, create: brk(9, patientId, actorId), update: {} })
+      me.glassBreak.upsert({ where: { id: 9 }, create: brk(9, patientId, actorId), update: {}, system: ['id'] })
     const many = (patientId: number, actorId: number) =>
-      me.glassBreak.upsertMany({ data: [brk(9, patientId, actorId)], conflictTarget: ['id'] })
+      me.glassBreak.upsertMany({ data: [brk(9, patientId, actorId)], conflictTarget: ['id'], system: ['id'] })
     expect(shape(await refusal(up(1, 2)))).toEqual(shape(await refusal(up(999, 2))))
     expect(shape(await refusal(many(1, 2)))).toEqual(shape(await refusal(many(999, 2))))
     expect(await db.asSystem().glassBreak.count()).toBe(0)
     expect((await many(1, 1)).count).toBe(1)
     const { db: db2, me: me2 } = await seed()
-    expect((await me2.glassBreak.upsert({ where: { id: 9 }, create: brk(9, 1), update: {} })).patientId).toBe(1)
+    expect((await me2.glassBreak.upsert({ where: { id: 9 }, create: brk(9, 1), update: {}, system: ['id'] })).patientId).toBe(1)
     db.$close(); db2.$close()
   })
 
@@ -642,21 +642,21 @@ describe('a parent the row being written opens', () => {
 
   test('a create rule reading the parent the row opens admits it', async () => {
     const { db, me } = await seedWard('a')
-    expect((await me.glassBreak.create({ data: brk(9, 1) })).patientId).toBe(1)
-    expect((await me.glassBreak.createMany({ data: [brk(10, 1)] })).count).toBe(1)
+    expect((await me.glassBreak.create({ data: brk(9, 1), system: ['id'] })).patientId).toBe(1)
+    expect((await me.glassBreak.createMany({ data: [brk(10, 1)], system: ['id'] })).count).toBe(1)
     db.$close()
   })
 
   test('a create rule the opened parent fails refuses, and a hidden parent answers as missing', async () => {
     const { db, me } = await seedWard('a')
-    const wrongWard = await refusal(me.glassBreak.create({ data: brk(9, 3) }))
+    const wrongWard = await refusal(me.glassBreak.create({ data: brk(9, 3), system: ['id'] }))
     expect(wrongWard.name).toBe('AccessDeniedError')
     const said = (e: any) => [e.name, e.status, e.message]
-    const hidden  = await refusal(me.glassBreak.create({ data: brk(9, 1, 2) }))
-    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2) }))
+    const hidden  = await refusal(me.glassBreak.create({ data: brk(9, 1, 2), system: ['id'] }))
+    const missing = await refusal(me.glassBreak.create({ data: brk(9, 999, 2), system: ['id'] }))
     expect(said(hidden)).toEqual(said(missing))
-    const many = await refusal(me.glassBreak.upsertMany({ data: [brk(9, 1, 2)], conflictTarget: ['id'] }))
-    const manyMissing = await refusal(me.glassBreak.upsertMany({ data: [brk(9, 999, 2)], conflictTarget: ['id'] }))
+    const many = await refusal(me.glassBreak.upsertMany({ data: [brk(9, 1, 2)], conflictTarget: ['id'], system: ['id'] }))
+    const manyMissing = await refusal(me.glassBreak.upsertMany({ data: [brk(9, 999, 2)], conflictTarget: ['id'], system: ['id'] }))
     expect(said(many)).toEqual(said(manyMissing))
     expect(await db.asSystem().glassBreak.count()).toBe(0)
     db.$close()
@@ -675,10 +675,10 @@ describe('a parent the row being written opens', () => {
       const outsider = db.$setAuth({ id: 1, clinicId: 10 })
       const said = (e: any) => [e.name, e.status, e.message]
       const attempts = (patientId: number) => [
-        () => outsider.glassBreak.create({ data: brk(9, patientId) }),
-        () => outsider.glassBreak.createMany({ data: [brk(9, patientId)] }),
-        () => outsider.glassBreak.upsert({ where: { id: 9 }, create: brk(9, patientId), update: {} }),
-        () => outsider.glassBreak.upsertMany({ data: [brk(9, patientId)], conflictTarget: ['id'] }),
+        () => outsider.glassBreak.create({ data: brk(9, patientId), system: ['id'] }),
+        () => outsider.glassBreak.createMany({ data: [brk(9, patientId)], system: ['id'] }),
+        () => outsider.glassBreak.upsert({ where: { id: 9 }, create: brk(9, patientId), update: {}, system: ['id'] }),
+        () => outsider.glassBreak.upsertMany({ data: [brk(9, patientId)], conflictTarget: ['id'], system: ['id'] }),
       ]
       const hidden: any[] = [], missing: any[] = []
       for (const a of attempts(1))   hidden.push(await refusal(a()))
@@ -689,7 +689,7 @@ describe('a parent the row being written opens', () => {
       expect(await outsider.patient.findUnique({ where: { id: 1 } })).toBe(null)
       // One who already holds a break may file another.
       const holder = db.$setAuth({ id: 5, clinicId: 10 })
-      expect((await holder.glassBreak.create({ data: brk(10, 1, 5) })).patientId).toBe(1)
+      expect((await holder.glassBreak.create({ data: brk(10, 1, 5), system: ['id'] })).patientId).toBe(1)
       db.$close()
     })
   }

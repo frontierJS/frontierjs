@@ -454,7 +454,7 @@ key cannot be moved and is exempt.
 // Scope client to a user — policies apply to all queries
 const userDb = db.$setAuth({ id: 1, accountId: 1 })
 
-await userDb.post.create({ data: { id: 1, accountId: 1, title: 'Mine' } })   // checked against @@allow(create, ...)
+await userDb.post.create({ data: { accountId: 1, title: 'Mine' } })   // checked against @@allow(create, ...)
 await db.asSystem().post.create({ data: { id: 2, accountId: 2, ownerId: 9, title: 'Theirs' } })
 const posts = await userDb.post.findMany()   // only returns allowed posts
 

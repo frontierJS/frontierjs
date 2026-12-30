@@ -65,6 +65,9 @@
 </table>
 
 <style>
+/* Global: this sheet is the look of the whole email, the content slotted into
+ * it included. Scoped, it would reach only the tables above. */
+:global {
 /*
  * Mesa Email Base Styles
  * Safe to embed in <head> — Outlook/MSO reads it, modern clients use it for @media.
@@ -190,5 +193,5 @@ a {
   p, li, ul, ol { font-size: 16px !important; }
   .email-btn { font-size: 16px !important; padding: 14px 28px !important; }
 }
-
+}
 </style>

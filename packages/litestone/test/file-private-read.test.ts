@@ -29,7 +29,7 @@ async function client() {
 describe('a File with no public address (FJS-1504)', () => {
   test('a read answers null, the system\'s included', async () => {
     const db = await client()
-    await db.doc.create({ data: { id: 1, file: Buffer.from('a') } })
+    await db.doc.create({ data: { id: 1, file: Buffer.from('a') }, system: ['id'] })
     expect((await db.doc.findUnique({ where: { id: 1 } })).file).toBeNull()
     expect((await db.asSystem().doc.findUnique({ where: { id: 1 } })).file).toBeNull()
     expect((await db.asSystem().doc.findUnique({ where: { id: 1 }, select: { file: true } })).file).toBeNull()
@@ -38,7 +38,7 @@ describe('a File with no public address (FJS-1504)', () => {
 
   test('resolve:false reads the ref, a File[] too', async () => {
     const db = await client()
-    await db.doc.create({ data: { id: 1, file: Buffer.from('a'), pics: [Buffer.from('b'), Buffer.from('c')] } })
+    await db.doc.create({ data: { id: 1, file: Buffer.from('a'), pics: [Buffer.from('b'), Buffer.from('c')] }, system: ['id'] })
     const select = { file: { resolve: false }, pics: { resolve: false } }
     for (const client of [db, db.asSystem()]) {
       const row = await client.doc.findUnique({ where: { id: 1 }, select })
@@ -52,10 +52,10 @@ describe('a File with no public address (FJS-1504)', () => {
 describe('a write answers its row like a read (FJS-1504, FJS-D1324)', () => {
   test('create and update answer null where the store has no address, the ref on resolve:false', async () => {
     const db = await client()
-    const made = await db.doc.create({ data: { id: 1, file: Buffer.from('a'), pics: [Buffer.from('b')] } })
+    const made = await db.doc.create({ data: { id: 1, file: Buffer.from('a'), pics: [Buffer.from('b')] }, system: ['id'] })
     expect(made.file).toBeNull()
     expect(made.pics).toEqual([null])
-    const kept = await db.doc.create({ data: { id: 2, file: Buffer.from('a') }, select: { file: { resolve: false } } })
+    const kept = await db.doc.create({ data: { id: 2, file: Buffer.from('a') }, select: { file: { resolve: false } }, system: ['id'] })
     expect(kept.file.key).toMatch(/^Doc\/file\//)
     const changed = await db.doc.update({ where: { id: 1 }, data: { file: Buffer.from('c') } })
     expect(changed.file).toBeNull()

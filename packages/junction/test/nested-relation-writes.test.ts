@@ -172,7 +172,7 @@ describe('over HTTP, under the gate', () => {
 
   test('a nested create the child model refuses is refused, not dropped', async () => {
     const { db, patch, close } = await gated()
-    const res = await patch('user', { notes: { create: [{ id: 1, text: 'n' }] } })
+    const res = await patch('user', { notes: { create: [{ text: 'n' }] } })
     expect(res.status).toBe(403)
     expect(await db.asSystem().note.count()).toBe(0)
     await close()
@@ -180,7 +180,7 @@ describe('over HTTP, under the gate', () => {
 
   test('…and one it admits is written', async () => {
     const { db, patch, close } = await gated()
-    const res = await patch('admin', { notes: { create: [{ id: 1, text: 'n' }] } })
+    const res = await patch('admin', { notes: { create: [{ text: 'n' }] } })
     expect(res.status).toBe(200)
     expect(await db.asSystem().note.count()).toBe(1)
     await close()

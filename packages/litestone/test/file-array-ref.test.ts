@@ -37,7 +37,7 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('a create carrying another row\'s ref is refused', async () => {
     const { db, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
     const [victim] = stored(1)
 
     await expect(db.p.create({ data: { id: 2, photos: [victim] } })).rejects.toThrow(/photos/)
@@ -51,7 +51,7 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('createMany carrying another row\'s ref is refused', async () => {
     const { db, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
     const [victim] = stored(1)
 
     await expect(db.p.createMany({ data: [{ id: 2, photos: [victim] }] })).rejects.toThrow(/photos/)
@@ -60,8 +60,8 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('an update carrying a ref this row does not hold is refused, and the other row\'s file survives', async () => {
     const { db, deletes, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
-    await db.p.create({ data: { id: 2, photos: [Buffer.from('b')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
+    await db.p.create({ data: { id: 2, photos: [Buffer.from('b')] }, system: ['id'] })
     const [victim] = stored(1)
 
     await expect(db.p.update({ where: { id: 2 }, data: { photos: [victim] } })).rejects.toThrow(/photos/)
@@ -74,8 +74,8 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('updateMany carrying a ref one matched row does not hold is refused', async () => {
     const { db, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
-    await db.p.create({ data: { id: 2, photos: [Buffer.from('b')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
+    await db.p.create({ data: { id: 2, photos: [Buffer.from('b')] }, system: ['id'] })
     const [victim] = stored(1)
 
     await expect(db.p.updateMany({ where: { id: { in: [1, 2] } }, data: { photos: [victim] } })).rejects.toThrow(/photos/)
@@ -84,7 +84,7 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('a kept ref is the stored one, not the caller\'s copy of it', async () => {
     const { db, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
     const [kept] = stored(1)
 
     await db.p.update({ where: { id: 1 }, data: { photos: [{ ...kept, publicBase: 'https://evil.test' }] } })
@@ -94,7 +94,7 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('an update dropping a ref without adding a file deletes the dropped file (FJS-2315)', async () => {
     const { db, deletes, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a'), Buffer.from('b')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a'), Buffer.from('b')] }, system: ['id'] })
     const [a, b] = stored(1)
 
     await db.p.update({ where: { id: 1 }, data: { photos: [a] } })
@@ -109,7 +109,7 @@ describe('a File[] never takes another row\'s stored ref (FJS-2308)', () => {
 
   test('an update not touching the File[] column is untouched', async () => {
     const { db, stored } = await client()
-    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] } })
+    await db.p.create({ data: { id: 1, photos: [Buffer.from('a')] }, system: ['id'] })
     const before = stored(1)
     await db.p.update({ where: { id: 1 }, data: { tag: 'x' } })
     expect(stored(1)).toEqual(before)

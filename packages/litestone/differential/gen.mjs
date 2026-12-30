@@ -253,6 +253,14 @@ function freshId(r, sim, m, taken = []) {
 
 const namesStamp = (S, op) => S.rules.some(x => x.op === op && holds(x.pred, p => [p.l, p.r, p.x].some(o => o && o.col === 'madeBy')))
 
+// A nested row by an ordinary caller mostly leaves its key to the server, which
+// refuses one that is stated.
+function unkeyed(r, as, p) {
+  if (as === 'sys' || r.chance(0.07)) return p
+  const { id, ...rest } = p
+  return rest
+}
+
 function payload(r, spec, sim, m, id, as, nest = true) {
   const S = spec[m]
   const boxes = idsOf(sim, 'box')
@@ -279,7 +287,7 @@ function payload(r, spec, sim, m, id, as, nest = true) {
     delete p.boxId
     p.box = r.chance(0.5)
       ? { connect: { id: boxes.length && r.chance(0.9) ? r.pick(boxes) : 9 } }
-      : { create: payload(r, spec, sim, 'box', freshId(r, sim, 'box'), as, false) }
+      : { create: unkeyed(r, as, payload(r, spec, sim, 'box', freshId(r, sim, 'box'), as, false)) }
   }
   if (m === 'box' && r.chance(spec.rel.min != null ? 0.8 : 0.2)) {
     const taken = []
@@ -288,7 +296,7 @@ function payload(r, spec, sim, m, id, as, nest = true) {
     for (let i = 0; i < count; i++) {
       const { boxId, ...kid } = payload(r, spec, sim, 'doc', freshId(r, sim, 'doc', taken), as, false)
       taken.push(kid.id)
-      kids.push(kid)
+      kids.push(unkeyed(r, as, kid))
     }
     p.docs = { create: kids }
   }
@@ -381,7 +389,8 @@ function modelOp(r, spec, sim, m, as) {
   const unique = () => S.unique && r.chance(0.12) ? { code: r.pick(CODES) } : { id: anyId() }
   const wide = () => r.chance(0.35) ? {} : where(r, spec, sim, m)
   const v = weighted(r, VERBS_W)
-  const op = a => ({ m, v, as, a })
+  const states = as !== 'sys' && ['create', 'createMany', 'upsert', 'upsertMany'].includes(v) && r.chance(0.93)
+  const op = a => ({ m, v, as, a: states ? { ...a, system: ['id'] } : a })
   switch (v) {
     case 'findMany': {
       const a = { where: where(r, spec, sim, m), orderBy: { id: r.chance(0.8) ? 'asc' : 'desc' } }

@@ -66,9 +66,13 @@ function unwrapLists(sel) {
     const whole = !before.trim() && !after.trim()
     if (!whole && members.some(hasCombinator)) continue
     const start = compoundStart(before)
-    return members.flatMap(mem => unwrapLists(/^[a-zA-Z*]/.test(mem)
-      ? before.slice(0, start) + mem + before.slice(start) + after
-      : before + mem + after))
+    // A `*` glued to another simple selector is not one (`p*`, `*p`).
+    const own = before.slice(start).replace(/^\*/, '')
+    return members.flatMap(mem => {
+      if (!/^[a-zA-Z*]/.test(mem)) return unwrapLists(before + mem + after)
+      const type = own || /^[.#:[]/.test(after) ? mem.replace(/^\*/, '') : mem
+      return unwrapLists(before.slice(0, start) + type + own + after)
+    })
   }
   return [sel]
 }

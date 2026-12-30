@@ -11,15 +11,11 @@ export function encodeVLQ(value?: any): string;
  *        binds into one block and `_domTraversal` collapses a run of traversal
  *        declarations, so neither the line nor the text of an expression
  *        survives for anything to align against.
+ * @returns {object|null} a source-map v3 object, null only without two texts.
+ *        One where nothing aligned has empty `mappings`: Rollup reads a null
+ *        map as code that did not move, and points every line at a wrong one.
  */
 export function buildSourceMap(source: string, generated: string, filename: string, marks?: Array<{
     genLine: number;
     srcOffset: number;
-}>): {
-    version: number;
-    file: string;
-    sources: string[];
-    sourcesContent: string[];
-    names: any[];
-    mappings: string;
-};
+}>): object | null;

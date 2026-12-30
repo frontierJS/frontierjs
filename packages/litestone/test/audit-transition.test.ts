@@ -52,8 +52,8 @@ describe('an audited update names the move it made', () => {
   test('cancel and abandon share an edge and are told apart by name', async () => {
     await withDb(async (db) => {
       const u = db.$setAuth({ id: 'u-1' })
-      await u.order.create({ data: { id: 1 } })
-      await u.order.create({ data: { id: 2 } })
+      await u.order.create({ data: { id: 1 }, system: ['id'] })
+      await u.order.create({ data: { id: 2 }, system: ['id'] })
       await u.order.transition(1, 'cancel')
       await u.order.transition(2, 'abandon', { system: true })
 
@@ -72,7 +72,7 @@ describe('an audited update names the move it made', () => {
   test('a plain update that matches a move is named as that move', async () => {
     await withDb(async (db) => {
       const u = db.$setAuth({ id: 'u-1' })
-      await u.order.create({ data: { id: 1 } })
+      await u.order.create({ data: { id: 1 }, system: ['id'] })
       await u.order.update({ where: { id: 1 }, data: { status: 'paid' } })
       const [row] = (await updatesFor(db, 1)).filter((r: any) => r.field === null)
       expect(row.transition).toBe('pay')
@@ -82,7 +82,7 @@ describe('an audited update names the move it made', () => {
   test('an update that moves nothing names no move', async () => {
     await withDb(async (db) => {
       const u = db.$setAuth({ id: 'u-1' })
-      await u.order.create({ data: { id: 1 } })
+      await u.order.create({ data: { id: 1 }, system: ['id'] })
       await u.order.update({ where: { id: 1 }, data: { note: 'hi' } })
       const [row] = await updatesFor(db, 1)
       expect(row.transition).toBeNull()

@@ -140,7 +140,7 @@ function formatError(e, id) {
 function buildWarningComment(warnings) {
   if (!warnings?.length) return ''
   return warnings
-    .map((w) => `// ⚠ Mesa: ${w.replace(/\n/g, ' ')}`)
+    .map((w) => `// ⚠ Mesa: ${w.replace(/[\r\n\u2028\u2029]+/g, ' ')}`)
     .join('\n') + '\n'
 }
 

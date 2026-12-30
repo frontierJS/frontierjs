@@ -157,6 +157,21 @@ Templates are standard Mesa components. `renderEmailFile` / `renderEmail` calls
 4. Inlines CSS into `style=""` attributes (CSS variables resolved, `@media` preserved in `<head>`)
 5. Wraps in a complete `<!DOCTYPE html>` document with MSO/VML namespaces
 
+## Styling
+
+A component's `<style>` styles that component alone, as everywhere in Mesa. A
+look the whole email shares goes in one parent, in a `:global` block, and every
+child inherits it. `Email.mesa`'s base sheet is written this way.
+
+```html
+<style>
+:global {
+  :root { --brand: #9fc612 }
+  .btn  { background: var(--brand); padding: 12px 24px }
+}
+</style>
+```
+
 ## Email client compatibility
 
 **Nothing here has been opened in a real mail client.** Every claim below is a

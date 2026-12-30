@@ -63,8 +63,8 @@ describe('a create rule reads the parent a nested write names', () => {
   it('a parent created in the call is graded, and a refusal takes it back', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nested-parent-'))
     const { root, me, sys } = await open(schema(CHECK), join(dir, 'a.db'))
-    expect(await nameOf(me.doc.create({ data: { org: { create: { id: 3, name: 'n', ownerId: 1 } } } }))).toBe('written')
-    expect(await nameOf(me.doc.create({ data: { org: { create: { id: 4, name: 'n', ownerId: 9 } } } }))).toBe('AccessDeniedError')
+    expect(await nameOf(me.doc.create({ data: { org: { create: { name: 'n', ownerId: 1 } } } }))).toBe('written')
+    expect(await nameOf(me.doc.create({ data: { org: { create: { name: 'n', ownerId: 9 } } } }))).toBe('AccessDeniedError')
     expect((await sys.org.findMany({ orderBy: { id: 'asc' } })).map((o: any) => o.id)).toEqual([1, 2, 3])
     expect(await sys.doc.count()).toBe(1)
     await root.$close()
@@ -73,7 +73,7 @@ describe('a create rule reads the parent a nested write names', () => {
 
   it('a parent the caller made and cannot read back is not refused as hidden', async () => {
     const { root, me } = await open(schema('@@allow(create, true)', '', '@@allow(read, ownerId == auth().id)'))
-    expect(await nameOf(me.doc.create({ data: { org: { create: { id: 3, name: 'n', ownerId: 9 } } } }))).toBe('written')
+    expect(await nameOf(me.doc.create({ data: { org: { create: { name: 'n', ownerId: 9 } } } }))).toBe('written')
     await root.$close()
   })
 

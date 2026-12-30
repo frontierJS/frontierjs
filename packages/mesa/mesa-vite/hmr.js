@@ -20,9 +20,9 @@
  * becomes
  *
  *   import { __mesa_register, __mesa_hot_update } from '<client>'
- *   function __mesaOrigFn(__anchor, __props) {
+ *   function __mesaOrigFn(__anchor, __props, __mark = __hmrMark) {
  *     …
- *     if (import.meta.hot) __mesa_register(id, __hmrMark, __anchor, __props, __mesaOrigFn,
+ *     if (import.meta.hot) __mesa_register(id, __mark, __anchor, __props, __mesaOrigFn,
  *                                          $$runtime.captureRemount(__anchor))
  *   }
  *   let __hmrMark
@@ -69,10 +69,13 @@ export function injectHMR(js, id, root, clientId) {
   // string, and a filename may legally contain an apostrophe.
   const shortName = id.split('/').pop().replace(/'/g, "\\'")
 
+  // The mark is taken at the call: a component nested in itself mounts, and sets
+  // the module's `__hmrMark`, before this one registers.
+  //
   // Renaming the component also hides any collision on its name, so a module
   // that redeclares it parses here and fails `vite build` (FJS-1751). The
   // compiler's safeComponentIdent is what keeps that name free.
-  let out = js.replace(RE_DEFAULT_FN, 'function __mesaOrigFn(__anchor, __props)')
+  let out = js.replace(RE_DEFAULT_FN, 'function __mesaOrigFn(__anchor, __props, __mark = __hmrMark)')
 
   // Registration goes after pop_component(), and takes __hmrMark explicitly so
   // the client never has to search the DOM for it. After pop_component is also
@@ -81,12 +84,15 @@ export function injectHMR(js, id, root, clientId) {
   out = out.replace(RE_POP, (_, pop, rest) => {
     const reg = `
   if (import.meta.hot) {
-    __mesa_register('${escapedId}', __hmrMark, __anchor, __props, __mesaOrigFn, $$runtime.captureRemount(__anchor))
+    __mesa_register('${escapedId}', __mark, __anchor, __props, __mesaOrigFn, $$runtime.captureRemount(__anchor))
   }`
     // A function, not a replacement string: in one, `$$runtime` reads as `$runtime`.
     return `${pop}${rest.replace(/^(\n\})/, (close) => reg + close)}`
   })
 
+  // A module that accepts its own update is not re-imported by its parents, so a
+  // copy they mount later still comes through this one: `__mesaNext` hands it on.
+  //
   // __hmrMark is module-level so both the wrapper and __mesaOrigFn see it. On a
   // hot update the client calls __setMark(existingMark) before __mesaOrigFn, so
   // registration reuses the marker already in the DOM instead of creating one.
@@ -98,9 +104,10 @@ export function injectHMR(js, id, root, clientId) {
   // SECOND drops the entry as stale, so HMR works once per page load and then
   // reports no connected instances.
   out += `
-let __hmrMark
+let __hmrMark, __mesaNext
 export function __setMark(mark) { __hmrMark = mark }
 export default function __mesaHMRWrap(__anchor, __props) {
+  if (__mesaNext) return __mesaNext(__anchor, __props)
   __hmrMark = document.createComment(' mesa:hmr:${shortName} ')
   __anchor.before(__hmrMark)
   __mesaOrigFn(__anchor, __props)
@@ -109,6 +116,7 @@ export { __mesaOrigFn }
 if (import.meta.hot) {
   import.meta.hot.accept((m) => {
     if (!m) return
+    if (m.default !== __mesaHMRWrap) __mesaNext = m.default
     const next = m.__mesaOrigFn ?? m.default
     if (next) { next.__setMark = m.__setMark; __mesa_hot_update('${escapedId}', next) }
   })

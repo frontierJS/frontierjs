@@ -63,9 +63,21 @@ const refusedURL = (name, value) => URL_ATTRS.has(name) && value != null &&
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters are what this pattern removes or refuses
   /^(?:javascript:|data:text\/html)/.test(('' + value).replace(/[\u0000-\u0020]/g, '').toLowerCase())
 
-// happy-dom re-serializes a style the moment a `style:` directive touches it.
-const cssText = (s) => ('' + s).split(';').map((d) => d.trim()).filter(Boolean)
-  .map((d) => { const i = d.indexOf(':'); return i < 0 ? d + ';' : `${d.slice(0, i).trim()}: ${d.slice(i + 1).trim()};` }).join(' ')
+/** A style attribute's `[property, value]` pairs. A `;` inside a string or a
+ *  `url(…)` is part of the value. */
+export function styleParts(s) {
+  const out = []
+  for (const [d] of ('' + s).matchAll(/(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^()"'])*\)|\\.|[^;])+/gs)) {
+    const i = d.indexOf(':')
+    if (d.trim()) out.push(i < 0 ? [d.trim()] : [d.slice(0, i).trim(), d.slice(i + 1).trim()])
+  }
+  return out
+}
+
+/** The pairs as the CSSOM writes them, which is how a `style:` directive leaves the attribute. */
+export const joinStyle = (parts) => parts.map((p) => `${p.join(': ')};`).join(' ')
+
+const cssText = (s) => joinStyle(styleParts(s))
 
 // Where the DOM path writes a live `value` as a property: `<textarea>` and
 // `<select>` always, `<input>` unless its type is one of VALUE_ATTR_INPUTS.
@@ -165,6 +177,8 @@ export function attrs(tag, entries, scope) {
   // `class:` or a live `class=` adds its tokens in the order they ran.
   const classes = []
   const styles = []
+  // Classes a `class:` turned off, the written ones included.
+  const off = new Set()
   // happy-dom drops a `style=""` the moment a `style:` runs after the write
   // that put it there, and re-serializes a non-empty one the moment a
   // `style:` runs anywhere, even one that writes nothing.
@@ -178,6 +192,8 @@ export function attrs(tag, entries, scope) {
     // A handler a spread carries is listened to on the DOM path, never written.
     if (live && typeof value === 'function') return
     if (spread) {
+      // A key holding undefined was not given, so what is written before it stays.
+      if (value === undefined) return
       if (!attributeName(name)) { warnRefusedName(tag, name); return }
       if (SPREAD_REFUSED.has(name)) { if (value != null) warnRefusedMarkup(tag, name); return }
       if (isHandlerName(name) && value != null) { warnRefusedHandler(tag, name, value); return }
@@ -185,10 +201,15 @@ export function attrs(tag, entries, scope) {
       // property answers.
       if (value === false && !BOOL.has(name) && !ARIA_FALSE.has(name)) { out.set(name, 'false'); return }
     }
-    if (name.startsWith('class:')) { reserve('class'); if (value) classes.push(name.slice(6)); return }
+    if (name.startsWith('class:')) {
+      const cls = name.slice(6)
+      reserve('class')
+      if (value) { off.delete(cls); classes.push(cls) } else off.add(cls)
+      return
+    }
     // A directive that writes nothing creates no attribute, so a later
     // write decides where `style` sits.
-    if (name.startsWith('style:')) { styleDirective = styleTouchedAfter = true; if (value != null && value !== false) { reserve('style'); styles.push(`${name.slice(6)}: ${value};`) }; return }
+    if (name.startsWith('style:')) { styleDirective = styleTouchedAfter = true; if (value != null && value !== false && value !== '') { reserve('style'); styles.push(`${name.slice(6)}: ${value};`) }; return }
     // A live `style` replaces the whole attribute, every directive before it
     // included; from a spread it is the CSSOM's text.
     if (name === 'style') {
@@ -196,7 +217,13 @@ export function attrs(tag, entries, scope) {
       if (live) styles.length = 0
       if (spread) { out.set('style', cssText(value ?? '')); return }
     }
-    if (live && name === 'class') { reserve('class'); if (value != null && value !== false && value !== '') classes.push('' + value); return }
+    if (live && name === 'class') {
+      reserve('class')
+      if (value == null || value === false || value === '') return
+      for (const c of ('' + value).split(/\s+/)) off.delete(c)
+      classes.push('' + value)
+      return
+    }
     if (live && refusedURL(name, value)) { out.delete(name); return }
     const reflects = live && REFLECTS.get(name)
     if (reflects && reflects.tags.includes(tag)) {
@@ -222,7 +249,7 @@ export function attrs(tag, entries, scope) {
   // template's text.
   const touched = scope || classes.length || out.has('class') && entries.some(([n, , l]) => (l && n === 'class') || n.startsWith('class:'))
   const cls = [out.get('class'), scope, ...classes].filter((c) => c)
-  const tokens = touched ? [...new Set(cls.flatMap((c) => ('' + c).split(/\s+/)).filter(Boolean))] : cls
+  const tokens = touched ? [...new Set(cls.flatMap((c) => ('' + c).split(/\s+/)).filter((c) => c && !off.has(c)))] : cls
   if (tokens.length) out.set('class', tokens.join(' '))
   else out.delete('class')
   if (styles.length) out.set('style', [out.get('style') && cssText(out.get('style')), ...styles].filter(Boolean).join(' '))
@@ -398,7 +425,11 @@ export function dynamicTag(tag) {
  * with `full`). Nested heads share the buffer.
  */
 export function head(out) {
-  return (out.head ??= [])
+  // The buffer answers itself, so a `<mesa:head>` written inside one lands in
+  // the page's head.
+  const buf = (out.head ??= [])
+  buf.head = buf
+  return buf
 }
 
 // `_settle` awaits these one by one, so one that rejects while an earlier one is
@@ -500,7 +531,8 @@ export function asyncState(out, key, state, get) {
  *  awaits first; a branch's `<mesa:head>` joins the render's head. Null when
  *  nothing waits, so the render does not yield (`settleAwaits` says why). */
 export function settle(out) {
-  return out.some((x) => typeof x !== 'string' && x?.then) ? _settle(out) : null
+  const waits = (buf) => buf?.some((x) => typeof x !== 'string' && x?.then)
+  return waits(out) || waits(out.head) ? _settle(out) : null
 }
 async function _settle(out) {
   for (let i = 0; i < out.length; i++) {
@@ -510,6 +542,8 @@ async function _settle(out) {
     if (buf.head) head(out).push(...buf.head)
     out[i] = buf.join('')
   }
+  // An `{#await}` inside `<mesa:head>` waits on the head's own buffer.
+  if (out.head && out.head !== out) await _settle(out.head)
 }
 
 /**
@@ -578,7 +612,7 @@ export function call(out, parent, site, fn) {
   try { fn() } finally { out.$$hid = undefined }
 }
 
-export const rowId = P.rowId
+export const rowIds = P.rowIds
 export const instance = (id, scope) => `<!--${P.INSTANCE} ${id} ${scope || '-'}-->`
 export const mark = (id, key) => `<!--${P.MARK} ${id} ${key}-->`
 export const blockOpen = (id, key, state) => `<!--${P.OPEN} ${id} ${key}${state == null ? '' : ' ' + state}-->`

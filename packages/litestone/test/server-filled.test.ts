@@ -96,7 +96,7 @@ describe('upsertMany with an explicit update: list (FJS-5018)', () => {
 model Doc { id Int @id  title String  editBy Int? @updatedBy  madeBy Int? @createdBy  ver Int @version  @@gate(0) }`, db: ':memory:' } as any)
     try {
       await db.asSystem().doc.create({ data: { id: 1, title: 'a' } })
-      await db.$setAuth({ id: 7 }).doc.upsertMany({ data: [{ id: 1, title: 'z' }, { id: 2, title: 'n' }], ...(update && { update }) })
+      await db.$setAuth({ id: 7 }).doc.upsertMany({ data: [{ id: 1, title: 'z' }, { id: 2, title: 'n' }], ...(update && { update }), system: ['id'] })
       return (await db.asSystem().doc.findMany({ orderBy: { id: 'asc' } })).map((r: any) => [r.title, r.editBy, r.madeBy, r.ver])
     } finally { db.$close() }
   }

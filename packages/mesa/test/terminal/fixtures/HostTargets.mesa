@@ -1,0 +1,22 @@
+<script>
+  import { flushSync } from '@frontierjs/mesa/runtime'
+
+  let on = true
+  let muted = true
+  let open = false
+  let shown = true
+  let heard = []
+</script>
+<details>{#if on}<summary>More</summary>{/if}<p>Body</p></details>
+<button aria-label="Close dialog"><span>Shut</span></button>
+<button aria-label={open ? "Fold" : "Unfold"}><svg aria-hidden="true"></svg></button>
+<button onclick={() => open = !open}>flip</button>
+<p class:text-muted={muted}>faint</p>
+<button onclick={() => muted = !muted}>mute</button>
+<img alt src="x">
+<input placeholder>
+<select><option>one</option><option>two</option><option disabled selected>three</option><option>four</option></select>
+<mesa:window onkeydown={() => { shown = false; flushSync() }} />
+{#if shown}<mesa:window onkeydown|once={() => heard = [...heard, 'gone']} />{/if}
+<mesa:window onkeydown={() => heard = [...heard, 'last']} />
+<p>heard {heard.join(' ')}</p>

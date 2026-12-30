@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 168 | 2 | 171 |
-| Access control | 34 | 0 | 2 | 267 | 0 | 303 |
-| Query & write semantics (Litestone) | 0 | 0 | 0 | 230 | 0 | 230 |
+| Access control | 34 | 0 | 2 | 268 | 0 | 304 |
+| Query & write semantics (Litestone) | 0 | 0 | 0 | 231 | 0 | 231 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
 | API design (Junction) | 3 | 0 | 0 | 493 | 1 | 497 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 306 | 1 | 315 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
 | Repo conventions | 15 | 0 | 2 | 543 | 2 | 562 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 87 | 0 | 14 | 2292 | 7 | 2400 |
+| **All** | 87 | 0 | 14 | 2294 | 7 | 2402 |
 
 ## Naming & vocabulary
 
@@ -216,6 +216,7 @@ holds.
 
 **No line**
 
+- 2026-12-30: FJS-D2625
 - 2026-12-28: FJS-D2614
 - 2026-12-23: FJS-D2599
 - 2026-12-22: FJS-D2592 FJS-D2591 FJS-D2590 FJS-D2589
@@ -286,6 +287,7 @@ holds.
 
 **No line**
 
+- 2026-12-30: FJS-D2623
 - 2026-12-22: FJS-D2588
 - 2026-12-14: FJS-D1299 FJS-D2319 FJS-D1113 FJS-D1046
 - 2026-12-03: FJS-D2469
@@ -508,6 +510,7 @@ holds.
 
 **No line**
 
+- 2026-12-30: FJS-D2624
 - 2026-12-23: FJS-D2605
 - 2026-12-10: FJS-D2522 FJS-D2521 FJS-D2516 FJS-D2510
 - 2026-12-05: FJS-D2490
@@ -569,7 +572,7 @@ holds.
 - 2026-08-15: FJS-D18
 - 2026-08-05: FJS-D81 FJS-D82 FJS-D83
 - 2026-08-04: FJS-D84
-- 2026-08-03: FJS-D85 FJS-D86 FJS-D87 FJS-D88 FJS-D89 FJS-D90
+- 2026-08-03: FJS-D85 FJS-D86 FJS-D87 FJS-D88 FJS-D89
 
 **Retired**
 

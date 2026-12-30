@@ -21,7 +21,7 @@ import { DEFAULT_MESSAGES, validateField } from './core/validate.js'
 import { evalJs, allowHolds, denyFires } from './core/policy.js'
 import { fakeFor, fakeEmail }       from './fake.js'
 import { capabilityNames }          from './core/capabilities.js'
-import { isServerAssignedId }       from './core/ids.js'
+import { isServerAssignedId, callerlessKey } from './core/ids.js'
 import { Factory, insistedKeys }    from './seeder.js'
 import { parseSql, evalSql }        from './check-sql.js'
 import { tempDir }                  from './tmp-dirs.js'
@@ -614,6 +614,9 @@ export async function createTestEnv(opts = {}) {
               // it would fail the required check instead, which says nothing
               // about either lock. Level 8 IS asSystem() and writes them all.
               if (row.level < 8) for (const f of guardedOptional) delete data[f.name]
+              // A generated key a factory pins is refused below 8 as the caller's
+              // choice, which is not the gate being asked about.
+              if (row.level < 8) delete data[callerlessKey(schema.models.find(x => x.name === modelName))]
               // A create policy reads the payload, and no factory row belongs to
               // the synthetic caller, so `@@allow(all, userId == auth().id)`
               // refused it at every level the gate admits and the create was

@@ -38,7 +38,7 @@ describe('a File reference is an object wherever it is not resolved (FJS-2422)',
   test('create and update answer the parsed ref on resolve: false, as a File[] item does', async () => {
     const db = await client()
     const select = { avatar: { resolve: false }, docs: { resolve: false } }
-    const made = await db.p.create({ data: { id: 1, avatar: png(), docs: [png()] }, select })
+    const made = await db.p.create({ data: { id: 1, avatar: png(), docs: [png()] }, select, system: ['id'] })
     expect(made.avatar.type).toBe('image/png')
     expect(typeof made.avatar.key).toBe('string')
     expect(made.docs[0].type).toBe('image/png')
@@ -51,7 +51,7 @@ describe('a File reference is an object wherever it is not resolved (FJS-2422)',
 
   test('resolve: false answers the parsed ref on every read verb', async () => {
     const db = await client()
-    await db.p.create({ data: { id: 1, avatar: png() } })
+    await db.p.create({ data: { id: 1, avatar: png() }, system: ['id'] })
     const select = { avatar: { resolve: false } }
     expect((await db.p.findUnique({ where: { id: 1 }, select })).avatar.type).toBe('image/png')
     expect((await db.p.findFirst({ select })).avatar.type).toBe('image/png')
@@ -61,8 +61,8 @@ describe('a File reference is an object wherever it is not resolved (FJS-2422)',
 
   test('a resolving read still answers the URL, and a null column stays null', async () => {
     const db = await client()
-    const made = await db.p.create({ data: { id: 1, avatar: png() }, select: { avatar: { resolve: false } } })
-    await db.p.create({ data: { id: 2 } })
+    const made = await db.p.create({ data: { id: 1, avatar: png() }, select: { avatar: { resolve: false } }, system: ['id'] })
+    await db.p.create({ data: { id: 2 }, system: ['id'] })
     expect((await db.p.findUnique({ where: { id: 1 } })).avatar).toBe(`https://cdn.test/${made.avatar.key}`)
     expect((await db.p.findUnique({ where: { id: 2 } })).avatar).toBeNull()
     db.$close()
@@ -74,7 +74,7 @@ describe('a File reference is an object wherever it is not resolved (FJS-2422)',
     await autoMigrate(db)
     const deletes: string[] = []
     files._provider = { async put() {}, async get() { return null }, async delete(k: string) { deletes.push(k) } }
-    const first = await db.p.create({ data: { id: 1, avatar: png() }, select: { avatar: { resolve: false } } })
+    const first = await db.p.create({ data: { id: 1, avatar: png() }, select: { avatar: { resolve: false } }, system: ['id'] })
     await db.p.update({ where: { id: 1 }, data: { avatar: png() } })
     expect(deletes).toEqual([first.avatar.key])
     await db.p.delete({ where: { id: 1 } })
@@ -120,7 +120,7 @@ describe('a stored ref names its content type as its input does (FJS-4409)', () 
   test('ref.type is the File type, and the ref carries no second name for it', async () => {
     const db = await client()
     const file = new File([png()], 'p.png', { type: 'image/png' })
-    const made = await db.p.create({ data: { id: 1, avatar: file }, select: { avatar: { resolve: false } } })
+    const made = await db.p.create({ data: { id: 1, avatar: file }, select: { avatar: { resolve: false } }, system: ['id'] })
     expect(made.avatar.type).toBe(file.type)
     expect(Object.keys(made.avatar).sort()).toEqual(['bucket', 'endpoint', 'key', 'name', 'provider', 'sha256', 'size', 'type', 'uploadedAt'])
     db.$close()

@@ -148,32 +148,9 @@ import { contentTypeFor, isTextType } from '@frontierjs/toolbelt/mime'
 import { TIME_PATTERNS, transformNames, typeMemberDefault } from './core/validate.js'
 import { dependsOnClock, determinedColumns, pickWhere, writeClaims } from './core/policy.js'
 import { capabilitiesForModel } from './core/capabilities.js'
-import { isServerAssignedId, isServerFilled, ID_GENERATORS } from './core/ids.js'
+import { isServerAssignedId, isServerFilled, mintableId } from './core/ids.js'
 import { SYNC_OPERATIONS } from './core/parser.js'
 
-/**
- * May the CALLER state this model's key, and how is one made?
- *
- * Two readers and one answer: the create-mode subtraction above, which must
- * offer the column, and `x-mint` below, which tells a client how to fill it.
- * Asked of `@@sync` because that is the declaration that makes a client-stated
- * key necessary — a row written with no server reachable is named by its
- * children before any INSERT has happened. `@@sync(read)` writes nothing on a
- * device, so it answers null and its create form offers no key (`FJS-D488`);
- * nor does an `on:` that omits `create` (`FJS-D1289`).
- *
- * A composite key answers null: minting one member of a key is not minting the
- * key, and the other members are offered for the caller to supply already.
- */
-function mintableId(model) {
-  const sync = model.attributes?.find(a => a.kind === 'sync')
-  if (!sync || sync.policy === 'read' || (sync.on && !sync.on.includes('create'))) return null
-  const ids = (model.fields ?? []).filter(f => f.attributes.some(a => a.kind === 'id'))
-  if (ids.length !== 1) return null
-  const gen = ids[0].attributes.find(a => a.kind === 'default')?.value
-  if (gen?.kind !== 'call' || !ID_GENERATORS[gen.fn]) return null
-  return { field: ids[0].name, kind: gen.fn }
-}
 import { filterableKeysFor, sortableKeysFor, aggregatableKeysFor, identifyingKeysFor } from './core/query.js'
 import { sealedStates, frozenAfterMove, machineWithMove } from './core/seal.js'
 import { buildCommitmentMap } from './core/commitment.js'

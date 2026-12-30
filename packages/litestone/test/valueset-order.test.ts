@@ -122,8 +122,8 @@ describe('valueset order — what a picker offers first', () => {
   // values, which is the property a suite can state and prose cannot.
   it('changes nothing about what the column may hold', async () => {
     const rows = { data: [
-      { id: 1, name: 'Ochre', sortOrder: 5, retired: true },
-      { id: 2, name: 'Clay',  sortOrder: 1 },
+      { name: 'Ochre', sortOrder: 5, retired: true },
+      { name: 'Clay',  sortOrder: 1 },
     ] }
     const scoped = (clause: string) =>
       BASE + `valueset Swatches { source Swatch value name scope current${clause} }`
@@ -131,7 +131,7 @@ describe('valueset order — what a picker offers first', () => {
     for (const schema of [scoped(''), scoped(' order sortOrder desc, name')]) {
       const db = await createClient({ schema, db: ':memory:' })
       await db.swatch.createMany(rows)
-      await db.product.create({ data: { id: 1, color: 'Clay' } })
+      await db.product.create({ data: { id: 1, color: 'Clay' }, system: ['id'] })
       await expect(db.product.create({ data: { id: 2, color: 'Ochre' } }))
         .rejects.toThrow(/Ochre is not in Swatches/)
       expect(await db.product.count()).toBe(1)

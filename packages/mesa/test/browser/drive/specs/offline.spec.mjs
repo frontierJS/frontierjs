@@ -20,9 +20,10 @@ export async function run(t) {
     t.is(inside.hmr, 1, 'but not vite-hmr')
     t.is(net.severed, 1, 'and counts what it severed')
 
-    // The page opened no new socket, so there is none to wait for.
-    await b.evaluate(`window.app = null; return true`)
-    t.is(await net.waitOnline({ tries: 20 }), true, 'waitOnline returns once back online')
+    // The socket that was cut is not back, which is what an app in its
+    // reconnect backoff looks like.
+    t.is(await net.waitOnline({ tries: 2 }), false, 'waitOnline does not answer while the cut socket is down')
+    t.is(await net.waitOnline({ tries: 20, socket: false }), true, 'and answers for the network alone when asked to')
     t.is(await b.evaluate(`return await reach()`), 'reached', 'and the page reaches its server again')
   } finally { await b.close() }
 

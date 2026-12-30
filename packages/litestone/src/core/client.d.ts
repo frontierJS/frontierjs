@@ -143,6 +143,14 @@ export type Shape = {
         field: string;
         generate: () => string;
     } | null;
+    /**
+     * the generated `@id` only the application may state
+     */
+    callerlessKey: string | null;
+    /**
+     * the schema declares an access rule, so a caller is not the application
+     */
+    gradesCallers: boolean;
     generatedDefaults: {
         field: string;
         generate: () => unknown;

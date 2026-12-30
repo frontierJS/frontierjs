@@ -64,8 +64,8 @@ For multi-DB schemas, omit `db:` — the client reads paths from the `database` 
 const db = await createClient({ path: './schema.lite' })
 
 // Queries route automatically
-await db.user.create({ data: { id: 1, email: 'a@example.com' } })               // → app.db
-await db.pageView.create({ data: { id: 1, path: '/', duration: 12 } })          // → analytics.db
+await db.user.create({ data: { email: 'a@example.com' } })               // → app.db
+await db.pageView.create({ data: { path: '/', duration: 12 } })          // → analytics.db
 await db.apiRequest.create({ data: { method: 'GET', path: '/', status: 200 } }) // → logs.db
 
 // audit.db (the AuditTrail model, @@gate(8) — read it as the system; an entry

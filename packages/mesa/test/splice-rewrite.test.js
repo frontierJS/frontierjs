@@ -19,7 +19,7 @@ describe('replaceKeyword splices names in place', () => {
   it('keeps the author spacing and comments', () => {
     expect(rk('a .id  + i')).toBe('$$item .id  + $index')
     expect(rk('a /* c */ .id')).toBe('$$item /* c */ .id')
-    expect(rk('f(a, (a) => a)')).toBe('f($$item, (a) => $$item)')
+    expect(rk('f(a, (a) => a)')).toBe('f($$item, (a) => a)')
   })
 
   it('returns the same string when nothing is renamed', () => {

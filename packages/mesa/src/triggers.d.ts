@@ -8,10 +8,23 @@ export function patternNames(id?: any, out?: Set<any>): Set<any>;
  * inner binding, never invent one.
  */
 export function declaredIn(fn?: any): Set<any>;
-/** `a.b['c']` as `{ root, path }`, the path ending before the first computed key that is not a literal. */
+/**
+ * The names one scope declares: every `var` under `body` (hoisted, nested
+ * functions aside) and the `let`, `const`, `class` and `function` written
+ * directly in it. A nested block's own names are its own, so a read outside
+ * that block still reaches the component's.
+ */
+export function scopeNames(body?: any, names?: Set<any>): Set<any>;
+/** The names in scope throughout a function: its parameters, its own name and its body's scope. */
+export function functionNames(fn?: any): Set<any>;
+/**
+ * `a.b['c']` as `{ root, path, exact }`, the path ending before the first
+ * computed key that is not a literal; `exact` when no such key cut it short.
+ */
 export function staticPath(n?: any): {
     root: any;
     path: string;
+    exact: boolean;
 };
 /**
  * A scope: what each name the component binds IS, and the import paths its
@@ -152,7 +165,10 @@ export function watchedImportPaths(analysis?: any, importedNames?: any): any[];
  * Where each of `paths` is read in the expression, outside every function
  * literal: `[{ start, end, path }]`, the longest read at each site. The
  * emitter reads such a path once, tracked, and hands the value in, so a
- * getter behind it does not run a second time inside the untracked value.
+ * getter behind it does not run a second time inside the untracked value. A
+ * method is left where it is called, since its receiver is its `this`, and so
+ * is a path past a `?.` that the chain reads on from: handed in by itself, the
+ * rest of the chain no longer stops at a nullish link.
  */
 export function pathSites(node?: any, paths?: any): any[];
 /**

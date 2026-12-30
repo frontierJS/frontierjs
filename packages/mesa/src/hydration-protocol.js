@@ -29,8 +29,22 @@ export const INNER = 'inner'
 // split the fields.
 const commentSafe = (s) => encodeURIComponent(String(s)).replace(/-/g, '%2D')
 
-/** An `{#each}` row's id: its block owner's id and its key. */
-export const rowId = (parent, key) => parent + '[' + commentSafe(key) + ']'
+/**
+ * Names an `{#each}`'s rows, one call per row in order: its block owner's id and
+ * the row's key. A key with no text of its own (an object) or one whose text an
+ * earlier row has (`1` and `'1'`) adds the row's index, since two rows under one
+ * id are adopted as one.
+ */
+export function rowIds(parent) {
+  const seen = new Set()
+  return (key, i) => {
+    const named = Object(key) !== key && typeof key !== 'symbol'
+    let id = named ? commentSafe(key) : ''
+    if (!named || seen.has(id)) id += '#' + i
+    seen.add(id)
+    return parent + '[' + id + ']'
+  }
+}
 
 const KINDS = new Set([INSTANCE, MARK, OPEN, ROW, CLOSE])
 

@@ -14,9 +14,11 @@
  *   6. Reconstruct as .mesa source and feed to compile()
  */
 
+import { parse as parseModule } from 'acorn'
 import { glow }        from '@frontierjs/toolbelt/glow'
 import { frontmatterPositions, parseFrontmatter, splitFrontmatter } from '@frontierjs/toolbelt/frontmatter'
-import { compile, locFileOf, parseText } from './compiler.js'
+import { closingBrace, compile, locFileOf, makeLocator, parseText } from './compiler.js'
+import { MARK_PATTERN, follow, markAt, markWhole, readPlaces, rewriter, stripMarks } from './md-places.js'
 import { TARGETS } from './host/targets.js'
 import { missingPeer } from './optional-peer.js'
 
@@ -148,7 +150,7 @@ function codeSpans(body) {
  */
 function fixUninitialized(script) {
   return script.replace(
-    /\b(export\s+(?:const|let|var)\s+[a-zA-Z_$][a-zA-Z0-9_$]*)(\s*[,;\n])/g,
+    /\b(export\s+(?:const|let|var)\s+[a-zA-Z_$][a-zA-Z0-9_$]*)(\s*(?:[,;\n]|$))/g,
     (m, decl, end) => {
       // Skip if it already has an initializer ( = something )
       if (/=/.test(m)) return m
@@ -165,38 +167,73 @@ function fixUninitialized(script) {
 
 const PLACEHOLDER_RE = /<!--MESA:(\d+)(?:\n\.)*-->/g
 
-function protect(body, fileLine = null) {
+// `at` answers an offset in the body as one in the file. `places` holds, for
+// each entry of `map`, where it starts and ends there.
+function protect(body, at, stamp) {
   const map = []
+  const places = []
+  const back = []
+  const toFile = (offset) => at(back.reduceRight((o, step) => step(o), offset))
+  const step = ({ text, back: undo }) => { back.push(undo); return text }
   // A held element spans as many lines as it was written on, or every
   // `data-fjs-loc` below it names a line above its own. No line is left blank:
   // inside a paragraph a blank one ends the comment.
-  const store = (s) => {
+  const store = (s, start, end) => {
     const i = map.length
     map.push(s)
+    places.push([toFile(start), toFile(end)])
     return `<!--MESA:${i}${'\n.'.repeat(s.split('\n').length - 1)}-->`
   }
 
-  const masked = maskRawNames(body)
-  let src = holdTags(masked.src, store, fileLine)
+  const escapes = rewriter(body)
+  for (const m of body.matchAll(/\\\{/g)) escapes.replace(m.index, m.index + m[0].length, BRACE_ESCAPE)
+  const masked = maskRawNames(step(escapes.done()))
+  let src = step(holdTags(masked.src, store, stamp && ((text, start) => stampRawTags(text, (i) => stamp(toFile(start + i))))))
 
   // Block-level directives: lines whose trimmed content is ONLY a Mesa directive.
   // These are: {#if ...}, {:else}, {:else if ...}, {/if},
   //            {#each ...}, {/each}, {#await ...}, {:then ...}, {:catch ...}, {/await},
   //            {#snippet ...}, {/snippet}, {@html ...}
   // Match the whole line including leading/trailing whitespace.
-  src = src.replace(
-    /^[ \t]*(\{[#/:@][^{}]*\})[ \t]*$/gm,
-    (_, directive) => store(directive)
-  )
+  src = step(holdDirectiveLines(src, (directive, start, end) => store(asWritten(directive), start, end)))
 
   const attrs = []
-  return { protected: maskDirectives(protectAttrBraces(src, attrs)), map, attrs, names: masked.names }
+  src = step(protectAttrBraces(src, attrs))
+  return { protected: step(maskDirectives(src)), map, places, attrs, names: masked.names, toFile }
 }
 
-function restore(src, map, attrs, names) {
+// Inside an expression `\\{` is JavaScript's, not the escape for a literal brace.
+const asWritten = (code) => code.split(BRACE_ESCAPE).join('\\{')
+
+// The end is the expression's own: `{#each items as { id } (id)}` holds a brace.
+const DIRECTIVE_LINE = /^[ \t]*(?=\{[#/:@])/gm
+
+function holdDirectiveLines(src, hold) {
+  const out = rewriter(src)
+  let from = 0
+  for (const m of src.matchAll(DIRECTIVE_LINE)) {
+    const start = m.index + m[0].length
+    if (start < from) continue
+    const end = braceEnd(src, start)
+    if (end < 0 || !/^[ \t]*(?:\r?\n|$)/.test(src.slice(end))) continue
+    from = end + /^[ \t]*/.exec(src.slice(end))[0].length
+    out.replace(m.index, from, hold(src.slice(start, end), start, end))
+  }
+  return out.done()
+}
+
+function restore(src, { map, places, attrs, names }) {
   src = hoistEachLists(src, map)
-  src = src.replace(PLACEHOLDER_RE, (_, idx) => map[Number(idx)] ?? '')
-  for (const { token, filler, text } of attrs) src = src.split(token + filler).join(text).split(token).join(text)
+  src = src.replace(PLACEHOLDER_RE, (_, idx) => {
+    const text = map[Number(idx)]
+    if (text === undefined) return ''
+    const [start, end] = places[Number(idx)]
+    return markAt(start) + text + markAt(end)
+  })
+  // A list item's indent is gone by now, so a filler line is matched with any.
+  for (const { token, lines, text } of attrs) {
+    src = src.replace(new RegExp(`${token}(?:(?:\\n[ \\t]*:){${lines}})?`, 'g'), () => text)
+  }
   return unmaskDirectives(unmaskNames(src, names))
 }
 
@@ -206,14 +243,15 @@ function restore(src, map, attrs, names) {
 // crosses the Markdown step as a Unicode noncharacter, one for one, so columns
 // are still the file's. Code keeps its characters: there the text is a sample.
 const DIRECTIVE_OPEN = /\{[#:@][a-z]/g
-const MARKDOWN_CHARS = '&<*_~|\\`[]@:.'
-const MARKDOWN_CHAR = /[&<*_~|\\`[\]@:.]/g
-const MASKED_CHAR = /[\uFDD0-\uFDDC]/g
+const MARKDOWN_CHARS = '&<*_~|\\`[]@:.{'
+const MASKED_IN_DIRECTIVE = /\uE0F1MESA_LBRACE\uE0F1|[&<*_~|\\`[\]@:.]/g
+const MASKED_CHAR = /[\uFDD0-\uFDDD]/g
+const maskChar = (c) => String.fromCharCode(0xFDD0 + MARKDOWN_CHARS.indexOf(c))
 
 function maskDirectives(src) {
-  if (src.search(DIRECTIVE_OPEN) < 0) return src
+  const out = rewriter(src)
+  if (src.search(DIRECTIVE_OPEN) < 0) return out.done()
   const code = codeSpans(src)
-  let out = ''
   let from = 0
   for (const m of src.matchAll(DIRECTIVE_OPEN)) {
     if (m.index < from || code.some(([start, end]) => m.index >= start && m.index < end)) continue
@@ -221,11 +259,13 @@ function maskDirectives(src) {
     if (end < 0) continue
     const text = src.slice(m.index + 2, end)
     if (/\n[ \t]*\n/.test(text)) continue
-    out += src.slice(from, m.index + 2)
-      + text.replace(MARKDOWN_CHAR, (c) => String.fromCharCode(0xFDD0 + MARKDOWN_CHARS.indexOf(c)))
+    for (const e of text.matchAll(MASKED_IN_DIRECTIVE)) {
+      const start = m.index + 2 + e.index
+      out.replace(start, start + e[0].length, e[0] === BRACE_ESCAPE ? maskChar('\\') + maskChar('{') : maskChar(e[0]))
+    }
     from = end
   }
-  return out + src.slice(from)
+  return out.done()
 }
 
 function unmaskDirectives(src) {
@@ -235,8 +275,9 @@ function unmaskDirectives(src) {
 // CommonMark reads `<script>`, `<style>`, `<pre>` and `<textarea>` in any case,
 // so a component of that name opened a raw block and every line after it reached
 // the page as source (FJS-5019). Each crosses the Markdown step under a name of
-// the same width, so offsets and columns are still the file's.
-const RAW_NAME = /(<\/?)(Script|Style|Pre|Textarea)(?=[\s/>])/g
+// the same width, so offsets and columns are still the file's. A dot is no part of
+// a CommonMark tag name either, so `<Tabs.Panel>` was printed as text.
+const RAW_NAME = /(<\/?)(Script|Style|Pre|Textarea|[A-Z]\w*(?:\.\w+)+)(?=[\s/>])/g
 
 function maskRawNames(src) {
   const names = new Map()
@@ -266,8 +307,9 @@ function unmaskNames(src, names) {
 const HELD_TAG = /<mesa:[\w-]+|^[ \t]*<(?:slot|[A-Z][\w.]*)(?=[\s>])/gm
 const COMMENT_RE = /<!--[\s\S]*?-->/g
 
-function holdTags(src, store, fileLine) {
-  if (src.search(HELD_TAG) < 0) return src
+function holdTags(src, store, stamp) {
+  const out = rewriter(src)
+  if (src.search(HELD_TAG) < 0) return out.done()
   const code = codeSpans(src)
   const within = (spans, i) => spans.find(([start, end]) => i >= start && i < end)
   const comments = [...src.matchAll(COMMENT_RE)]
@@ -276,8 +318,6 @@ function holdTags(src, store, fileLine) {
   const inert = [...code, ...comments]
 
   const re = new RegExp(HELD_TAG)
-  let out = ''
-  let from = 0
   for (let m; (m = re.exec(src));) {
     const start = m.index + m[0].indexOf('<')
     const skip = within(inert, start)
@@ -290,24 +330,37 @@ function holdTags(src, store, fileLine) {
     const name = m[0].trim().slice(1)
     const closed = src[tag.end - 2] === '/'
     const edit = name.startsWith('mesa:')
-      ? heldElement(src, start, tag.end, closed ? null : name, store, fileLine)
+      ? heldElement(src, start, tag.end, closed ? null : name, store, stamp)
       : closed ? null : selfClosed(src, start, tag.end, name)
     if (!edit) continue
-    out += src.slice(from, start) + edit.text
-    from = re.lastIndex = edit.end
+    out.replace(start, edit.end, edit.text)
+    re.lastIndex = edit.end
   }
-  return out + src.slice(from)
+  return out.done()
+}
+
+// The end of the closing tag that pairs with an opening one: the first of the
+// same name closes a nested element.
+function closeOf(src, from, name) {
+  const pair = new RegExp(`<(/?)${name}(?=[\\s/>])`, 'g')
+  pair.lastIndex = from
+  let depth = 1
+  for (let m; (m = pair.exec(src));) {
+    const tag = scanTag(src, pair.lastIndex)
+    if (!tag) continue
+    pair.lastIndex = tag.end
+    if (m[1]) depth--
+    else if (src[tag.end - 2] !== '/') depth++
+    if (!depth) return tag.end
+  }
+  return null
 }
 
 // With no closing tag the opening one is held alone, and Mesa names it unclosed.
-function heldElement(src, start, tagEnd, name, store, fileLine) {
-  const close = name ? new RegExp(`</${name}\\s*>`, 'g') : null
-  if (close) close.lastIndex = tagEnd
-  const end = close?.exec(src) ? close.lastIndex : tagEnd
+function heldElement(src, start, tagEnd, name, store, stamp) {
+  const end = name ? closeOf(src, tagEnd, name) ?? tagEnd : tagEnd
   const text = src.slice(start, end)
-  if (!fileLine) return { end, text: store(text) }
-  const before = src.slice(0, start).split('\n')
-  return { end, text: store(stampRawTags(text, { line: before.length, column: before.at(-1).length + 1 }, fileLine)) }
+  return { end, text: store(stamp ? stamp(text, start) : text, start, end) }
 }
 
 function selfClosed(src, start, tagEnd, name) {
@@ -322,8 +375,8 @@ function selfClosed(src, start, tagEnd, name) {
 // the list (FJS-4299). A body that is exactly one list is moved inside it, so
 // the iterations write items into one list. A body with an `{:else}` or more
 // than the list stays as written: the else branch is not an item.
-const EACH_LIST_RE = /<!--MESA:(\d+)-->\s*<(ul|ol)(\s[^>]*)?>/g
-const EACH_END_RE = /^\s*<!--MESA:(\d+)-->/
+const EACH_LIST_RE = /<!--MESA:(\d+)(?:\n\.)*-->\s*<(ul|ol)(\s[^>]*)?>/g
+const EACH_END_RE = /^\s*<!--MESA:(\d+)(?:\n\.)*-->/
 
 function hoistEachLists(src, map) {
   EACH_LIST_RE.lastIndex = 0
@@ -358,39 +411,46 @@ function listCloseOf(src, tag, from) {
 // `{count}`, `{...props}` or an unquoted `={a + b}` is not, so the whole tag
 // was escaped to prose and a component rendered as its own source (FJS-4261).
 // Each such brace crosses the Markdown step as names CommonMark accepts, one
-// per line it spans and the last as wide as its last line, so the line and
-// column `stampRawTags` measures after it are still the file's. Block syntax
+// per line it spans, so a line after it is still the file's. Block syntax
 // is read before inline HTML, so a filler line of whitespace ends the
 // paragraph and one of `___` is a rule; `:` starts no block.
 const TAG_START = /<[A-Za-z][\w.:-]*/g
 
 function protectAttrBraces(src, attrs) {
-  let out = ''
-  let from = 0
+  const out = rewriter(src)
+  let code = null
   TAG_START.lastIndex = 0
   for (let m; (m = TAG_START.exec(src));) {
+    // A tag in code is a sample Markdown escapes. Held aside, its braces came
+    // back unescaped and were live markup in the page.
+    code ??= codeSpans(src)
+    const sample = code.find(([start, end]) => m.index >= start && m.index < end)
+    if (sample) {
+      TAG_START.lastIndex = Math.max(sample[1], TAG_START.lastIndex)
+      continue
+    }
     const tag = scanTag(src, TAG_START.lastIndex)
     if (!tag) continue
-    for (const [start, end] of tag.braces) {
-      const text = src.slice(start, end)
+    // A filler line keeps the tag's own indent, or it leaves the list item around it.
+    const head = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*/.exec(src.slice(src.lastIndexOf('\n', m.index) + 1, m.index))[0]
+    const indent = head.replace(/\S/g, ' ')
+    for (const [start, end] of tag.odd) {
+      const text = asWritten(src.slice(start, end))
       if (src[start - 1] === '=' && !/[\s"'=<>`]/.test(text)) continue
       const token = `:mesa-${attrs.length}:`
       const lines = text.split('\n')
-      const last = lines.at(-1).length - (lines.length > 1 ? 0 : token.length)
-      const filler = '\n:'.repeat(lines.length - 1) + ':'.repeat(Math.max(0, last - (lines.length > 1 ? 1 : 0)))
-      attrs.push({ token, filler, text })
-      out += src.slice(from, start) + token + filler
-      from = end
+      attrs.push({ token, lines: lines.length - 1, text })
+      out.replace(start, end, token + `\n${indent}:`.repeat(lines.length - 1))
     }
     TAG_START.lastIndex = tag.end
   }
-  return out + src.slice(from)
+  return out.done()
 }
 
-// The `{…}` spans of one tag's attributes, or null where no tag closes before a
+// The attribute names and `{…}` values of one tag that CommonMark cannot read, or null where no tag closes before a
 // blank line — CommonMark reads none across one, so neither does this.
 function scanTag(src, j) {
-  const braces = []
+  const odd = []
   let quote = null
   for (; j < src.length; j++) {
     const c = src[j]
@@ -398,42 +458,50 @@ function scanTag(src, j) {
     if (quote) { if (c === quote) quote = null; continue }
     if (c === '"' || c === "'") quote = c
     else if (c === '<') return null
-    else if (c === '>') return { end: j + 1, braces }
+    else if (c === '>') return { end: j + 1, odd }
     else if (c === '{') {
       const end = braceEnd(src, j)
       if (end < 0) return null
-      braces.push([j, end])
+      odd.push([j, end])
+      j = end - 1
+    } else if (/\s/.test(src[j - 1]) && !/[\s/=]/.test(c)) {
+      // `onclick|once`, `mask({'99/99'})`, `--gap`
+      const end = nameEnd(src, j)
+      if (!/^[a-zA-Z_:][\w.:-]*$/.test(src.slice(j, end))) odd.push([j, end])
       j = end - 1
     }
   }
   return null
 }
 
-function braceEnd(src, j) {
+function nameEnd(src, j) {
   let depth = 0
-  let quote = null
   for (; j < src.length; j++) {
     const c = src[j]
-    if (quote) {
-      if (c === '\\') j++
-      else if (c === quote) quote = null
-      continue
-    }
-    if (c === '"' || c === "'" || c === '`') quote = c
-    else if (c === '{') depth++
-    else if (c === '}' && --depth === 0) return j + 1
+    if (c === '{') {
+      const end = braceEnd(src, j)
+      if (end < 0) return j
+      j = end - 1
+    } else if (c === '(') depth++
+    else if (c === ')') depth--
+    else if (depth <= 0 && /[\s=>/"'<]/.test(c)) return j
   }
-  return -1
+  return j
 }
+
+// The offset past the `}` that closes the `{` at `j`, or -1, as `.mesa` reads it.
+const braceEnd = (src, j) => closingBrace(src, j + 1) + 1 || -1
 
 // ─── Markdown processor ───────────────────────────────────────────────────────
 
-// Default (no user plugins) — singleton for performance
+// Default (no user plugins) — singleton for performance. What belongs to one
+// file (`file.data`) reaches the last plugin through the file.
 const _defaultProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(slugHeadings)
+  .use(placeNodes)
   .use(rehypeStringify, { allowDangerousHtml: true })
 
 // rehypeSlug slugs the Markdown text, and Mesa fills `{path}` in later, so an
@@ -484,7 +552,7 @@ function slugHeadings() {
  *   - a function (the plugin itself)
  *   - [plugin, options]  (plugin with options)
  */
-function buildProcessor(remarkPlugins = [], rehypePlugins = [], fileLine = null) {
+function buildProcessor(remarkPlugins = [], rehypePlugins = []) {
   let p = unified()
     .use(remarkParse)
     .use(remarkGfm)
@@ -502,33 +570,66 @@ function buildProcessor(remarkPlugins = [], rehypePlugins = [], fileLine = null)
     p = opts !== undefined ? p.use(plugin, opts) : p.use(plugin)
   }
 
-  // Last, so it stamps what the user's plugins left standing.
-  if (fileLine) p = p.use(() => (tree) => stampLoc(tree, fileLine))
-
-  return p.use(rehypeStringify, { allowDangerousHtml: true })
+  // Last, so it places what the user's plugins left standing.
+  return p.use(placeNodes).use(rehypeStringify, { allowDangerousHtml: true })
 }
 
-// Mesa's own `data-fjs-loc` names a line of the TEMPLATE the Markdown compiles
-// to, which is not a line of the file, so alt-click on prose opened the wrong
-// one (FJS-1711). The line of the file is only known here, from the hast
-// positions; the compiler makes the `line:column` file-relative.
-function stampLoc(node, fileLine) {
-  if (node.type === 'element' && node.position && !isSlot(node.tagName)) {
-    const { line, column } = node.position.start
-    node.properties = { ...node.properties, [LOC_ATTR_PROP]: `${fileLine(line)}:${column}` }
-  } else if (node.type === 'raw' && node.position) {
-    node.value = stampRawTags(node.value, node.position.start, fileLine)
+// The template this Markdown becomes has lines of its own, so a stamp or an
+// error naming one sent the reader to the wrong line of the file (FJS-1711,
+// FJS-5074). Where a node was written is only known here, from the hast
+// positions. A marker goes before everything Mesa can refuse: raw markup, a
+// `{` in the text, and an element whose attribute holds one. Code is left
+// alone, since the highlighter reads it and nothing in it is live.
+function placeNodes() {
+  return (tree, file) => {
+    const { toFile, stamp } = file.data
+    if (!toFile) return
+    const src = String(file.value)
+    const start = (node) => node.position?.start?.offset
+    const rawAt = (node) => (i) => toFile(follow(src, start(node), node.value, i))
+
+    const place = (node, inCode) => {
+      if (node.type === 'element' && start(node) !== undefined && stamp && !isSlot(node.tagName))
+        node.properties = { ...node.properties, [LOC_ATTR_PROP]: stamp(toFile(start(node))) }
+      if (!node.children) return
+      node.children = node.children.flatMap((child) => {
+        place(child, inCode || node.tagName === 'code')
+        if (start(child) === undefined || inCode || node.tagName === 'code') return [child]
+        if (child.type === 'raw') {
+          const at = rawAt(child)
+          // A held piece is placed where it is put back, and a pattern there
+          // reads the comment beside the list after it.
+          const mark = child.value.startsWith('<!--MESA:') ? '' : markAt(at(0))
+          child.value = mark + (stamp ? stampRawTags(child.value, (i) => stamp(at(i))) : child.value)
+        }
+        if (child.type === 'text') child.value = markBraces(child, src, toFile)
+        const live = child.type === 'element' && Object.values(child.properties ?? {}).some((v) => typeof v === 'string' && v.includes('{'))
+        return live ? [{ type: 'raw', value: markWhole(toFile(start(child))) }, child] : [child]
+      })
+    }
+    place(tree, false)
   }
-  for (const child of node.children ?? []) stampLoc(child, fileLine)
+}
+
+// Markdown drops an escape and decodes an entity, so a column inside a text is
+// not a column of the file. Each `{` is placed by its count instead; where an
+// entity spelled one, the counts differ and the text's own start stands.
+function markBraces(node, src, toFile) {
+  if (!node.value.includes('{')) return node.value
+  const { start, end } = node.position
+  const written = [...src.slice(start.offset, end.offset).matchAll(/\{/g)].map((m) => start.offset + m.index)
+  const pieces = node.value.split('{')
+  if (written.length !== pieces.length - 1) return markWhole(toFile(start.offset)) + node.value
+  return pieces.reduce((out, piece, i) => `${out}${markAt(toFile(written[i - 1]))}{${piece}`)
 }
 
 // Raw HTML in prose reaches the Mesa compiler as text, so its tags get the
 // template's line unless they say otherwise. Each lowercase opening tag is
-// stamped with its own place in the raw text; a component tag and a `<slot>`
+// stamped with `stampAt(i)`, the place of its `<` in `value`; a component tag and a `<slot>`
 // make no element to stamp, and Mesa refuses any attribute on a slot, so a
 // preview build of a layout holding one failed. A `>` inside a quoted value or
 // a `{}` expression does not end a tag.
-function stampRawTags(value, start, fileLine) {
+function stampRawTags(value, stampAt) {
   let out = ''
   let i = 0
   while (i < value.length) {
@@ -559,11 +660,7 @@ function stampRawTags(value, start, fileLine) {
     if (isSlot(name.slice(1)) || /\sdata-fjs-loc[=\s>/]/.test(tag + '>')) {
       out += name + value.slice(i + name.length, j)
     } else {
-      const before = value.slice(0, i)
-      const nl = before.lastIndexOf('\n')
-      const line = fileLine(start.line + (before.split('\n').length - 1))
-      const column = nl < 0 ? start.column + i : i - nl
-      out += `${name} ${LOC_ATTR_PROP_NAME}="${line}:${column}"${value.slice(i + name.length, j)}`
+      out += `${name} ${LOC_ATTR_PROP_NAME}="${stampAt(i)}"${value.slice(i + name.length, j)}`
     }
     i = j
   }
@@ -573,14 +670,26 @@ const isSlot = (tag) => tag === 'slot' || tag.startsWith('slot:')
 const LOC_ATTR_PROP_NAME = 'data-fjs-loc'
 const LOC_ATTR_PROP = 'dataFjsLoc'
 
-async function markdownToHTML(src, { remarkPlugins, rehypePlugins, path, names, fileLine = null } = {}) {
+async function markdownToHTML(src, { remarkPlugins, rehypePlugins, path, names, toFile, stamp } = {}) {
   const hasPlugins = (remarkPlugins?.length ?? 0) + (rehypePlugins?.length ?? 0) > 0
-  const processor = hasPlugins || fileLine
-    ? buildProcessor(remarkPlugins, rehypePlugins, fileLine)
-    : _defaultProcessor
+  const processor = hasPlugins ? buildProcessor(remarkPlugins, rehypePlugins) : _defaultProcessor
   // A bare string leaves `file.path` undefined, and a plugin cannot key on the
   // file it is compiling.
-  return String(await processor.process({ value: src, data: { maskedNames: names }, ...(path ? { path } : {}) }))
+  return String(await processor.process({ value: src, data: { maskedNames: names, toFile, stamp }, ...(path ? { path } : {}) }))
+}
+
+// Whether a frontmatter key can be declared. `og-image` or `class` written into
+// a declaration fails the whole page; such a key is read off `frontmatter`.
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u
+
+function isBindingName(name) {
+  if (!IDENTIFIER.test(name)) return false
+  try {
+    parseModule(`export const ${name} = 0`, { ecmaVersion: 'latest', sourceType: 'module' })
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ─── Frontmatter → export declarations ───────────────────────────────────────
@@ -599,7 +708,7 @@ function frontmatterToExports(fm, innerScript) {
   while ((m = re.exec(innerScript)) !== null) declared.add(m[1])
 
   return Object.keys(fm)
-    .filter((k) => !declared.has(k))
+    .filter((k) => !declared.has(k) && isBindingName(k))
     .map((k) => `  export const ${k} = ${JSON.stringify(fm[k])}`)
     .join('\n')
 }
@@ -640,9 +749,11 @@ function decodeEntities(str) {
 // codepoint, so no author text can collide with it.
 const BRACE_ESCAPE = '\uE0F1MESA_LBRACE\uE0F1'
 
+const LAYOUT_STYLE = new RegExp(
+  `<!--[\\s\\S]*?-->|<mesa:head[\\s\\S]*?</mesa:head\\s*>|(${MARK_PATTERN}<style(?=[\\s>])[\\s\\S]*?</style>)`, 'g')
+
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
-const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
 /**
  * Wrap a Markdown body in the component its `layout:` names — mdsvex's
@@ -681,8 +792,17 @@ function wrapInLayout(html, frontmatter, layouts) {
     }
   }
 
+  // Mesa takes a <style> at the top level only, and the body is about to be inside
+  // a snippet. One in the page's <mesa:head> stays there.
+  const styles = []
+  const content = html.replace(LAYOUT_STYLE, (m, style) => {
+    if (!style) return m
+    styles.push(m)
+    return ''
+  })
+
   const props = Object.keys(frontmatter)
-    .filter((k) => k !== 'layout' && IDENTIFIER.test(k))
+    .filter((k) => k !== 'layout' && isBindingName(k))
     .map((k) => `${k}={${k}}`)
     .join(' ')
 
@@ -690,9 +810,10 @@ function wrapInLayout(html, frontmatter, layouts) {
     layoutImport: `  import MarkdownLayout from ${JSON.stringify(file)}`,
     body: [
       '{#snippet markdownBody()}',
-      html,
-      '{/snippet}',
+      content,
+      `${markWhole(0)}{/snippet}`,
       `<MarkdownLayout ${props} {class} {...$attributes} children={markdownBody}>{@render markdownBody()}</MarkdownLayout>`,
+      ...styles,
     ].join('\n'),
     layoutError: null,
   }
@@ -731,41 +852,42 @@ export async function compileMd(source, config = {}) {
   // 2. Script block
   const { script: scriptBlock, body: mdBody, errors: scriptErrors, bodyStart } = extractScript(afterFm)
 
-  // A hast position as a line of the file: past the lines ahead of the
-  // Markdown body, then back through `locLines` when the caller rewrote the
-  // file first. Sierra synthesizes a four-line script block for an
-  // auto-import, and without the map every prose stamp below it named a line
-  // four past its own. Null when `loc` is off: the stamp is dev-only, and a
-  // custom processor is not worth building for nothing.
+  // An offset in the file as the `line:column` a stamp holds, back through
+  // `locLines` when the caller rewrote the file first: Sierra synthesizes a
+  // four-line script block for an auto-import, and without the map every prose
+  // stamp below it named a line four past its own. The stamp is dev-only.
   const locOn = config.loc ?? !!config.dev
   const fmEnd = source.endsWith(afterFm) ? source.length - afterFm.length : Math.max(0, source.indexOf(afterFm))
-  const lineBase = source.slice(0, fmEnd + bodyStart).split('\n').length - 1
-  const fileLine = locOn ? (line) => config.locLines?.[line + lineBase - 1] ?? line + lineBase : null
+  const bodyAt = fmEnd + bodyStart
+  const locate = makeLocator(source)
+  const stamp = locOn && ((offset) => {
+    const { line, column } = locate(offset)
+    return `${config.locLines?.[line - 1] ?? line}:${column}`
+  })
+  const openTag = /^<script[^>]*>\s*/m.exec(scriptBlock)?.[0] ?? ''
   const innerScript = scriptBlock
-    ? fixUninitialized(
-        scriptBlock
-          .replace(/^<script[^>]*>\s*/m, '')
-          .replace(/\s*<\/script>$/m, '')
-      )
+    ? fixUninitialized(scriptBlock.slice(openTag.length).replace(/\s*<\/script>$/m, ''))
     : ''
+  const innerAt = bodyAt - scriptBlock.length + openTag.length
 
   // 3. Protect block-level Mesa directives
   //     `\{` is the escape for a literal brace (FJS-D213), and CommonMark eats
   //     the backslash itself — `\{title}` reaches Mesa as `{title}` and
   //     interpolates. Carried across the Markdown step as a sentinel instead.
-  const { protected: protectedMd, map, attrs, names } = protect(mdBody.replace(/\\\{/g, BRACE_ESCAPE), fileLine)
+  const held = protect(mdBody, (offset) => bodyAt + offset, stamp)
 
   // 4. Markdown → HTML
-  const rawHTML = await markdownToHTML(protectedMd, {
+  const rawHTML = await markdownToHTML(held.protected, {
     remarkPlugins: config.remarkPlugins,
     rehypePlugins: config.rehypePlugins,
     path: config.filename ?? config.path,
-    names,
-    fileLine,
+    names: held.names,
+    toFile: held.toFile,
+    stamp,
   })
 
   // 5. Restore
-  const html = restore(rawHTML, map, attrs, names)
+  const html = restore(rawHTML, held)
 
   // 5b. Syntax-highlight fenced code blocks that have a language tag,
   //     then escape { } inside all remaining <code> content so Mesa
@@ -792,7 +914,7 @@ export async function compileMd(source, config = {}) {
       '<pre><code>' + content.split(BRACE_ESCAPE).join('\\{').replace(/\{/g, '&#123;').replace(/\}/g, '&#125;') + '</code></pre>'
     )
     // Inline code: escape {}
-    .replace(/<code([^>]*)>([\s\S]*?)<\/code>/g, (_, attrs, content) =>
+    .replace(/<code((?:\s[^>]*)?)>([\s\S]*?)<\/code>/g, (_, attrs, content) =>
       `<code${attrs}>${content.split(BRACE_ESCAPE).join('\\{').replace(/\{/g, '&#123;').replace(/\}/g, '&#125;')}</code>`
     )
     // Outside code, the escaped brace becomes a character reference — the one
@@ -808,7 +930,7 @@ export async function compileMd(source, config = {}) {
 
   // 6. Build merged <script> block
   const fmExports = frontmatterToExports(frontmatter, innerScript)
-  const mergedScript = [layoutImport, fmExports, innerScript].filter(Boolean).join('\n\n').trim()
+  const mergedScript = [layoutImport, fmExports, innerScript && markAt(innerAt) + innerScript].filter(Boolean).join('\n\n').trim()
 
   // The frontmatter again, at MODULE scope. The exports above are props, which
   // only an instance can read, so a page listing a directory of `.md` files — a
@@ -828,23 +950,31 @@ export async function compileMd(source, config = {}) {
       `  export const frontmatter = __mesaRecorded(${JSON.stringify(frontmatter)}, ${JSON.stringify(written)})\n</script>`
     : `<script module>\n  export const frontmatter = ${JSON.stringify(frontmatter)}\n</script>`
 
-  const mesaSource = [
+  const { text: mesaSource, at } = readPlaces([
     moduleScript,
     mergedScript ? `<script>\n${mergedScript}\n</script>` : '',
-    body
+    body && markWhole(bodyAt) + body
   ]
     .filter(Boolean)
-    .join('\n\n')
+    .join('\n\n'), source)
 
   // 7. Compile as Mesa. In prose `{…}` is a bare path and nothing else
-  //     (FJS-D213); `.mesa` is unchanged. `locLines` maps the file handed
-  //     over, and this template is not that file.
-  const ctx = await compile(mesaSource, { ...config, locLines: null, pathInterpolation: true })
+  //     (FJS-D213); `.mesa` is unchanged. `writtenIn` is what an error, a stamp
+  //     and a source map name instead of this template.
+  let ctx
+  try {
+    ctx = await compile(mesaSource, { ...config, writtenIn: { source, at }, pathInterpolation: true })
+  } catch (e) {
+    // Offsets into the template, which a reader would take for the file's.
+    delete e.pos
+    delete e.loc
+    throw e
+  }
 
   // 8. Attach metadata
   ctx.frontmatter  = frontmatter
   ctx.layout       = frontmatter.layout ?? null
-  ctx.markdownHTML = inertHtml
+  ctx.markdownHTML = stripMarks(inertHtml)
 
   if (frontmatterError) scriptErrors.unshift(frontmatterError)
   if (layoutError) scriptErrors.push(layoutError)

@@ -481,11 +481,11 @@ describe('source map', () => {
     expect(out.map.mappings.split(';').filter(Boolean).length).toBeGreaterThan(0)
   })
 
-  test('markup with nothing to align gets no map rather than a wrong one', async () => {
+  test('markup with nothing to align gets an empty map rather than a wrong one', async () => {
     // No script, so no declaration and no surviving line. The wrong answer is
-    // a map: an empty one still tells the debugger to look at the .mesa and
-    // then resolves nothing.
+    // null: Rollup takes it for code that did not move, and maps every line of
+    // the output onto the same line of the .mesa, past its end included.
     const { out } = await transform(`<p>hello there, world</p>`, `${ROOT}/Bare.mesa`)
-    expect(out.map).toBeNull()
+    expect(out.map.mappings).toBe('')
   })
 })

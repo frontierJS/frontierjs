@@ -103,6 +103,8 @@ src/
                          read by the compiler and the terminal runtime's {@html}
   host-spread.js       — spreadOnto(): a {...attrs} spread on a host node, shared by
                          the terminal and native runtimes; each passes its event table
+  host-range.js        — liveNodes(): what a row holds now, so the terminal and native
+                         runtimes move a block that opened since the row was built
   render-component.js  — renderComponent(): a component → HTML, at build time
   render.js            — SSR / static-site rendering entry
   compiler-md.js       — Markdown + frontmatter compiler (the .md path)

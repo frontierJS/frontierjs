@@ -35,14 +35,16 @@ export function makeWriteData(shape?: any, ctx?: any, { writeDb, T, col, plugins
     refuseZonedWrite: any;
     deriveZoned: any;
 }): {
-    writeData: (data: any, { requireAll, system, fieldWrite, stamped, creating, where }?: {
+    writeData: (data: any, { requireAll, system, fieldWrite, stamped, creating, keyGraded, where }?: {
         requireAll?: boolean;
         system?: any;
         fieldWrite?: string;
         stamped?: any;
         creating?: boolean;
+        keyGraded?: boolean;
         where?: any;
     }) => Record<string, any>;
+    chosenKeyRefusal: (data: any, system: any, stamped?: any) => AccessDeniedError;
     refuseSystemEntries: (system: any, ops: any) => void;
     applyFieldRefDefaults: (data: any, stamped: any) => any;
     applyPathDefaults: (data: any, stamped: any) => Promise<any>;
@@ -54,3 +56,4 @@ export function makeWriteData(shape?: any, ctx?: any, { writeDb, T, col, plugins
     _rankFields: Set<any>;
     _rankBind: (v: any) => any;
 };
+import { AccessDeniedError } from './plugin.js';

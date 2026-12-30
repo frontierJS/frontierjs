@@ -504,6 +504,37 @@ One consequence to remember either way: **SQLite reuses a rowid after a delete.*
 Never build an idempotency key, an external reference, or an occurrence key from
 one — `@frontierjs/toolbelt/history` exists for that.
 
+## Can a row's key change?
+
+**No.** `update`, `upsert` and a nested write refuse a different value for an
+`@id`, or for any member of an `@@id`, and `asSystem()` does not lift it. The
+value already stored is accepted, since a client sends the row's id back in its
+patch body. `updateMany` refuses the key outright, and `upsertMany` matching on
+another column keeps the stored one.
+
+A changed key orphans every reference no foreign key covers — a plain `userId`
+column, the audit trail — and reports success. To move a row to another key,
+create the new row, repoint what refers to it, and delete the old one. A value
+that people do change, such as an email or a product code, belongs in `@unique`
+beside a key that never moves.
+
+## Who chooses a row's key at create?
+
+**Whoever the declaration says makes it**, and nothing extra is written.
+
+| The key | Who states it |
+| --- | --- |
+| `@default(uuid())` and its kin, or a lone `Int @id` | the application — an ordinary caller who states one is refused |
+| the same, on a model a device writes under `@@sync` | the caller may, since an offline row is named by its children before any insert |
+| no default: a slug, a code, a member of `@@id` | the caller must, since nobody else can |
+
+An import or a seed that brings its own keys passes `system: ['id']`, or runs as
+`asSystem()`. `upsertMany` may name the key of a row that exists, and is refused
+where it would insert one. The rule holds once the schema declares any access
+rule, which is when it starts telling callers apart — raw SQL's own threshold.
+A chosen key matters because a removed row's id may still be named by a plain
+column elsewhere, and whoever takes the id takes what is filed under it.
+
 ## Can the natural key be the primary key?
 
 **It works, and it is still usually not what you want.**

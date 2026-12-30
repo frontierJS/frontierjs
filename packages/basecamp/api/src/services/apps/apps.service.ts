@@ -1284,7 +1284,7 @@ export default createService({
           // The main App's id is the group's, which is how a group knows its main.
           ...(groupId ? { id: groupId, groupId, composeService: mainService, dependsOn: bp.dependsOn ?? [] } : {}),
         },
-        system: GROUP_COLUMNS,
+        system: ['id', ...GROUP_COLUMNS],
       })
       await writeVariables(tx, environmentId, row.id, variables)
       for (const m of members) {

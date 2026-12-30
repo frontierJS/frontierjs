@@ -298,7 +298,7 @@ describe('verbs × rules', () => {
 
     await expect(u1.doc.upsertMany({
       data: [{ id: 9, title: 'planted', ownerId: 'u2' }],
-      conflictTarget: ['id'], update: ['title'],
+      conflictTarget: ['id'], update: ['title'], system: ['id'],
     })).rejects.toMatchObject({ code: 'ACCESS_DENIED' })
 
     expect((await sys.doc.findMany()).map((r: any) => r.id)).toEqual([1])
@@ -307,7 +307,7 @@ describe('verbs × rules', () => {
     // about the policy: the same call for a row the caller may create.
     await u1.doc.upsertMany({
       data: [{ id: 10, title: 'mine', ownerId: 'u1' }],
-      conflictTarget: ['id'], update: ['title'],
+      conflictTarget: ['id'], update: ['title'], system: ['id'],
     })
     expect((await sys.doc.findMany()).map((r: any) => r.id)).toEqual([1, 10])
   })

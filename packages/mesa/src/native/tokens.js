@@ -89,30 +89,59 @@ export function lowerTokens(rules) {
   // The element `sel` matches: `*`, its own tone, and every rule whose one
   // compound is a subset of its own; a rule matching an ancestor compound
   // sits between it and the inherited scope.
-  function element(sel, ctx) {
+  // A theme or axis class the selector names on an ancestor is on for it,
+  // whatever the context says.
+  const named = (sel) => {
+    const out = dims.map(() => null)
+    for (const compound of lineage(sel).slice(0, -1)) for (const s of simples(compound)) {
+      const i = dimOf.get(s)
+      if (i !== undefined && !dims[i].self) out[i] = s
+    }
+    return out
+  }
+
+  function element(sel, context) {
+    const fixed = named(sel)
+    const ctx = context.map((c, i) => c ?? fixed[i])
     const key = 'e' + ctx.join() + '|' + sel
     if (memo.has(key)) return memo.get(key)
-    const parts = compounds(sel)
+    const parts = lineage(sel)
     const own = new Set(simples(parts.at(-1)).filter(s => s !== '*'))
     for (const a of active(ctx)) if (dims[a.i].self) own.add(a.c)
     const ancestors = parts.slice(0, -1).map(c => new Set(simples(c)))
+    // A rule with ancestors of its own applies where they are among this one's.
+    const nested = (rule) => {
+      if (rule.sel === sel) return true
+      const p = compounds(rule.sel)
+      if (p.length < 2 || /[>+~]/.test(rule.sel) || !simples(p.at(-1)).every(s => s === '*' || own.has(s))) return false
+      let i = 0
+      for (const set of ancestors) if (i < p.length - 1 && simples(p[i]).every(s => s === '*' || set.has(s))) i++
+      return i === p.length - 1
+    }
     const fits = (rule, set) => { const p = compounds(rule.sel); return p.length === 1 && simples(p[0]).every(s => s === '*' || set.has(s)) }
     const order = (a, b) => (a.d.important - b.d.important) || cmp(a.rule.spec, b.rule.spec) || a.rule.order - b.rule.order
-    const parent = ancestors.reduceRight((up, set) => scope((p) => (defs.get(p) ?? []).filter(({ rule }) =>
+    // Outermost first, so the nearest ancestor is asked first.
+    const parent = ancestors.reduce((up, set) => scope((p) => (defs.get(p) ?? []).filter(({ rule }) =>
       kind(rule.sel) === 'local' && fits(rule, set)).sort(order), up, registered, 'anc'), inherited(ctx))
     const env = scope((p) => (defs.get(p) ?? []).filter(({ rule }) => {
       const k = kind(rule.sel)
-      return k === 'star' || (k === 'self' && own.has(rule.sel)) || (k === 'local' && fits(rule, own))
+      return k === 'star' || (k === 'self' && own.has(rule.sel)) || (k === 'local' && (fits(rule, own) || nested(rule)))
     }).sort(order), parent, registered, 'el')
     memo.set(key, env)
     return env
   }
 
   // ── Placing a value ──────────────────────────────────────────────────
-  const outer = (ctx) => active(ctx).sort((a, b) => dims[a.i].self - dims[b.i].self || a.i - b.i).map(a => a.c)
-  const placeGlobal = (ctx) => { const o = outer(ctx); return o.length ? o.join(' ') : ':root' }
-  const placeLocal = (sel, ctx) => {
+  // Two self axes are on one element, so their classes join with no space.
+  const placeGlobal = (ctx) => {
     const a = active(ctx)
+    const up = a.filter(x => !dims[x.i].self).map(x => x.c)
+    const self = a.filter(x => dims[x.i].self).map(x => x.c).join('')
+    return [...up, ...(self ? [self] : [])].join(' ') || ':root'
+  }
+  const placeLocal = (sel, ctx) => {
+    const fixed = named(sel)
+    const a = active(ctx).filter(x => fixed[x.i] !== x.c)
     const up = a.filter(x => !dims[x.i].self && x.c !== sel).map(x => x.c)
     const self = a.filter(x => dims[x.i].self && x.c !== sel).map(x => x.c).join('')
     return [...up, self ? withClass(sel, self) : sel].join(' ')
@@ -120,6 +149,13 @@ export function lowerTokens(rules) {
   // Nearer element first, then more classes: the cascade over the placements.
   const levelGlobal = (ctx) => { const a = active(ctx); return [a.length ? Math.max(...a.map(x => dims[x.i].self ? dims.length : x.i)) : -1, a.length] }
   const levelLocal = (ctx) => [0, active(ctx).length]
+
+  // An axis the selector already answers is not varied: another of its classes
+  // prefixed would sit outside the named one, which stays the nearer.
+  const unnamed = (sel, ctxs) => {
+    const fixed = named(sel)
+    return ctxs.filter(c => c.every((x, i) => !x || !fixed[i]))
+  }
 
   const ambient = contexts.filter(c => c.every((x, i) => !x || !dims[i].self))
   const hoisted = new Map()
@@ -143,7 +179,7 @@ export function lowerTokens(rules) {
         emitted.push({ ctx, v, n: emitted.length })
         const sel = global ? placeGlobal(ctx) : placeLocal(r.sel, ctx)
         const nd = { ...d, value: v }
-        if (sel === r.sel && !active(ctx).some(a => a.c !== r.sel)) decls.push(nd)
+        if (sel === r.sel && !active(ctx).some(a => a.c !== r.sel && named(r.sel)[a.i] !== a.c)) decls.push(nd)
         else (extra.get(sel) ?? extra.set(sel, []).get(sel)).push(nd)
       }
     }
@@ -177,13 +213,13 @@ export function lowerTokens(rules) {
           decls.push({ ...d, value: `var(${name})` })
           continue
         }
-        place(d, [...contexts], (ctx) => use(d.value, element(r.sel, ctx)), false)
+        place(d, unnamed(r.sel, contexts), (ctx) => use(d.value, element(r.sel, ctx)), false)
         continue
       }
       const global = k === 'root' || k === 'star' || k === 'inh'
       const fixed = dimOf.has(r.sel) ? dimOf.get(r.sel) : -1
       const ctxs = contexts.filter(c => (fixed < 0 || c[fixed] === r.sel) && (!global || k === 'star' || c.every((x, i) => !x || !dims[i].self)))
-      place(d, ctxs, (ctx) => (k === 'root' || k === 'inh' ? inherited(ctx) : element(r.sel, ctx)).eval(d), global)
+      place(d, global ? ctxs : unnamed(r.sel, ctxs), (ctx) => (k === 'root' || k === 'inh' ? inherited(ctx) : element(r.sel, ctx)).eval(d), global)
     }
     if (decls.length || !r.decls.length) out.push({ ...r, decls })
     for (const [sel, ds] of extra) out.push({ ...r, sel, decls: ds })
@@ -340,6 +376,17 @@ function compounds(sel) {
   }
   if (cur) out.push(cur)
   return out
+}
+
+/** The compounds of the element `sel` matches and of its ancestors: one before
+ *  `+` or `~` is a sibling, which passes nothing down. */
+function lineage(sel) {
+  const parts = compounds(sel)
+  let at = 0
+  return parts.filter((part, i) => {
+    at = sel.indexOf(part, at) + part.length
+    return i === parts.length - 1 || !/^\s*[+~]/.test(sel.slice(at))
+  })
 }
 
 /** One compound's simple selectors: `.btn.outlined:hover` is three. */

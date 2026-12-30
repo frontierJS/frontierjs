@@ -80,6 +80,13 @@ Each names its pin. The failure behind each is `docs/internals.md`.
   starting at the `@default` (`FJS-D502`, `FJS-D470`). A write that needs the gate
   alone lifted names it: `system: ['@@gate']`, graded per call and never through
   `ctx.isSystem` (`FJS-D575`).
+- **A row's key does not change** — a different `@id` or `@@id` member is refused on
+  every update verb, `asSystem()` included, and the stored value is accepted.
+  `src/core/key-writes.js` is the owner; only raw SQL re-keys a row.
+- **A key the server assigns is not the caller's to choose** — in a schema with any
+  access rule, a create stating a generated `@id` is refused unless the call says
+  `system: ['id']`, the client is `asSystem()`, or `@@sync` has devices mint it.
+  `callerlessKey` in `src/core/ids.js` decides.
 - **Raw SQL keeps the policies only inside a where** —
   ``where: { $raw: sql`price > ${min}` }``. `db.sql` throws once a schema declares
   access rules; `db.asSystem().sql` is the deliberate bypass. `sql` routes on the

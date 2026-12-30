@@ -77,25 +77,25 @@ describe('a model scoped through its parent (FJS-282)', () => {
   })
 
   test('a create into your own parent is allowed', async () => {
-    await mine.deploy.create({ data: { id: 3, appId: 1, sha: 'ccc' } })
+    await mine.deploy.create({ data: { id: 3, appId: 1, sha: 'ccc' }, system: ['id'] })
     expect((await mine.deploy.findMany()).map((d: any) => d.sha)).toEqual(['aaa', 'ccc'])
   })
 
   // The half that was permitted in silence.
   test('a create into someone ELSE\'s parent is refused', async () => {
-    const err = await thrown(mine.deploy.create({ data: { id: 4, appId: 2, sha: 'ddd' } }))
+    const err = await thrown(mine.deploy.create({ data: { id: 4, appId: 2, sha: 'ddd' }, system: ['id'] }))
     expect(err.name).toBe('ForeignKeyError')
     expect(err.message).not.toContain('Outside your workspaceId')
     expect(await db.asSystem().deploy.count({ where: { id: 4 } })).toBe(0)
   })
 
   test('and so is one two hops away', async () => {
-    const err = await thrown(mine.logLine.create({ data: { id: 5, deployId: 2, text: 'x' } }))
+    const err = await thrown(mine.logLine.create({ data: { id: 5, deployId: 2, text: 'x' }, system: ['id'] }))
     expect(err.name).toBe('ForeignKeyError')
   })
 
   test('an anonymous caller creates nothing', async () => {
-    expect((await thrown(db.deploy.create({ data: { id: 6, appId: 1, sha: 'eee' } }))).name)
+    expect((await thrown(db.deploy.create({ data: { id: 6, appId: 1, sha: 'eee' }, system: ['id'] }))).name)
       .toBe('AccessDeniedError')
   })
 
@@ -105,8 +105,8 @@ describe('a model scoped through its parent (FJS-282)', () => {
     // together deny the child.
     await db.$transaction(async (tx: any) => {
       const t = tx.$setAuth({ id: 1, workspaceId: 10 })
-      await t.app.create({ data: { id: 9, workspaceId: 10, name: 'fresh' } })
-      await t.deploy.create({ data: { id: 9, appId: 9, sha: 'tx' } })
+      await t.app.create({ data: { id: 9, workspaceId: 10, name: 'fresh' }, system: ['id'] })
+      await t.deploy.create({ data: { id: 9, appId: 9, sha: 'tx' }, system: ['id'] })
     })
     expect((await mine.deploy.findMany({ where: { id: 9 } })).length).toBe(1)
   })
@@ -164,10 +164,10 @@ describe('two scoped parents mean both, and via narrows to one', () => {
     await sys.right.createMany({ data: [{ id: 1, workspaceId: 10 }, { id: 2, workspaceId: 20 }] })
     const me = d.$setAuth({ id: 1, workspaceId: 10 })
 
-    await me.kid.create({ data: { id: 1, leftId: 1, rightId: 1 } })
+    await me.kid.create({ data: { id: 1, leftId: 1, rightId: 1 }, system: ['id'] })
     // One foot in each tenant is refused, whichever foot it is.
-    expect((await thrown(me.kid.create({ data: { id: 2, leftId: 1, rightId: 2 } }))).name).toBe('ForeignKeyError')
-    expect((await thrown(me.kid.create({ data: { id: 3, leftId: 2, rightId: 1 } }))).name).toBe('ForeignKeyError')
+    expect((await thrown(me.kid.create({ data: { id: 2, leftId: 1, rightId: 2 }, system: ['id'] }))).name).toBe('ForeignKeyError')
+    expect((await thrown(me.kid.create({ data: { id: 3, leftId: 2, rightId: 1 }, system: ['id'] }))).name).toBe('ForeignKeyError')
     d.$close()
   })
 
@@ -218,8 +218,8 @@ describe('check() outside a WHERE is a real lookup (FJS-282)', () => {
     await d.asSystem().org.createMany({ data: [{ id: 1, ownerId: 100 }, { id: 2, ownerId: 200 }] })
     const alice = d.$setAuth({ id: 100 })
 
-    await alice.order.create({ data: { id: 1, orgId: 1 } })
-    expect((await thrown(alice.order.create({ data: { id: 2, orgId: 2 } }))).name).toBe('AccessDeniedError')
+    await alice.order.create({ data: { id: 1, orgId: 1 }, system: ['id'] })
+    expect((await thrown(alice.order.create({ data: { id: 2, orgId: 2 }, system: ['id'] }))).name).toBe('AccessDeniedError')
     d.$close()
   })
 
@@ -230,7 +230,7 @@ describe('check() outside a WHERE is a real lookup (FJS-282)', () => {
                     @@deny(all, !check(org)) }
     ` })
     await d.asSystem().org.create({ data: { id: 1, ownerId: 100 } })
-    await d.$setAuth({ id: 100 }).order.create({ data: { id: 1 } })
+    await d.$setAuth({ id: 100 }).order.create({ data: { id: 1 }, system: ['id'] })
     expect(await d.asSystem().order.count()).toBe(1)
     d.$close()
   })
@@ -406,7 +406,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
   // a team that is not there, so the first member of a private team is added
   // by a caller who can read it, or by asSystem().
   test('a create naming a private team in your workspace is refused as a missing parent, not as tenancy', async () => {
-    const err = await thrown(admin.teamMember.create({ data: { id: 2, teamId: 1, userId: 1 } }))
+    const err = await thrown(admin.teamMember.create({ data: { id: 2, teamId: 1, userId: 1 }, system: ['id'] }))
     expect(err.name).toBe('ForeignKeyError')
     expect(err.message).not.toContain('Outside your workspaceId')
     await pdb.asSystem().teamMember.create({ data: { id: 2, teamId: 1, userId: 1 } })
@@ -414,7 +414,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
   })
 
   test('and neither is one two hops down', async () => {
-    await admin.note.create({ data: { id: 2, teamMemberId: 1, text: 'n2' } })
+    await admin.note.create({ data: { id: 2, teamMemberId: 1, text: 'n2' }, system: ['id'] })
     expect(await pdb.asSystem().note.count()).toBe(2)
   })
 
@@ -430,7 +430,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
   test('a private team, another workspace\'s team and a missing one are one answer', async () => {
     const answers: any[] = []
     for (const teamId of [1, 2, 999]) {
-      const err = await thrown(admin.teamMember.create({ data: { id: 3, teamId, userId: 1 } }))
+      const err = await thrown(admin.teamMember.create({ data: { id: 3, teamId, userId: 1 }, system: ['id'] }))
       expect(err.name).toBe('ForeignKeyError')
       expect(err.message).not.toContain('Outside your workspaceId')
       expect(err.relation).toBe('team')
@@ -441,9 +441,9 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
   })
 
   test('createMany and upsertMany answer the same, at the row\'s place', async () => {
-    const many = await thrown(admin.teamMember.createMany({ data: [{ id: 3, teamId: 999, userId: 1 }] }))
+    const many = await thrown(admin.teamMember.createMany({ data: [{ id: 3, teamId: 999, userId: 1 }], system: ['id'] }))
     expect(many.name).toBe('ForeignKeyError')
-    const ups = await thrown(admin.teamMember.upsertMany({ data: [{ id: 3, teamId: 2, userId: 1 }] }))
+    const ups = await thrown(admin.teamMember.upsertMany({ data: [{ id: 3, teamId: 2, userId: 1 }], system: ['id'] }))
     expect(ups.cause?.name ?? ups.name).toBe('ForeignKeyError')
   })
 
@@ -453,7 +453,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
   // alone (FJS-1704).
   test('a payload that fails validation answers the same for all three', async () => {
     for (const teamId of [1, 2, 999]) {
-      const err = await thrown(admin.teamMember.create({ data: { id: 3, teamId } }))
+      const err = await thrown(admin.teamMember.create({ data: { id: 3, teamId }, system: ['id'] }))
       expect(err.name).toBe('ValidationError')
     }
   })
@@ -462,7 +462,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
     const answers = new Set<string>()
     for (const [a, b] of [[1, 999], [999, 1], [1, 1], [999, 999], [2, 1]]) {
       for (const verb of ['createMany', 'upsertMany'] as const) {
-        const err = await thrown(admin.teamMember[verb]({ data: [{ id: 3, teamId: a, userId: 1 }, { id: 4, teamId: b, userId: 1 }] }))
+        const err = await thrown(admin.teamMember[verb]({ data: [{ id: 3, teamId: a, userId: 1 }, { id: 4, teamId: b, userId: 1 }], system: ['id'] }))
         expect(err.cause?.name ?? err.name).toBe('ForeignKeyError')
         answers.add(`${verb} ${err.message.replace(/teamId \d+/, 'teamId #')}`)
       }
@@ -477,7 +477,7 @@ describe('a parent the caller may not read is still in their tenant (FJS-1319)',
     await adb.asSystem().team.createMany({ data: [{ id: 1, workspaceId: 10, private: true }, { id: 2, workspaceId: 20 }] })
     const a = adb.$setAuth({ id: 1, workspaceId: 10, teamIds: [] })
     for (const teamId of [1, 2, 999]) {
-      const err = await thrown(a.teamMember.create({ data: { id: 3, teamId, userId: 5 } }))
+      const err = await thrown(a.teamMember.create({ data: { id: 3, teamId, userId: 5 }, system: ['id'] }))
       expect(err.name).toBe('AccessDeniedError')
     }
     adb.$close()

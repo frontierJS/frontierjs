@@ -118,7 +118,7 @@ describe('a write naming a parent nothing can hide', () => {
   it('runs no exists() for it', async () => {
     const sql: string[] = []
     const db = (await open([gate()], sql)).$setAuth(user)
-    await db.post.create({ data: { id: 2, title: 'Q', authorId: 1 } })
+    await db.post.create({ data: { id: 2, title: 'Q', authorId: 1 }, system: ['id'] })
     expect(sql.filter(s => s.startsWith('SELECT 1'))).toEqual([])
   })
 })

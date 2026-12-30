@@ -258,10 +258,10 @@ describe("@allow(write, …) on a field — the predicate reads the STORED row",
   it('on CREATE the payload IS the row, so it is graded against it', async () => {
     const { db } = await docs()
     const zoe = db.$setAuth({ id: 'zoe', isAdmin: true })
-    const own = await zoe.doc.create({ data: { id: 9, ownerId: 'zoe', title: 'z', notes: 'seeded' } })
+    const own = await zoe.doc.create({ data: { id: 9, ownerId: 'zoe', title: 'z', notes: 'seeded' }, system: ['id'] })
     expect(own.notes).toBe('seeded')
 
-    const other = await zoe.doc.create({ data: { id: 8, ownerId: 'someone-else', title: 'x', notes: 'nope' } })
+    const other = await zoe.doc.create({ data: { id: 8, ownerId: 'someone-else', title: 'x', notes: 'nope' }, system: ['id'] })
     expect(other.notes).toBeNull()
   })
 

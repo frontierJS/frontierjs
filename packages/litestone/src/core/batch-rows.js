@@ -24,7 +24,7 @@ export function makeBatchRows(/** @type {any} */ shape, /** @type {any} */ ctx, 
   // INSIDE the unit, because a @sequence bumps its counter in the database: run
   // before it, that was 2 auto-commit statements per row (~16x slower) and a
   // counter stayed bumped when the batch failed.
-  function stampBatch(/** @type {any[]} */ data, { system = /** @type {any} */ (null), updatedBy = false } = {}) {
+  function stampBatch(/** @type {any[]} */ data, { system = /** @type {any} */ (null), updatedBy = false, keyGraded = false } = {}) {
     const rankMemo = _ranks.length ? new Map() : null
     /** @type {any[]} */
     const minted = []
@@ -50,7 +50,7 @@ export function makeBatchRows(/** @type {any} */ shape, /** @type {any} */ ctx, 
       // A validation failure here names the field and, without this, no row.
       // The row itself is NOT passed on: it is the caller's payload before
       // writeData ran, so a @encrypted value in it is still plaintext.
-      try { return writeData(d, { requireAll: true, system, stamped, creating: true }) }
+      try { return writeData(d, { requireAll: true, system, stamped, creating: true, keyGraded }) }
       catch (e) { throw asBatchRowError(e, i, data.length, null) }
     })
     return { rows, minted }

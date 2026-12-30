@@ -114,14 +114,16 @@ export function inspectClientSource({ root = '', key = 'alt' } = {}) {
   // source, no traversal, always joined onto the root the plugin baked in.
   // A file outside the root is stamped absolute, which joined onto the root
   // names a file that does not exist; it is refused with the rest.
-  const LOC = /^(?!\\/)[\\w./-]+\\.(mesa|md):\\d+:\\d+$/
+  // The names a route file really has are let through -- [id], [...slug], (group),
+  // a space, an accented letter -- and a shell's own characters are not.
+  const LOC = /^(?!\\/)[\\p{L}\\p{M}\\p{N}_./@+()\\[\\] -]+\\.(mesa|md):\\d+:\\d+$/u
 
   // Under the root but installed: an editable copy of somebody else's file.
   const own = (loc) => !!absolute(loc) && !/(^|\\/)node_modules\\//.test(loc)
 
   function absolute(loc) {
     if (!ROOT) return null
-    if (typeof loc !== 'string' || !LOC.test(loc) || loc.indexOf('..') !== -1) return null
+    if (typeof loc !== 'string' || !LOC.test(loc) || loc.split('/').includes('..')) return null
     return ROOT.replace(/[\\\\/]+$/, '') + '/' + loc
   }
 

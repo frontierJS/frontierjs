@@ -835,7 +835,6 @@ rather than refusing the row.
 | `Session` | `token` | `@guarded` |
 | `Session` | `refreshToken` | `@guarded` |
 | `Session` | `previousRefreshToken` | `@guarded` |
-| `User` | `id` | `@allow(write, auth().isSystemAdmin)` |
 | `User` | `email` | `@allow(write, auth().isSystemAdmin)` |
 | `User` | `isEmailVerified` | `@allow(write, auth().isAdmin)` |
 | `User` | `accountId` | `@allow(write, auth().isSystemAdmin)` |

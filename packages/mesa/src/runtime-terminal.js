@@ -65,13 +65,14 @@
  *   A mount goes into the renderer's document (`documentOf`), a box the size
  *   of the screen that scrolls what is in it, as a browser's page does.
  */
-import { createRoot, createEffect, createSignal, onCleanup, eachItems, setRenderEnvironment, captureContext, flushSync } from './runtime.js'
+import { createRoot, createEffect, createSignal, onCleanup, eachItems, setRenderEnvironment, captureContext, forcedWrites, flushSync } from './runtime.js'
 import { missingPeer } from './optional-peer.js'
 import { clock } from './clock.js'
 import { TERMINAL_TAGS, TERMINAL_EVENTS, WIDGET_ROLES, isInline, inputKind, pickerHidden, opaque, frosted, bordered, stackRows, MUTED_TEXT } from './terminal/tags.js'
 import { TONES, toneOf } from '@frontierjs/toolbelt/tty'
 import { htmlEntitiesToText } from './entities.js'
 import { spreadOnto } from './host-spread.js'
+import { hold, letGo, liveNodes } from './host-range.js'
 
 // A terminal is a running client with no DOM: `$.onMount` runs and a watch is
 // live, where `runtime.js` left to itself takes a process with no `document`
@@ -658,6 +659,16 @@ function inherit(node, bits) {
   if (typeof node.getChildren === 'function') for (const c of node.getChildren()) inherit(c, bits)
 }
 
+/** Take `inherit`'s dim back off a subtree, keeping what a tag, a class below
+ *  or an ancestor still asks for. */
+function redim(node, from) {
+  if (!node || node.__marker || node.__chrome) return
+  const own = (from | (node.__dim ? TextAttributes.DIM : 0) | bitsOf(TERMINAL_TAGS[node.__tag] ?? {})) & TextAttributes.DIM
+  if (node instanceof TextRenderable) { node.attributes = (node.attributes & ~TextAttributes.DIM) | own; return }
+  node.__bits = (node.__bits & ~TextAttributes.DIM) | own
+  if (typeof node.getChildren === 'function') for (const c of node.getChildren()) redim(c, own)
+}
+
 // ─── tree ─────────────────────────────────────────────────────────────
 
 export function fragment() { return [] }
@@ -668,6 +679,11 @@ function attach(parent, node, before = null) {
   node = node.__home ?? node
   // A `<details>` takes its first `<summary>` as its own child, above the
   // body, and everything else into the body.
+  // One written in a block or a component is placed by a marker in the body.
+  if (node.__tag === 'summary' && parent.parent instanceof DetailsBox && parent === parent.parent.__body) {
+    parent = parent.parent
+    before = null
+  }
   if (parent instanceof DetailsBox) {
     const summary = parent.__summary
     if (node.__tag === 'summary' && (!summary || summary === node || summary.isDestroyed)) {
@@ -684,7 +700,9 @@ function attach(parent, node, before = null) {
   if ((parent.__ink ?? null) !== (node.__ink ?? null)) ink(node, parent.__ink ?? null)
   const anchor = before ?? parent.__tail ?? null
   anchor ? parent.insertBefore(node, anchor) : parent.add(node)
+  // Text arriving in an element inside a button renames the button too.
   if (parent.__announce) announce(parent)
+  else reannounce(parent)
 }
 
 /** A component's `__anchor` is the marker its caller placed, so appending
@@ -874,7 +892,10 @@ export function element(tag, attrs = {}) {
   else if (field) inputSource(node)
   if (spec.role === 'button' || spec.role === 'summary' || node instanceof CheckBox) activatable(node)
   else if (node.__canFocus) focusSource(node)
-  for (const name in attrs) set_attribute(node, name, attrs[name])
+  for (const name in attrs) {
+    // A bare `value` is the empty string, where `value={true}` is the boolean.
+    set_attribute(node, name, tag === 'option' && name === 'value' && attrs[name] === true ? '' : attrs[name])
+  }
   if (node instanceof CheckBox) node.paint()
   return node
 }
@@ -915,7 +936,9 @@ function tabStop(node) {
  *  announcement and a block's marker do not, nor does a hidden box. */
 function paintsText(node) {
   return node.getChildren().some((c) => {
-    if (c === node.__announce || c.__marker || c.__chrome || c.visible === false) return false
+    // A run's proxy repeats words its own nodes hold, the announcement among
+    // them; a node the run paints is hidden and still counts.
+    if (c === node.__announce || c.__marker || c.__chrome || c.__proxy || (c.visible === false && !c.__merged)) return false
     return c instanceof TextRenderable ? (c.__t ?? c.plainText) !== '' : paintsText(c)
   })
 }
@@ -942,7 +965,7 @@ function announce(node) {
     // A button's content sits between its brackets.
     role === 'button' ? node.insertBefore(node.__announce, node.__tail) : first ? node.insertBefore(node.__announce, first) : node.add(node.__announce)
   }
-  if (named(node) ? paintsText(node) : node.getChildren().some((c) => c !== node.__announce && !c.__marker)) str = ''
+  if (named(node) ? paintsText(node) : node.getChildren().some((c) => c !== node.__announce && !c.__marker && !c.__proxy)) str = ''
   set_text(node.__announce, str)
 }
 
@@ -956,7 +979,10 @@ function reannounce(node) {
 
 export function set_attribute(node, name, value) {
   const present = value != null && value !== false
-  if (present) node.__attrs[name] = value
+  // `false` and `null` are values an option can stand for, as the DOM path's
+  // `__value` keeps them.
+  const kept = name === 'value' && node.__tag === 'option' && value !== undefined
+  if (present || kept) node.__attrs[name] = value
   else delete node.__attrs[name]
   if (node instanceof TextareaRenderable) {
     if (name === 'value') {
@@ -1050,7 +1076,13 @@ export function set_style(node, name, value) {
 function paintClass(node) {
   const cls = [node.__attrs.class ?? '', ...(node.__toggled ?? [])].join(' ')
   const tone = toneOf(cls)
-  if (TONES[tone]?.dim || cls.split(/\s+/).includes(MUTED_TEXT)) inherit(node, TextAttributes.DIM)
+  if (TONES[tone]?.dim || cls.split(/\s+/).includes(MUTED_TEXT)) {
+    node.__dim = true
+    inherit(node, TextAttributes.DIM)
+  } else if (node.__dim) {
+    node.__dim = false
+    redim(node, node.parent?.__bits ?? 0)
+  }
   let framed = false
   if (node instanceof BoxRenderable) {
     // The engine ignores an undefined gap, so a stack that stops being one is
@@ -1155,7 +1187,10 @@ export function markupText(html, pre) {
   if (html == null) return ''
   let s = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(UNREAD, '')
   if (!pre) s = s.replace(/\s+/g, ' ')
-  s = htmlEntitiesToText(s.replace(/<br\s*\/?>/gi, '\n').replace(BLOCK_END, '\n').replace(/<[^>]*>/g, ''))
+  s = s.replace(/<br\s*\/?>/gi, '\n').replace(BLOCK_END, '\n').replace(/<[^>]*>/g, '')
+  // A tag between two spaces leaves both; collapsed before `&nbsp;` is decoded.
+  if (!pre) s = s.replace(/ {2,}/g, ' ')
+  s = htmlEntitiesToText(s)
   if (pre) return s
   return s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')
 }
@@ -1345,10 +1380,10 @@ function optionLabel(o) {
 }
 
 /** The value an option stands for, unstringified, so `<option value={obj}>`
- *  binds the object as the DOM path's `__value` does. A bare `value` is ''. */
+ *  binds the object as the DOM path's `__value` does. */
 function optionValue(o) {
   if (!('value' in o.__attrs)) return optionLabel(o)
-  return o.__attrs.value === true ? '' : o.__attrs.value
+  return o.__attrs.value
 }
 
 /**
@@ -1371,7 +1406,9 @@ function chosen(select) {
 function step(select, by) {
   const all = options(select).filter((o) => !disabled(o))
   const now = chosen(select)
-  const next = now ? all[all.indexOf(now) + by] : all[0]
+  // The chosen one may be disabled itself, so the walk is over every option.
+  const every = options(select)
+  const next = now ? (by > 0 ? every.slice(every.indexOf(now) + 1) : every.slice(0, every.indexOf(now)).reverse()).find((o) => !disabled(o)) : all[0]
   if (!next || next === now) return true
   select.__wanted = NONE
   select.__picked = next
@@ -1453,7 +1490,10 @@ function fire(node, e, phase) {
   for (const l of list.slice()) {
     if (phase === 'capture' && !l.capture) continue
     if (phase === 'bubble' && l.capture) continue
-    if (l.once) list.splice(list.indexOf(l), 1)
+    // One removed earlier in this event does not run, and has no index to cut.
+    const at = list.indexOf(l)
+    if (at < 0) continue
+    if (l.once) list.splice(at, 1)
     l.fn(e)
     if (e.__stopNow) return
   }
@@ -1758,6 +1798,9 @@ function addPane(r, name, box) {
   if (panes.has(r)) return
   const last = {}
   panes.set(r, last)
+  // What held focus before there were panes is where the page is returned to.
+  const held = r.currentFocusedRenderable
+  if (held) last[paneOf(r, held)] = held
   r.on('focused_renderable', (node) => {
     const pane = node && paneOf(r, node)
     if (pane) last[pane] = node
@@ -2287,7 +2330,8 @@ function mountBlock(marker, factory) {
   return createRoot((dispose) => {
     const nodes = toNodes(factory())
     for (const n of nodes) placeBefore(marker, n)
-    onCleanup(() => { for (const n of nodes) detach(n) })
+    hold(marker, () => nodes)
+    onCleanup(() => { letGo(marker); for (const n of nodes) detach(n) })
     return dispose
   })
 }
@@ -2329,8 +2373,12 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
   const rows = new Map()
   let elseDispose = null
   let warned = false
+  const forced = forcedWrites()
   createEffect(() => {
     const items = eachItems(getItems())
+    // `xs = xs` says the items were changed in place, so the same reference is
+    // still news to a row (RULE 43).
+    const force = forced()
     const keys = []
     const seen = new Set()
     for (let i = 0; i < items.length; i++) {
@@ -2348,7 +2396,7 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
     for (const [key, row] of rows) if (!seen.has(key)) { row.dispose(); rows.delete(key) }
     keys.forEach((key, i) => {
       const row = rows.get(key)
-      if (row) { row.setItem(items[i]); row.setIndex(i); return }
+      if (row) { row.setItem(items[i], force); row.setIndex(i); return }
       const [getItem, setItem] = createSignal(items[i])
       const [getIndex, setIndex] = createSignal(i)
       const made = { nodes: [], dispose: null, setItem, setIndex }
@@ -2361,13 +2409,15 @@ export function eachBlock(marker, getItems, keyFn, rowFn, elseFn) {
     })
     // Every node in the new order lands before the marker in turn, so the
     // sequence ends in order whether a row moved, arrived or stayed.
-    for (const key of keys) for (const n of rows.get(key).nodes) placeBefore(marker, n)
+    for (const key of keys) for (const n of liveNodes(rows.get(key).nodes, marker)) placeBefore(marker, n)
     if (items.length === 0) {
       if (elseFn && !elseDispose) elseDispose = mountBlock(marker, () => withContext(elseFn))
     } else if (elseDispose) {
       elseDispose()
       elseDispose = null
     }
+    if (items.length) hold(marker, () => keys.flatMap((key) => rows.get(key)?.nodes ?? []))
+    else if (!elseDispose) letGo(marker)
   })
 }
 
@@ -2385,7 +2435,9 @@ function cycle(step) {
   const r = needRenderer('focusNext')
   const list = focusables(cycleScope(r))
   if (!list.length) return null
-  const at = list.indexOf(r.currentFocusedRenderable)
+  let at = list.indexOf(r.currentFocusedRenderable)
+  // With nothing focused, backwards starts from the last.
+  if (at < 0 && step < 0) at = 0
   const next = list[(at + step + list.length) % list.length]
   next.focus()
   return next
@@ -2466,13 +2518,15 @@ export function mount(Component, { renderer, props = {}, parent = null } = {}) {
     disposeRoot()
     throw e
   }
+  // Read now: a mount made later in the same parent owns what it adds.
+  const made = parent.getChildren().filter((c) => !before.has(c))
   return {
     renderer,
     parent,
     dispose() {
       disposeRoot()
       release()
-      for (const c of parent.getChildren()) if (!before.has(c)) c.destroyRecursively()
+      for (const c of made) if (!c.isDestroyed) c.destroyRecursively()
     },
   }
 }

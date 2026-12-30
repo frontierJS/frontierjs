@@ -180,8 +180,8 @@ describe('a write lands when both may make it', () => {
     expect((await narrow.ticket.updateMany({ data: { title: 'y' }, where: {} })).count).toBe(1)
     expect(await title(2)).toBe('gutter theirs')
 
-    await refused(narrow.ticket.upsert({ where: { id: 2 }, create: { id: 2, title: 'z', ownerId: 1 }, update: { title: 'z' } }))
-    await refused(narrow.ticket.upsertMany({ data: [{ id: 2, title: 'z', ownerId: 1 }], conflictTarget: ['id'], update: ['title'] }))
+    await refused(narrow.ticket.upsert({ where: { id: 2 }, create: { id: 2, title: 'z', ownerId: 1 }, update: { title: 'z' }, system: ['id'] }))
+    await refused(narrow.ticket.upsertMany({ data: [{ id: 2, title: 'z', ownerId: 1 }], conflictTarget: ['id'], update: ['title'], system: ['id'] }))
     expect(await title(2)).toBe('gutter theirs')
     await as().ticket.upsert({ where: { id: 2 }, create: { id: 2, title: 'z' }, update: { title: 'z' } })
     expect(await title(2)).toBe('z')

@@ -79,6 +79,7 @@ import { makeBackupMethods } from './backup-methods.js'
 import { makeRetentionMethods } from './retention-methods.js'
 import { makeScopes } from './scopes.js'
 import { makeWriteData, writeKeySets } from './write-data.js'
+import { callerlessKey } from './ids.js'
 import { makeWhereRewrite } from './where-rewrite.js'
 import { makeStateGuards, NOT_VISIBLE } from './state-guards.js'
 import { makeExtensible, EXT_SLOTS } from './extensible.js'
@@ -89,6 +90,7 @@ import { makeSearch } from './search.js'
 import { makeFindManyCursor } from './find-many-cursor.js'
 import { makeBatchRows } from './batch-rows.js'
 import { makeUpsertMany } from './upsert-many.js'
+import { keysNamed, sameKey, keyChangeRefusal } from './key-writes.js'
 import { makeRestore } from './restore.js'
 import { makeHistory } from './history.js'
 import { makeWriteEvents } from './write-events.js'
@@ -359,6 +361,8 @@ export const SEARCH_REFUSAL = Symbol.for('litestone.searchRefusal')
  * @property {Record<string, any>} edges        `@edge` storage, by field
  * @property {Record<string, string[]>} coFk    child model → the FK columns a nested write propagates
  * @property {{ field: string, generate: () => string } | null} autoId
+ * @property {string | null} callerlessKey   the generated `@id` only the application may state
+ * @property {boolean} gradesCallers           the schema declares an access rule, so a caller is not the application
  * @property {{ field: string, generate: () => unknown, clock?: boolean }[]} generatedDefaults
  * @property {{ field: string, authField: string, fillsNull: boolean }[]} authDefaults
  * @property {{ field: string, value: unknown }[]} literalDefaults
@@ -1774,7 +1778,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
 
   const {
     writeData, refuseSystemEntries, applyFieldRefDefaults, applyPathDefaults, applyRanks, rankOnScopeChange,
-    rankScopeTouched, refuseRankBulkMove, _ranks, _rankFields, _rankBind,
+    rankScopeTouched, refuseRankBulkMove, _ranks, _rankFields, _rankBind, chosenKeyRefusal,
   } = makeWriteData(shape, ctx, {
     writeDb, T, col, plugins, computedFns, hasFieldPolicy, _hasEnumFields,
     _extensible, _sealSelf, _tableTransitions, _fieldsByName, _authDefaultOf, _authFillsNull,
@@ -3432,6 +3436,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
     refuseSystemEntries(system, ['update'])
     // After the gate: a caller it refuses is told so, not what the set holds.
     if (plugins?.hasPlugins) await plugins.beforeUpdate(modelName, { where, data, system }, ctx)
+    const _umKeys = keysNamed(data, _keyCols())
+    if (_umKeys.length) throw keyChangeRefusal(modelName, _umKeys,
+      'updateMany writes one value to every row it matches, so leave the key out of the data.')
     await enforceValueSets(modelName, [data], ctx, { where })
     // Same stamp update() runs. Missing it here was worse than missing it
     // anywhere else: @updatedAt is a SQL trigger, so the timestamp moved while
@@ -3924,6 +3931,27 @@ function makeTable(readDb, writeDb, shape, ctx) {
     }
   }
 
+  // The payload without its key columns, or a refusal when one names another
+  // value. A `where` that states the same value has answered already; otherwise
+  // the stored row is read, through the update policy, so a row this caller may
+  // not write misses at the statement rather than being described here.
+  function withoutUnchangedKey(data, where, reachable) {
+    const named = keysNamed(data, _keyCols())
+    if (!named.length) return data
+    const unanswered = named.filter(k => !sameKey(where?.[k], data[k]))
+    if (unanswered.length) {
+      const cols   = sqlJoin(unanswered.map(k => sqlJoin([ident(col(k)), sqlFragment(' AS '), ident(k)], '')), ', ')
+      const q      = frag(sqlJoin([sqlFragment('SELECT '), cols, sqlFragment(' FROM '), T, KW.where, reachable], ''))
+      const stored = readDb.query(q.sql).all(...q.params)
+      const moved  = unanswered.filter(k => stored.some(row => !sameKey(row[k], data[k])))
+      if (moved.length) throw keyChangeRefusal(modelName, moved,
+        'Leave it out of the payload; to use another key, create a new row and delete this one.')
+    }
+    const rest = { ...data }
+    for (const k of named) delete rest[k]
+    return rest
+  }
+
   // Everything an update decides before its unit opens, and the planner its
   // unit runs: `plan(extraFKs)` takes the foreign keys a belongsTo nested
   // write made and answers the plan, or null for a row outside the caller's
@@ -3989,6 +4017,9 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const callerWhere = whereFragment(exclWhere)
       if (!callerWhere) throw new Error(`update on "${tableName}" requires a where clause`)
       const { sql: whereSql, params: whereParams } = callerWhere
+      // Ahead of writeData, so a client sending the row's own id back is not
+      // refused by @system or @immutable on the key.
+      data = withoutUnchangedKey(data, where, and(callerWhere, updatePolicy))
       let _selAll = null
       const selAll = () => _selAll ??= sqlJoin([KW.select, T, KW.where, callerWhere], '').sql
 
@@ -4339,6 +4370,8 @@ function makeTable(readDb, writeDb, shape, ctx) {
       const wt = typeof wVal
       if (wVal == null || (wt !== 'string' && wt !== 'number' && wt !== 'bigint' && wt !== 'boolean')) return null
       if (!_upsertUniqueCols().has(wKey)) return null
+      // Another key is refused only where a row exists, which update() reads.
+      if (keysNamed(updateData, _keyCols()).some(k => !sameKey(where[k], updateData[k]))) return null
       // The fast path compiles one INSERT … ON CONFLICT and has nowhere to put
       // a nested write, so it must decline the call rather than take it: read
       // as *no nested writes*, this handed `{ create: [...] }` to the column
@@ -4613,6 +4646,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
     extractWriteOps, idField, plugins, writeDb, col, stampSets, hasTemplatesField, hiddenParents, checkCreate,
     deferrable, holdDenial, firstRefusal, _sealInsertSql, sealInsertGuard, asBatchRowError, tableHasLogWork,
     announceFor, notesParents: _cardNotes || _exclNotes, mintsParent: _mintsParent, zoneTouched, stampPaths, stampBatch,
+    keyCols: _keyCols(), chosenKeyRefusal,
   })
   const { restore } = makeRestore(shape, ctx, {
     plugins, tx, readDb, writeDb, col, visibleWhere, buildWhereWithEncryption, stampSets, _stampCols,
@@ -6369,6 +6403,11 @@ export async function createClient({
   const logMap = buildLogMap(schema)
 
   const once = (key, deps, build) => derivedOnce(schema, key, deps, build)
+  // Whether this schema tells callers apart. Without a declaration there is
+  // nothing for raw SQL to bypass and no ordinary caller to refuse a key. The
+  // synthesized trail's gate is not one: its rows are a jsonl file no SQL
+  // statement reaches.
+  const _hasAccessRules = schemaDeclaresAccessRules({ models: schema.models.filter(m => !autoLogModels.includes(m)) })
   const _claimsKey = Array.isArray(claims) ? claims.join('\0') : null
   const jsonMap       = once('buildJsonMap', [], () => buildJsonMap(schema))
   const generatedMap  = once('buildGeneratedMap', [], () => buildGeneratedMap(schema))
@@ -6562,6 +6601,8 @@ export async function createClient({
       edges:             declared(edgeMap, name, {}),
       coFk:              declared(coFkMap, name, {}),
       autoId:            declared(autoIdMap, name, null),
+      callerlessKey:     callerlessKey(model),
+      gradesCallers:     _hasAccessRules,
       generatedDefaults: declared(generatedDefaultMap, name, []),
       authDefaults:      declared(authDefaultMap, name, []),
       literalDefaults:   declared(literalDefaultMap, name, []),
@@ -7774,10 +7815,6 @@ export async function createClient({
     })
   }
 
-  // Computed once. A schema with no access declarations has nothing for raw SQL
-  // to bypass, so `db.sql` there is unchanged. The synthesized trail's gate is
-  // not one: its rows are a jsonl file no SQL statement reaches.
-  const _hasAccessRules = schemaDeclaresAccessRules({ models: schema.models.filter(m => !autoLogModels.includes(m)) })
 
   // Statements that are unambiguously reads. Everything else — including WITH,
   // because `WITH x AS (…) DELETE FROM …` is legal SQLite — goes to the write

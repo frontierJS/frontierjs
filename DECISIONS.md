@@ -2039,6 +2039,12 @@ read→create→update→delete, read defaults to STRANGER.
 
 ## Access control
 
+### <a id="fjs-d2625"></a>2026-12-30 · `FJS-D2625` — Is a generated `@id` system-only by derivation, or does each model say so — Derived: a create stating a key the server assigns is refused with a 403 for anyone but the application, on every model, once the schema declares any access rule. A key with no default, a member of `@@id` and a key a device mints under `@@sync` stay the caller's. `system: ['id']` and `asSystem()` state one. `User.id` carries no mark.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (declared: `@system` on each `@id` that wants it, as FJS-D2623 left it), **C** (A in every schema, with or without an access rule).
+
+The paper's recommendation, taken as written: `isServerAssignedId` and `mintableId` already hold the answer, so a word per model restates it and the model that forgets is open. Without an access rule there is no caller to tell from the application, which is the threshold raw SQL uses.
+
 ### <a id="fjs-d2614"></a>2026-12-28 · `FJS-D2614` — Who may delete a row of a freshly scaffolded model, when a new app can make nobody an owner — Scaffold `@@gate(0.4.4.5)`, so an administrator may delete. Cost: the default is one level looser.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep `0.4.4.6` and give a new app an owner role. Cost: a role every newcomer has to learn).
@@ -6184,6 +6190,14 @@ written and is `@frontierjs/mcp` since `FJS-D258`.
 5 of which fail if the refusal is removed.
 
 ## Query & write semantics (Litestone)
+
+### <a id="fjs-d2623"></a>2026-12-30 · `FJS-D2623` — May an update change a row's key, and who chooses the key of a new `User` — A different value for any member of the key is refused on every update verb, `asSystem()` included, with no lift; the stored value is accepted; `upsertMany` keeps the stored key. `User.id` becomes `@system`, whose `system: ['id']` is the override at create.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (refuse the key by name, as `@immutable` does. Junction's client sends `id` in its patch body, so every such caller changes), **C** (A with a per-call lift. No caller found needs one).
+
+The paper's recommendation, taken as written: a changed key orphans what no foreign key covers and reports success, and both halves use words the schema already has.
+
+**Amended the same day by `FJS-D2625`:** the create half is derived for every model, so `User.id` carries no `@system`.
 
 ### <a id="fjs-d2588"></a>2026-12-22 · `FJS-D2588` — Does `NOT: { nick: 'x' }` keep a row whose `nick` is NULL, as `{ nick: { not: 'x' } }` does — `NOT` is the complement: a row is in exactly one of `w` and `NOT w`. `buildWhere` writes `(…) IS NOT TRUE`; the matcher and the JSONL driver do not change. Every `NOT` over a nullable column returns more rows, and a `deleteMany` or `updateMany` over one reaches more. *Measured in a scratch copy:* the one-line change removes every disagreement in 5,446 random filters with `NOT`, and 6,495 tests in the 202 in-process files that filter pass with no edit. SQLite scanned the table for both spellings, so no index is lost. Row policies compile elsewhere and are untouched.
 
@@ -16027,6 +16041,15 @@ package boundary: `AccessDeniedError` → 403, `ValidationError` → 400.
 
 ## UI substrate (Mesa)
 
+### <a id="fjs-d2624"></a>2026-12-30 · `FJS-D2624` — Does an email component's style stay in that component — Keep each component's styles to itself in every target, and declare the look a parent shares in a `:global` block, as `Email.mesa` now does. Cost: a parent's sheet that is not marked stops reaching its children.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep stripping the scope class for the inlining targets, so every style applies to the whole email. Cost: importing a component can restyle another one).
+
+The paper's recommendation, taken as written: the parent stays the one source of the look, `<style>` means the same in every target, and only the leak stops. Four emails rendered before and after differ in nothing but the class name.
+
+It replaces the 2026-08-03 ruling that `email` and `fragment` flatten their selectors because the inliner consumes them. The other half of that one stands: the `html` target ships a `<style>` block, where the hash is the only thing keeping one component's rules off another's markup.
+*Lives in:* `packages/mesa/src/render-component.js`, `packages/email-kit/components/Email.mesa`.
+
 ### <a id="fjs-d2607"></a>2026-12-24 · `FJS-D2607` — The kit's quiet look is the BASE default, in every theme: a Badge is the tone's tint, an untoned outlined Button is neutral ink, and a control is 34px.
 
 Jordan, after the kit's defaults were measured beside shadcn, Radix, Primer, Mantine and Polaris in one Chrome: *"yes make it the default..."*. The kit read as bulky, and row and menu heights already matched the field; the weight was capitals, 600 weights, solid status fills and a blue *Cancel*, on controls 2–6px taller than anyone's.
@@ -19073,14 +19096,6 @@ mounts, so it does not subsume anything inside it.
 *Lives in:* `packages/sierra/src/islands/loader.js`, pinned in
 `packages/sierra/test/islands.test.js` and end-to-end in
 `test/fixtures/island-site/` (`Outer.mesa` / `Inner.mesa`).
-
-### <a id="fjs-d90"></a>2026-08-03 · `FJS-D90` — A prerendered page's CSS keeps its scoping; only the inlining targets flatten it.
-
-`renderComponent`'s `email` and `fragment` targets push
-declarations into `style=""` attributes, so their selectors are consumed and
-flattening them is harmless. The `html` target ships a `<style>` block, where the
-hash is the only thing keeping one component's rules off another's markup.
-*Lives in:* `packages/mesa/src/render-component.js` (`compileTree`, `opts.descope`).
 
 ---
 

@@ -6,7 +6,7 @@ import * as HYD from './hydration-protocol.js'
 import { WINDOW_BINDS } from './window-binds.js'
 import { clock } from './clock.js'
 import { ISLAND_OPEN, ISLAND_CLOSE, islandPayload, dynamicTag, stampAt, warnRefusedName,
-  SPREAD_REFUSED, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle } from './runtime-server.js'
+  SPREAD_REFUSED, styleParts, joinStyle, warnRefusedMarkup, isHandlerName, warnRefusedHandler, settle } from './runtime-server.js'
 
 export { clock, virtualClock } from './clock.js'
 
@@ -93,6 +93,8 @@ let _listener = null
 // Counts forced writes (`x = x`), so a reader can ask whether one of its
 // sources took one since it last ran. See `forcedSince`.
 let _forceClock = 0
+// Set while a child's forced write is handed to its parent's setter (bindProp).
+let _forcing = false
 let _owner = null
 let _roots = null   // set by trackOwners(); the ownerless roots still alive
 let _batching = false
@@ -502,9 +504,10 @@ function _halt(node, kind) {
     // A dev build knows the line (`createEffect`'s `loc`) and the write that
     // woke the node last (`_cause`); without them the reader hunts every `$:`.
     let write = node._cause
-    while (write && !write._isWrite) write = write._cause
+    // Raw signal writes log no entry, so the chain can lead back to itself
+    for (let i = 0; write && !write._isWrite && i < _MAX_NODE_RUNS; i++) write = write._cause
     const at = node._loc ? ` at ${node._loc}` : ''
-    const by = write?.name ? `, last woken by a write to \`${write.name}\`` : ''
+    const by = write?._isWrite && write.name ? `, last woken by a write to \`${write.name}\`` : ''
     console.error(
       `[Mesa] Update cycle detected — \`${_nodeName(node)}\`${at} ran ${_MAX_NODE_RUNS} times in a ` +
       `single flush${by}, so it is being re-triggered by its own effects. This almost always means ` +
@@ -577,6 +580,19 @@ function forcedSince(node, clock) {
   if (!node || clock === _forceClock) return false
   for (const dep of node._deps) if (dep._forcedAt > clock) return true
   return false
+}
+
+/**
+ * For an `{#each}` outside this file: called in its effect once the list is
+ * read, answers whether a forced write reached it since the last call.
+ */
+export function forcedWrites() {
+  let seen = _forceClock
+  return () => {
+    const forced = forcedSince(_listener, seen)
+    seen = _forceClock
+    return forced
+  }
 }
 
 export function createEffect(fn, opts) {
@@ -733,14 +749,12 @@ function _makeNode(fn) {
       // contained ChainRendererInner's keyBlock effect — before the early-return
       // `if (next === current) return` check. The DOM stayed but all effects
       // tracking params inside that branch were permanently gone.
-      for (let i = this._children.length - 1; i >= 0; i--) {
-        const child = this._children[i]
-        if (!child._selfOwned) continue
-        _disposeNode(child, true)
-        this._children.splice(i, 1)
-      }
-      _runCleanups(this._cleanups)
+      _pruneOwned(this._children)
+      const cleanups = this._cleanups
       this._cleanups = []
+      _runCleanups(cleanups)
+      // One of them disposed this node; running on would subscribe it again
+      if (this._disposed) return
       for (const sig of this._deps) sig._subs.delete(this)
       this._deps.clear()
 
@@ -782,6 +796,17 @@ function _makeNode(fn) {
   return node
 }
 
+// The effects a body built itself, before it builds them again. A child's
+// cleanup may dispose its siblings, so the list can shrink under the walk.
+function _pruneOwned(children) {
+  for (let i = children.length - 1; i >= 0; i--) {
+    const child = children[i]
+    if (!child?._selfOwned) continue
+    children.splice(i, 1)
+    _disposeNode(child, true)
+  }
+}
+
 // `parentGone`: the caller already emptied or is emptying the owner's `_children`,
 // so there is nothing to detach from.
 function _disposeNode(node, parentGone) {
@@ -792,8 +817,11 @@ function _disposeNode(node, parentGone) {
   // geometry on it (`FJS-4176`).
   for (const child of node._children.splice(0).reverse()) _disposeNode(child, true)
   // This node's cleanups run after all children are disposed, LIFO.
-  _runCleanups(node._cleanups)
+  // Taken off the node first: a cleanup may dispose its own node, and would
+  // run the same list for ever.
+  const cleanups = node._cleanups
   node._cleanups = []
+  _runCleanups(cleanups)
   for (const sig of node._deps) sig._subs.delete(node)
   node._deps.clear()
   // Mark as disposed so _run() can skip it if already in the pending snapshot.
@@ -844,7 +872,9 @@ export function trackOwners() {
  * @returns {[readFn, writeFn]}
  */
 export function createWritableSignal(fn, opts) {
-  const memo = createMemo(fn, opts)
+  // Never equal: an override must give way when a dependency moves, even where
+  // the derivation lands on its old value (RULE 14a). `eq` is the signal's.
+  const memo = createMemo(fn, { equals: () => false })
   // opts reaches both halves. Passing it only to the memo meant the two paths
   // into the same binding compared values differently: a recompute producing an
   // `equals`-equal value stayed silent, while a manual write of that same value
@@ -907,12 +937,7 @@ export function createMemo(fn, opts) {
   // its room in the tick it joined (`FJS-1747`). So what the previous
   // computation built is torn down here, as an effect's re-run does.
   const _recompute = () => {
-    for (let i = memoNode._children.length - 1; i >= 0; i--) {
-      const child = memoNode._children[i]
-      if (!child._selfOwned) continue
-      _disposeNode(child, true)
-      memoNode._children.splice(i, 1)
-    }
+    _pruneOwned(memoNode._children)
     for (let i = memoNode._cleanups.length - 1; i >= 0; i--) _safeCall(memoNode._cleanups[i])
     memoNode._cleanups = []
     for (const sig of memoNode._deps) sig._subs.delete(memoNode)
@@ -1487,20 +1512,25 @@ export function htmlToFragment(html, option, clean) {
 
 export const htmlToFragmentClean = (html, option) => htmlToFragment(html, option, true)
 
-export function svgToFragment(content) {
+// One element is handed back as itself, as `htmlToFragment` does: a component
+// whose root is an <svg> child binds to it.
+export function svgToFragment(content, option) {
   if (!_isBrowser)
     throw new Error(
       '@frontierjs/mesa-runtime: svgToFragment() called in a non-browser environment. ' +
         'Use the Mesa SSR compiler target.'
     )
-  if (_templateCacheSvg.has(content)) return _templateCacheSvg.get(content).cloneNode(true)
+  const key = (option & 2) + content
+  if (_templateCacheSvg.has(key)) return _templateCacheSvg.get(key).cloneNode(true)
   const t = document.createElement('template')
   t.innerHTML = `<svg>${content}</svg>`
-  const result = document.createDocumentFragment()
+  const all = document.createDocumentFragment()
   const svg = t.content.firstChild
-  while (svg.firstChild) result.appendChild(svg.firstChild)
-  _cachePut(_templateCacheSvg, content, result.cloneNode(true))
-  return result
+  while (svg.firstChild) all.appendChild(svg.firstChild)
+  const lone = !(option & 2) && all.firstChild && all.firstChild === all.lastChild
+  const result = lone ? all.firstChild : all
+  _cachePut(_templateCacheSvg, key, result)
+  return result.cloneNode(true)
 }
 
 export const createTextNode = (text) => {
@@ -1650,10 +1680,14 @@ function _injectStyle(target, id, css) {
  * Returns a cleanup fn that removes all injected styles on destroy.
  */
 export function _registerStyleRoot(root) {
-  if (!root || _styleRoots.has(root)) return () => {}
-  _styleRoots.set(root, new Set())
+  if (!root) return () => {}
+  let held = _styleRoots.get(root)
+  if (!held) _styleRoots.set(root, (held = new Set()))
+  held.uses = (held.uses ?? 0) + 1
   return () => {
     const ids = _styleRoots.get(root)
+    // A second mount into the root still draws with these
+    if (ids && --ids.uses > 0) return
     if (ids) {
       // Remove adoptedStyleSheets we added
       if (root instanceof ShadowRoot) {
@@ -1878,6 +1912,19 @@ export function set_style(el, name, v) {
   // hydration compares.
   // Kept so a later `style=` write, which replaces the whole text, can put it back.
   ;(el.__styles ??= {})[name] = v
+  // A server render keeps the author's bytes: happy-dom re-serializes the whole
+  // attribute, and splits a data: URL or a quoted `;` in the rest of it.
+  if (!_isClient) {
+    const rest = styleParts(el.getAttribute('style') ?? '')
+    const at = rest.findIndex(([prop]) => prop === name)
+    const off = v == null || v === '' || v === false
+    if (at >= 0) rest.splice(at, 1, ...(off ? [] : [[name, v]]))
+    else if (!off) rest.push([name, v])
+    const text = joinStyle(rest)
+    if (text) el.setAttribute('style', text)
+    else el.removeAttribute('style')
+    return
+  }
   if (v == null || v === '') el.style.removeProperty(name)
   else el.style.setProperty(name, v)
 }
@@ -2058,14 +2105,19 @@ export function bindMask(el, getter, setter, pattern) {
   // Strip literal characters from a value so we're left with only user-typed chars
   function stripLiterals(tmpl, val) {
     let out = '', vi = 0
-    for (let ti = 0; ti < tmpl.length && vi < val.length; ti++, vi++) {
+    let after = false   // whether the literal just before this one was in val
+    for (let ti = 0; ti < tmpl.length && vi < val.length; ti++) {
       if (tmpl[ti] in SLOTS) {
-        out += val[vi]
-      } else {
-        // Consume matching literal from val if present, otherwise keep char
-        if (val[vi] === tmpl[ti]) continue
-        out += val[vi]
+        out += val[vi++]
+        after = false
+        continue
       }
+      const next = tmpl[ti + 1]
+      // A digit or letter in the pattern (`+1 (999)`) is also something a person
+      // types: it is the pattern's only beside another literal that is there.
+      const sure = !SLOTS['*'].test(tmpl[ti]) || after || (next && !(next in SLOTS) && val[vi + 1] === next)
+      after = val[vi] === tmpl[ti] && sure
+      if (after) vi++
     }
     while (vi < val.length) out += val[vi++]
     return out
@@ -2100,6 +2152,8 @@ export function bindMask(el, getter, setter, pattern) {
   }
 
   let lastValue = ''
+  let sent          // what this input last wrote, which is not news to it
+  const send = (v) => { sent = v; setter(v) }
 
   function processInput(restoreCursor = true) {
     const raw  = el.value
@@ -2108,33 +2162,39 @@ export function bindMask(el, getter, setter, pattern) {
 
     // Backspace — let browser handle the deletion: reformatting the box here
     // would put back the literal just deleted. The signal still follows.
-    if (lastValue.length > raw.length) { lastValue = raw; setter(format(tmpl, raw)); return }
+    if (lastValue.length > raw.length) { lastValue = raw; send(format(tmpl, raw)); return }
 
     const formatted = restoreCursor ? applyWithCursor(raw, tmpl) : format(tmpl, raw)
     if (!restoreCursor) el.value = formatted
     lastValue = el.value
-    setter(el.value)
+    send(el.value)
   }
 
-  // Format and apply initial signal value on mount
-  const initial = getter()
-  if (initial != null && initial !== '') {
-    const tmpl = getPattern(String(initial))
-    if (tmpl) {
-      el.value = format(tmpl, String(initial))
-      lastValue = el.value
-      setter(el.value)
-    }
-  }
+  // The value at mount and every later write from outside.
+  createEffect(() => {
+    const value = getter()
+    if (value === sent) return
+    sent = value
+    const text = value == null ? '' : String(value)
+    const tmpl = getPattern(text)
+    if (!tmpl) return
+    el.value = text && format(tmpl, text)
+    lastValue = el.value
+    if (text) send(el.value)
+  })
 
   const onInput = () => processInput(true)
   const onBlur  = () => processInput(false)
   el.addEventListener('input', onInput)
   el.addEventListener('blur',  onBlur)
-  return () => {
+  const off = () => {
     el.removeEventListener('input', onInput)
     el.removeEventListener('blur',  onBlur)
   }
+  // A reactive pattern is compiled as an effect around this call, which drops
+  // the return value: the old pattern's listeners would go on truncating input.
+  onCleanup(off)
+  return off
 }
 
 // $money stub — basic digit pattern based on current input length
@@ -2539,6 +2599,14 @@ export function addToHead(domOrFragment) {
   const nodes = domOrFragment.nodeType === Node.DOCUMENT_FRAGMENT_NODE
     ? [...domOrFragment.childNodes]
     : [domOrFragment]
+  // A block anchor among them means content can be inserted later, which only
+  // a range takes off again.
+  if (nodes.some((n) => n.nodeType === 8)) {
+    const start = document.createComment(ANCHOR_DATA), end = document.createComment(ANCHOR_DATA)
+    document.head.append(start, ...nodes, end)
+    onCleanup(() => { _removeRange(start, end); end.remove() })
+    return
+  }
   nodes.forEach((n) => document.head.appendChild(n))
   onCleanup(() => nodes.forEach((n) => n.parentNode?.removeChild(n)))
 }
@@ -2733,12 +2801,17 @@ export function attach(el, getFn) {
 
     let result
     let disposed = false
+    const owner = _owner
 
     const invoke = () => {
       if (disposed) return
       // Run the attachment fn itself untracked so reads inside it (e.g. signal
       // reads in logging helpers) don't subscribe and cause the effect to re-fire.
-      result = untrack(() => fn(el))
+      // Owned by this effect even when deferred to a microtask, or what the
+      // attachment creates outlives the component.
+      const prevOwner = _owner
+      _owner = owner
+      try { result = untrack(() => fn(el)) } finally { _owner = prevOwner }
       // attachment fn itself returned a Promise (less common pattern)
       if (result && typeof result.then === 'function') el.__mesa_exit = result
     }
@@ -3416,8 +3489,7 @@ export function hydEach(anchor, mode, getArray, keyFn, makeItem, elseBlock) {
   const b = anchor?.__hyd
   if (!b) return $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock)
   anchor.__hyd = null
-  const idOf = (item, i) => HYD.rowId(b.inst.id, keyFn ? keyFn(item, i) : i)
-  let rows = null   // row id → its row marker, for the first render only
+  let rows = null   // each row's [id, nodes] by index, for the first render only
   let checked = false
   const items = () => {
     const list = getArray()
@@ -3429,15 +3501,16 @@ export function hydEach(anchor, mode, getArray, keyFn, makeItem, elseBlock) {
       if (m?.kind === HYD.ROW && m.id.startsWith(b.inst.id + '[') && !m.id.slice(b.inst.id.length + 1).includes('[')) server.push([m.id, n])
     }
     let ids = []
-    try { ids = eachItems(list).map((item, i) => idOf(item, i)) } catch {}
+    const idOf = HYD.rowIds(b.inst.id)
+    try { ids = eachItems(list).map((item, i) => idOf(keyFn ? keyFn(item, i) : i, i)) } catch {}
     if (server.length && ids.join('\n') === server.map(([id]) => id).join('\n')) {
       // Every row's nodes are read before any row is inserted: an adopted row
       // goes back in before the close marker, behind rows still waiting.
-      rows = new Map(server.map(([id, at], k) => {
+      rows = server.map(([id, at], k) => {
         const stop = server[k + 1]?.[1] ?? b.close, nodes = []
         for (let n = at.nextSibling; n && n !== stop; n = n.nextSibling) nodes.push(n)
         return [id, nodes]
-      }))
+      })
       for (const [, at] of server) at.remove()
     } else {
       if (server.length || ids.length)
@@ -3448,10 +3521,8 @@ export function hydEach(anchor, mode, getArray, keyFn, makeItem, elseBlock) {
     return list
   }
   const make = (getItem, getIndex) => {
-    const id = rows && untrack(() => idOf(getItem(), getIndex()))
-    const nodes = rows?.get(id)
-    if (!nodes) return makeItem(getItem, getIndex)
-    rows.delete(id)
+    if (!rows) return makeItem(getItem, getIndex)
+    const [id, nodes] = rows[untrack(getIndex)]
     const frag = document.createDocumentFragment()
     frag.append(...nodes)
     const inst = b.page.instances.get(id) ?? _instance(id)
@@ -3652,10 +3723,22 @@ export function mount(label, component, option) {
     disposeRoot()
     throw e
   }
+  let destroyed = false
   return {
     $dom: anchor,
-    find(sel) { return anchor.parentNode?.querySelector(sel) },
+    // Only what this mount rendered: the container may hold other content
+    find(sel) {
+      for (let n = option?.from ?? label.nextSibling; n && n !== anchor; n = n.nextSibling) {
+        if (n.nodeType !== 1) continue
+        const hit = n.matches(sel) ? n : n.querySelector(sel)
+        if (hit) return hit
+      }
+      return null
+    },
     destroy() {
+      // A second release would take another app's click delegation with it
+      if (destroyed) return
+      destroyed = true
       // What this mount rendered is everything between the node we were handed
       // and the anchor inserted after it. That range starts EMPTY — the anchor
       // goes in at `label.nextSibling` before the component runs — and a
@@ -3889,22 +3972,22 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
     try { result = untrack(() => withContext(() => makeRow(getItem, getIndex))) }
     finally { _owner = prevOwner }
     // makeBlock hands back a fragment, which is empty once inserted: removing or
-    // moving the row has to name the nodes it held.
-    const $dom = result?.$dom ?? result
-    const nodes = $dom?.nodeType === 11 ? [...$dom.childNodes] : $dom ? [$dom] : []
+    // moving the row has to name its range, and a block at the row's root edits
+    // what is inside it.
+    const [, first, last] = _guardRange(result?.$dom ?? result)
     return {
-      nodes,
+      first, last,
       item, index,
-      sync(nextItem, nextIndex) {
-        if (nextItem === this.item && nextIndex === this.index) return
+      sync(nextItem, nextIndex, force) {
+        if (!force && nextItem === this.item && nextIndex === this.index) return
         this.item = nextItem
         this.index = nextIndex
-        setItem(nextItem)
+        setItem(nextItem, force)
         setIndex(nextIndex)
-        result?.rebind?.(nextItem, nextIndex)
+        result?.rebind?.(nextItem, nextIndex, force)
       },
       dispose() {
-        for (const n of nodes) n.remove()
+        if (first) removeElements(first, last)
         _disposeNode(owner)
       }
     }
@@ -3941,7 +4024,7 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   }
 
   let drawnTop = null
-  function render(arr) {
+  function render(arr, force) {
     if (!arr || arr.length === 0) {
       extent.style.height = '0px'
       topSpacer.style.height = '0px'
@@ -3958,8 +4041,11 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
 
     // In test environments (happy-dom), viewHeight may be 0 — render initial window
     const effectiveViewHeight = viewHeight > 0 ? viewHeight : rowHeight * 10
-    const visStart = Math.floor(scrollTop / rowHeight)
-    const visEnd   = Math.ceil((scrollTop + effectiveViewHeight) / rowHeight)
+    // A list that shrank under a scroll position is drawn at its end: the browser
+    // moves the scroll back only once the spacers have the new height.
+    const top      = Math.min(scrollTop, Math.max(0, total * rowHeight - effectiveViewHeight))
+    const visStart = Math.floor(top / rowHeight)
+    const visEnd   = Math.ceil((top + effectiveViewHeight) / rowHeight)
     const start    = Math.max(0, visStart - OVERSCAN)
     const end      = Math.min(total, visEnd + OVERSCAN)
 
@@ -3990,19 +4076,26 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
       const key = keys[i - start]
       let block = renderedBlocks.get(key)
       if (block) {
-        block.sync(arr[i], i)
+        block.sync(arr[i], i, force)
       } else {
         block = makeRowBlock(arr[i], i)
         renderedBlocks.set(key, block)
       }
-      const { nodes } = block
-      if (!nodes.length || !container) continue
-      if (nodes[0] === cursor) cursor = nodes[nodes.length - 1].nextSibling
-      else for (const n of nodes) container.insertBefore(n, cursor)
-      const el = nodes.find(n => n.nodeType === 1)
-      if (el) drawn.push(el)
+      const { first, last } = block
+      if (!first || !container) continue
+      if (first === cursor) cursor = last.nextSibling
+      else for (let n = first, next; n; n = n === last ? null : next) {
+        next = n.nextSibling
+        container.insertBefore(n, cursor)
+      }
+      let el = first
+      while (el !== last && el.nodeType !== 1) el = el.nextSibling
+      if (el.nodeType === 1) drawn.push(el)
     }
+    const guess = rowHeight
     measure(drawn)
+    // The window was cut for the guessed height; shorter rows leave it short.
+    if (rowHeight < guess || (start && rowHeight !== guess)) return render(arr)
 
     // Update spacers
     extent.style.height = (total * rowHeight) + 'px'
@@ -4054,13 +4147,20 @@ export function $$virtualEach(anchor, getItems, keyFn, makeRow, options = {}) {
   }
 
   // Reactive effect — re-renders when array changes
+  let lastList
+  let seenForce = _forceClock
   const disposeEffect = createEffect(() => {
+    // `rows = rows` says the rows were mutated in place, as in {#each}
+    const list = getItems()
+    const force = list === lastList || forcedSince(_listener, seenForce)
+    seenForce = _forceClock
+    lastList = list
     const arr = getArray()
     // Attached before drawing: a detached first render cached the window's
     // scroll and height, and a change that lands before the connect frame would
     // draw from them with nothing left to redraw it (FJS-4737).
     if (!detachScroll && parent.isConnected) attachScroll()
-    render(arr)
+    render(arr, force)
     // Attach scroll listener lazily once the container is in the live DOM.
     // On first render the element is typically in a detached fragment (inside
     // makeBlock/ifBlock), so parent.isConnected is false. Retry via rAF —
@@ -4212,7 +4312,9 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
     if (outerOwner) outerOwner._children.push(blockOwner)
     _owner = blockOwner
     let result
-    try { result = withContext(() => makeItem(getItem, getIndex)) }
+    // Untracked: a {@const} reading outer state would subscribe the whole list
+    try { result = untrack(() => withContext(() => makeItem(getItem, getIndex))) }
+    catch (e) { _disposeNode(blockOwner); throw e }
     finally { _owner = prevOwner }
     const [$dom, $domFirst, $domLast] = _guardRange(result?.$dom ?? result)
     return {
@@ -4299,7 +4401,16 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
     }
   }
 
-  createEffect(() => {
+  // A row threw part way: `blocks` holds exactly the live rows, so the order
+  // the next diff starts from is read back off the DOM.
+  const _resync = () => {
+    const live = [...blocks].sort(([, a], [, b]) =>
+      a.$domFirst.compareDocumentPosition(b.$domFirst) & 4 ? -1 : 1)
+    prevKeys   = live.map(([key]) => key)
+    prevBlocks = live.map(([, block]) => block)
+  }
+
+  const _reconcile = () => {
     const list   = getArray()
     sameList     = list === lastList || forcedSince(_listener, seenForce)
     seenForce    = _forceClock
@@ -4554,6 +4665,10 @@ export function $$eachBlock(anchor, mode, getArray, keyFn, makeItem, elseBlock) 
 
     prevKeys   = newKeys
     prevBlocks = newBlocks
+  }
+
+  createEffect(() => {
+    try { _reconcile() } catch (e) { _resync(); throw e }
   })
 }
 
@@ -4859,6 +4974,40 @@ export function captureScope() {
   }
 }
 
+/*
+ * A `pending` or `failed` snippet as the compiler hands it to a block: it takes
+ * the anchor to draw before. Marked, because a block also takes a factory that
+ * returns its DOM, and telling the two apart by calling one built the snippet
+ * twice, the first copy keeping its effects and attachments.
+ */
+const ANCHORED = Symbol.for('mesa.anchored')
+
+export function anchored(fn) {
+  fn[ANCHORED] = true
+  return fn
+}
+
+/** What `fn` draws before an anchor, as a fragment, or null when it draws nothing. */
+function _drawAnchored(fn, args) {
+  const frag = document.createDocumentFragment()
+  const tempAnchor = document.createComment(ANCHOR_DATA)
+  frag.appendChild(tempAnchor)
+  fn(tempAnchor, ...args)
+  frag.removeChild(tempAnchor)
+  return frag.hasChildNodes() ? frag : null
+}
+
+/** A `pending` or `failed` block's DOM, whichever of the two forms it has. */
+function _callSnippetBlock(fn, ...args) {
+  if (!fn) return null
+  if (!fn[ANCHORED]) {
+    let result
+    try { result = fn(...args) } catch (_) { result = undefined }
+    if (result && (result.$dom || result.nodeType)) return result
+  }
+  return _drawAnchored(fn, args)
+}
+
 export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlock, waits = true) {
   const withContext = captureContext()
   if (!_isBrowser)
@@ -4878,6 +5027,9 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
   let strict = false
   const _resolve = (fn, ...args) => {
     if (!fn) return null
+    if (fn[ANCHORED]) {
+      try { return _drawAnchored(fn, args) } catch (_) { return null }
+    }
     // Call the outer wrapper fn (e.g. ($parentElement) => makeBlock(...))
     let result
     try { result = fn(...args) } catch (e) { if (strict) throw e; result = undefined }
@@ -4890,12 +5042,7 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
     // If we got a DOM node/fragment, return it
     if (result && result.nodeType) return result
     // Snippet style — fn inserts before a temp anchor
-    const frag = document.createDocumentFragment()
-    const tempAnchor = document.createComment(ANCHOR_DATA)
-    frag.appendChild(tempAnchor)
-    try { fn(tempAnchor, ...args) } catch (_) {}
-    frag.removeChild(tempAnchor)
-    return frag.hasChildNodes() ? frag : null
+    try { return _drawAnchored(fn, args) } catch (_) { return null }
   }
 
   // The branch is delimited by a marker comment awaitBlock owns, not by the
@@ -4945,7 +5092,9 @@ export function awaitBlock(anchor, getPromise, pendingBlock, thenBlock, catchBlo
     contentNode = node
     const prev = _owner
     _owner = node
-    try { _swap(withContext(() => _resolve(factory, ...args))) } finally { _owner = prev }
+    // Untracked: a branch is built inside the effect that reads the promise, and a
+    // signal read while building it would rebuild the branch on every write.
+    try { _swap(untrack(() => withContext(() => _resolve(factory, ...args)))) } finally { _owner = prev }
   }
 
   createEffect(() => {
@@ -5017,18 +5166,6 @@ export function onMounted(fn) {
  * @param {Function}  onerror       (err) => void — programmatic error side-effect
  */
 export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, failedBlock, onerror) {
-  const resolveSnippet = (fn, ...args) => {
-    if (!fn) return null
-    let result
-    try { result = fn(...args) } catch (_) { result = undefined }
-    if (result && (result.$dom || result.nodeType)) return result
-    const frag = document.createDocumentFragment()
-    const tempAnchor = document.createComment(ANCHOR_DATA)
-    frag.appendChild(tempAnchor)
-    fn(tempAnchor, ...args)
-    frag.removeChild(tempAnchor)
-    return frag.hasChildNodes() ? frag : null
-  }
   // wrappedCatch is a factory-style function (returns DOM node, frag, or null).
   // It's passed directly to awaitBlock's catchBlock — NOT through _callSnippetBlock —
   // by wrapping it so it always returns a non-null sentinel (empty div) when there's
@@ -5036,7 +5173,7 @@ export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, fai
   const wrappedCatch = (failedBlock || onerror)
     ? (err) => {
         onerror?.(err)
-        return resolveSnippet(failedBlock, err) ?? document.createDocumentFragment()
+        return _callSnippetBlock(failedBlock, err) ?? document.createDocumentFragment()
       }
     : null
 
@@ -5045,7 +5182,11 @@ export function mountedBlock(anchor, getPromise, pendingBlock, contentBlock, fai
   // false / 0 / '' → suppress — caller is explicitly gating.
   // Truthy → show content normally.
   const wrappedContent = contentBlock
-    ? (value) => (value === false || value === 0 || value === '') ? null : contentBlock(value)
+    // An empty fragment, not null: null is retried in the snippet calling style,
+    // which builds the gated content
+    ? (value) => (value === false || value === 0 || value === '')
+      ? document.createDocumentFragment()
+      : contentBlock(value)
     : null
 
   // `$.mounted` settles in `onMount`, which a server render never runs, so a
@@ -5112,27 +5253,6 @@ export function boundaryBlock(anchor, getStates, contentBlock, pendingBlock, fai
     }
     caught = e
     setAttempt(++tries)
-  }
-
-  // pendingBlock and failedBlock may be compiler-emitted snippet wrappers
-  // (__anchor) => $$snippet_pending(__anchor) — or factory blocks returning DOM.
-  // _callSnippetBlock handles both without double-invoking side-effect functions.
-  const _callSnippetBlock = (fn, ...args) => {
-    if (!fn) return null
-    let result
-    try {
-      result = fn(...args)
-    } catch (_) {
-      result = undefined
-    }
-    if (result && (result.$dom || result.nodeType)) return result
-    // Snippet style — call again with a temp anchor as first arg
-    const frag = document.createDocumentFragment()
-    const tempAnchor = document.createComment(ANCHOR_DATA)
-    frag.appendChild(tempAnchor)
-    fn(tempAnchor, ...args)
-    frag.removeChild(tempAnchor)
-    return frag.hasChildNodes() ? frag : null
   }
 
   const _swap = ($dom) => {
@@ -5326,7 +5446,7 @@ export function restProps(props, declared) {
   // so reference equality would never hold.
   const same = (a, b) => {
     const ka = Object.keys(a)
-    return ka.length === Object.keys(b).length && ka.every((k) => Object.is(a[k], b[k]))
+    return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && Object.is(a[k], b[k]))
   }
   const [read, write] = createSignal(pick(props), { equals: same })
 
@@ -5417,7 +5537,7 @@ export function spreadAttributes(el, fn) {
     }
     if (k === 'style') {
       if (_isClient) set_attribute(el, 'style', v)
-      else el.style.cssText = v ?? ''
+      else el.setAttribute('style', joinStyle(styleParts(v ?? '')))
       return
     }
     // A function is never a meaningful attribute string. `<Btn onclick={fn}>`
@@ -5455,6 +5575,8 @@ export function spreadAttributes(el, fn) {
       else if (prev[k] != null ? el[k] !== '' : el.localName.includes('-') && !(k in HTMLElement.prototype)) el[k] = null
       return
     }
+    // `readonly` and its like are present or absent; their property is `readOnly`.
+    if (_BOOL_ATTRS.has(k) && !_DOM_PROPS.has(k)) { set_attribute(el, k, v); return }
     v == null ? el.removeAttribute(k) : el.setAttribute(k, '' + v)
   }
   createEffect(() => {
@@ -5495,7 +5617,7 @@ export function orderedGroup(entries) {
   const flush = () => {
     scheduled = false
     if (!dirty.size) return
-    const toRun = [...dirty]
+    const toRun = entries.filter((e) => dirty.has(e))
     dirty.clear()
     batch(() => {
       for (const entry of toRun) {
@@ -5776,7 +5898,6 @@ function _watchFireSubtree(n) {
 // The outer key is the store's trie root, so entries die with the store and a
 // local `let`'s proxies cannot be reached from an imported store's.
 const _proxyRegistry    = new WeakMap() // trieRoot → WeakMap<target, { proxy, nodes }>
-const _proxyToRoot      = new WeakMap() // proxy → rootObj (reverse, for unproxy)
 const _signalRegistry   = new WeakMap() // rootObj → root watch node
 
 const _ARRAY_MUTATORS = new Set([
@@ -5812,15 +5933,15 @@ function _proxyFor(obj, byTarget, node, pathPrefix, key) {
   }
   const path = key === undefined ? pathPrefix
              : pathPrefix ? `${pathPrefix}.${key}` : key
-  const entry = { proxy: null, nodes: [node] }
+  const entry = { proxy: null, nodes: [node], raw: obj }
   entry.proxy = _buildProxy(obj, byTarget, entry, path)
   byTarget.set(obj, entry)
-  _proxyTarget.set(entry.proxy, obj)
+  _proxyTarget.set(entry.proxy, entry)
   return entry.proxy
 }
 
-// proxy → the raw object it wraps. Used to strip proxies back out on write; the
-// existing _proxyToRoot only covers root proxies, not nested ones.
+// proxy → its entry, root and nested alike: `raw` strips it on write, `nodes`
+// is where a watch on it belongs.
 const _proxyTarget = new WeakMap()
 
 // Objects that carry internal slots break when their methods are invoked with
@@ -5923,17 +6044,19 @@ function _isPlainContainer(o) {
 // actually needs replacing.
 function _unwrapValue(v, seen) {
   if (v === null || typeof v !== 'object') return v
-  const raw = _proxyTarget.get(v)
-  if (raw !== undefined) return raw // a proxy's target is already clean
+  const held = _proxyTarget.get(v)
+  if (held !== undefined) return held.raw // a proxy's target is already clean
   if (_isOpaque(v)) return v
-  if (seen) { if (seen.has(v)) return v } else seen = new Set()
-  seen.add(v)
+  // What each object became, so a second reference to it is cleaned too
+  if (seen) { const done = seen.get(v); if (done !== undefined) return done } else seen = new Map()
+  seen.set(v, v)
   if (Array.isArray(v)) {
     let out = null
     for (let i = 0; i < v.length; i++) {
       const c = _unwrapValue(v[i], seen)
       if (c !== v[i]) { if (!out) out = v.slice(); out[i] = c }
     }
+    if (out) seen.set(v, out)
     return out ?? v
   }
   if (!_isPlainContainer(v)) return v
@@ -5942,6 +6065,7 @@ function _unwrapValue(v, seen) {
     const c = _unwrapValue(v[k], seen)
     if (c !== v[k]) { if (!out) out = { ...v }; out[k] = c }
   }
+  if (out) seen.set(v, out)
   return out ?? v
 }
 
@@ -5962,6 +6086,7 @@ function _buildProxy(obj, byTarget, entry, pathPrefix) {
       const nodes = entry.nodes
       if (Array.isArray(target) && _ARRAY_MUTATORS.has(key) && typeof value === 'function') {
         return (...args) => {
+          for (let i = 0; i < args.length; i++) args[i] = _unwrapValue(args[i])
           const result = target[key].apply(target, args)
           // A mutator changes the container itself, so fire every watch above it
           // and every watch beneath it: `length` and any element may have moved.
@@ -6045,7 +6170,7 @@ export function watchProxy(obj, plainOnly) {
   // An import read by a file that declares no `$:` on it is proxied only when
   // it is plain data: a class instance's methods would run with the proxy as
   // `this`, where its private fields throw.
-  if (plainOnly && !_isPlainContainer(obj) && !_proxyToRoot.has(obj)) return obj
+  if (plainOnly && !_isPlainContainer(obj) && !_proxyTarget.has(obj)) return obj
 
   // Already a watch proxy — hand it straight back.
   //
@@ -6055,14 +6180,12 @@ export function watchProxy(obj, plainOnly) {
   // watcher and nothing re-rendered. That happens whenever a module exports
   // `watchProxy(state)` rather than the plain object — an easy and reasonable
   // thing to write. Idempotent is the only safe behavior here.
-  if (_proxyToRoot.has(obj)) return obj
+  if (_proxyTarget.has(obj)) return obj
 
   if (_isOpaqueRoot(obj)) return obj
   if (!_signalRegistry.has(obj)) _signalRegistry.set(obj, _watchNode(null))
   const root = _signalRegistry.get(obj)
-  const proxy = _proxyFor(obj, _storeProxies(root), root, '')
-  _proxyToRoot.set(proxy, obj)   // reverse map for unproxy
-  return proxy
+  return _proxyFor(obj, _storeProxies(root), root, '')
 }
 
 // A watch whose final segment is a getter can never fire: no write ever targets
@@ -6126,13 +6249,14 @@ export function watchPath(obj, path, label) {
   // Normalize a proxy to its root. The signal registry is keyed by the raw
   // object because that is what the proxy's set trap fires against — registering
   // against a proxy instead would create a signal nothing ever notifies.
-  const target = _proxyToRoot.get(obj) ?? obj
+  const held = _proxyTarget.get(obj)
+  const target = held ? held.raw : obj
 
   _warnAccessorWatch(target, path)
-  if (!_signalRegistry.has(target)) _signalRegistry.set(target, _watchNode(null))
+  if (!held && !_signalRegistry.has(target)) _signalRegistry.set(target, _watchNode(null))
   // An empty path is the whole-object watch, which is simply the root node —
   // no sentinel key needed once paths are segments.
-  const node = _watchEnsure(_signalRegistry.get(target), path ? path.split('.') : [])
+  const node = _watchEnsure(held ? held.nodes[0] : _signalRegistry.get(target), path ? path.split('.') : [])
   if (!node.sig) {
     // equals:()=>false makes every write notify, so the value carried is
     // irrelevant — these signals are pure edge triggers.
@@ -6153,9 +6277,7 @@ export function watchPath(obj, path, label) {
  */
 export function unproxy(value) {
   if (value === null || typeof value !== 'object') return value
-  // Walk the proxy chain to the root object
-  const root = _proxyToRoot.get(value)
-  const target = root ?? value
+  const target = _proxyTarget.get(value)?.raw ?? value
   // Deep clone via structuredClone if available, fallback to JSON round-trip
   try {
     return typeof structuredClone === 'function'
@@ -6906,6 +7028,13 @@ export function registerComponentAnchor(anchor) {
 // the props the child was mounted with are as old as the page.
 const _lastPushed = new WeakMap()
 
+// What to run again when a hot update replaces the instance at an anchor.
+const _rewire = new WeakMap()
+const _onRemount = (anchor, wire) => {
+  if (!_rewire.has(anchor)) _rewire.set(anchor, [])
+  _rewire.get(anchor).push(wire)
+}
+
 /**
  * captureRemount — how a hot update re-renders one instance in place.
  *
@@ -6936,7 +7065,11 @@ export function captureRemount(anchor) {
     _listener = null
     try {
       withContext(() => fn(anchor, latest))
-      if (registered) registerComponentAnchor(anchor)
+      if (registered) {
+        registerComponentAnchor(anchor)
+        // `bind:this` and `bind:value` were wired to the instance just disposed.
+        _rewire.get(anchor)?.forEach((wire) => wire())
+      }
     } finally {
       _owner = prevOwner
       _listener = prevListener
@@ -6957,22 +7090,32 @@ export function captureRemount(anchor) {
  * to call `.focus()` on.
  */
 export function componentApi(anchor) {
+  const api = {}
+  _fillApi(api, anchor)
+  // The parent keeps this object, so a hot update refills it in place.
+  _onRemount(anchor, () => {
+    for (const name of Object.keys(api)) delete api[name]
+    _fillApi(api, anchor)
+  })
+  return api
+}
+
+function _fillApi(api, anchor) {
   const registry = _componentRegistry.get(anchor)
   const methods  = _componentExports.get(anchor)
-  const api = {}
   if (registry) {
     for (const [name, prop] of registry) {
       // The rest-props sink is registered here too and is not a prop accessor.
       if (typeof name !== 'string') continue
       Object.defineProperty(api, name, {
         enumerable: true,
+        configurable: true,
         get: () => prop.get(),
         set: (v) => prop.set(v),
       })
     }
   }
   if (methods) for (const name in methods) api[name] = methods[name]
-  return api
 }
 
 /**
@@ -6991,6 +7134,11 @@ export function componentApi(anchor) {
  * @param {Function} setParent — the parent's setter for the bound variable
  */
 export function bindProp(anchor, name, setParent) {
+  _wireProp(anchor, name, setParent)
+  _onRemount(anchor, () => _wireProp(anchor, name, setParent))
+}
+
+function _wireProp(anchor, name, setParent) {
   const registry = _componentRegistry.get(anchor)
   if (!registry) return
   const prop = registry.get(name)
@@ -7012,7 +7160,12 @@ export function bindProp(anchor, name, setParent) {
   // new object and pushed down again, until the cycle guard abandoned the
   // flush (`FJS-2093`). Its raw target is what the parent holds, so the echo
   // stops at the signal's equality check.
-  const toParent = (v) => setParent(_proxyTarget.get(v) ?? v)
+  // `items = items` after a change in place is news to the parent as well.
+  const toParent = (v, force) => {
+    const outer = _forcing
+    _forcing = !!force
+    try { setParent(_proxyTarget.get(v)?.raw ?? v) } finally { _forcing = outer }
+  }
   if (!prop.tracked) {
     createEffect(() => toParent(prop.get()))
     return
@@ -7344,7 +7497,7 @@ export function track(value, _getInterceptor, _setInterceptor, _alwaysNotify) {
     _read: read,
     _write(next, force) {
       const changed = write(next, force)
-      if (changed && tracked._onChange) tracked._onChange(next)
+      if (changed && tracked._onChange) tracked._onChange(next, force)
       return changed
     },
     _directWrite,
@@ -7384,7 +7537,7 @@ export function get(tracked) {
  * made that `undefined` — valid JavaScript, no warning, and the whole
  * expression silently wrong.
  */
-export function set(tracked, value, force) {
+export function set(tracked, value, force = _forcing) {
   if (!tracked || tracked._isMemo) return value
   if (tracked._write) {
     // Direct write — the compiler now emits the full expression for compound ops
@@ -7426,7 +7579,9 @@ export function set(tracked, value, force) {
  * the increment never runs at all. Starting with an identifier cannot do that.
  */
 export function postUpdate(tracked, setter, delta) {
-  const v = get(tracked)
+  let v = get(tracked)
+  // `s++` on a string (bind:value) is arithmetic, not concatenation
+  if (typeof v !== 'number' && typeof v !== 'bigint') v = Number(v)
   setter(v + delta)
   return v
 }
@@ -7498,7 +7653,10 @@ export function dynamicElement(tagFn, tplFn) {
     // same tag, so one list answers both paths.
     const tag = dynamicTag(tagFn())
     const proto = tplFn()
-    const el = document.createElement(tag)
+    // Inside an <svg> the placeholder was parsed as SVG, and an HTML element
+    // of the same name draws nothing there.
+    const svg = proto.namespaceURI === 'http://www.w3.org/2000/svg'
+    const el = svg ? document.createElementNS(proto.namespaceURI, tag) : document.createElement(tag)
     // Attributes first: moving children invalidates nothing, but a live
     // NamedNodeMap read after the node is emptied is one more thing to reason
     // about for no gain.
@@ -7511,6 +7669,17 @@ export function dynamicElement(tagFn, tplFn) {
 // ── append() ─────────────────────────────────────────────────────────────────
 
 export function append(anchor, dom) { anchor.before(dom) }
+
+/**
+ * `bind:this={name}` on an element: the variable holds the node while it is
+ * drawn and null after. The clear waits a microtask, so an `$.onDestroy` or an
+ * effect's cleanup in the same teardown still reads the node, and it leaves
+ * alone a variable another element has taken since.
+ */
+export function bindThis(el, getter, setter) {
+  setter(el)
+  onCleanup(() => queueMicrotask(() => { if (untrack(getter) === el) setter(null) }))
+}
 
 // ── render() — reactive block with __prev dirty-checking ─────────────────────
 
@@ -7666,6 +7835,12 @@ export function set_attribute(el, name, value) {
     return
   }
 
+  // A property handed an object keeps it until told otherwise
+  if (el.__objProps?.has(name) && (value === null || typeof value !== 'object')) {
+    el.__objProps.delete(name)
+    el[name] = value
+  }
+
   if (value == null || value === false) {
     if (_BOOL_DOM_PROPS.has(name)) el[name] = false
     else if (_TEXT_DOM_PROPS.has(name)) el[name] = ''
@@ -7687,6 +7862,7 @@ export function set_attribute(el, name, value) {
     // `translate` back to `setAttribute` (#12734), which are built-ins. A
     // string still goes to the attribute here, so nothing that works today
     // changes: a `[foo="bar"]` selector keeps matching.
+    ;(el.__objProps ??= new Set()).add(name)
     el[name] = value
   } else {
     const str = '' + value

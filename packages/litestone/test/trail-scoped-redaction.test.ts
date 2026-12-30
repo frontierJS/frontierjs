@@ -68,7 +68,7 @@ describe('a protected column written by a scoped caller logs as [redacted]', () 
 
     test(`create ${who}`, async () => {
       const { db, logged } = await setup()
-      await client(db).vault.create({ data: { id: 1, name: 'v', apiKey: 'new' }, ...extra })
+      await client(db).vault.create({ data: { name: 'v', apiKey: 'new' }, ...extra })
       const entries = await logged('create')
 
       expect(parse(entries.find(e => e.field === 'apiKey').after)).toBe('[redacted]')
@@ -121,7 +121,7 @@ describe('an @encrypted column written by an ordinary caller logs as [redacted]'
         plugins:       [new GatePlugin({ getLevel: (u: any) => u?.level ?? 0 })],
         onLog:         (entry: any) => { seen.push({ ...entry }) },
       })
-      await client(db).device.create({ data: { id: 1, userId: 1, p256dh: 'k' } })
+      await client(db).device.create({ data: { id: 1, userId: 1, p256dh: 'k' }, system: ['id'] })
       await new Promise(r => setTimeout(r, 20))
       const model = seen.find(e => e.operation === 'create' && e.field == null)
       expect(parse(model.after)).toEqual({ id: 1, userId: 1, p256dh: '[redacted]', userAgent: null })

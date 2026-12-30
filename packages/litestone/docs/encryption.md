@@ -61,7 +61,7 @@ model User {
 
 ```js
 // Write — value is encrypted transparently
-await db.user.create({ data: { id: 1, ssn: '123-45-6789' } })
+await db.user.create({ data: { ssn: '123-45-6789' } })
 
 // Read — hidden: the key is absent from the row unless asSystem()
 const user = await db.user.findUnique({ where: { id: 1 } })
@@ -91,7 +91,7 @@ model User {
 ```
 
 ```js
-await db.user.create({ data: { id: 1, email: 'a@example.com' } })
+await db.user.create({ data: { email: 'a@example.com' } })
 const user = await db.asSystem().user.findFirst({ where: { email: 'a@example.com' } })  // → the row
 user.email                                                                               // → 'a@example.com'
 if (user?.email !== 'a@example.com') throw new Error('expected the row back by its value')
@@ -341,7 +341,7 @@ model Order {
 
 ```js
 const newKey = 'b'.repeat(64)
-await db.user.create({ data: { id: 1, ssn: '123-45-6789' } })
+await db.user.create({ data: { ssn: '123-45-6789' } })
 
 const stats = await db.asSystem().$rotateKey(newKey)
 // → { User: { rows: 1, fields: 1 }, Order: { rows: 0, fields: 2 } }

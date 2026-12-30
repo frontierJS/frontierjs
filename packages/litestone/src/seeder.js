@@ -6,6 +6,7 @@ import { ValidationError } from './core/validate.js'
 import { UniqueConflictError, ForeignKeyError, TransitionViolationError } from './core/errors.js'
 import { parseCell } from '@frontierjs/toolbelt/cells'
 import { minorUnits } from '@frontierjs/toolbelt/units'
+import { callerlessKey } from './core/ids.js'
 
 // ─── SeededRng — deterministic PRNG (mulberry32) ──────────────────────────────
 
@@ -160,6 +161,13 @@ export function insistedKeys(def) {
   for (const f of def.fields)
     if (keys.has(f.name) && f.attributes.some(a => a.kind === 'required')) out.add(f.name)
   return out
+}
+
+// A fixture that names a generated key is the application choosing it, so the
+// call says so and every other rule still grades the create.
+function statedKey(model, data) {
+  const key = callerlessKey(model)
+  return key && data[key] != null ? { system: [key] } : {}
 }
 
 export class Factory {
@@ -599,7 +607,7 @@ export class Factory {
         : this.buildOne({ ...fkOverrides, ...resolvedOverrides })
       transitions = _machineWalk(this._db.$schema ?? this._schema, this.model, data)
       try {
-        row = await table.create({ data })
+        row = await table.create({ data, ...statedKey(this._modelDef() ?? this._db.$schema?.models.find(m => m.name === this.model), data) })
         break
       } catch (e) {
         if (attempt >= UNIQUE_RETRIES || !_isUniqueViolation(e)) throw e

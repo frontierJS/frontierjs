@@ -139,8 +139,23 @@ describe('the shipped User', () => {
   test('a person cannot write their own id', async () => {
     const { id } = await h.auth.createUser({ email: 'id@x.com', password: PW })
     const mine   = h.db.$setAuth({ id, role: 'user' })
-    await mine.user.update({ where: { id }, data: { id: 'somebody-else', name: 'lands' } }).catch(() => {})
+    await expect(mine.user.update({ where: { id }, data: { id: 'somebody-else', name: 'lands' } })).rejects.toThrow(/key does not change/)
     expect((await h.sys.user.findFirst({ where: { email: 'id@x.com' } })).id).toBe(id)
+    expect((await mine.user.update({ where: { id }, data: { id, name: 'lands' } })).name).toBe('lands')
+  })
+
+  test('nor does an operator, or the application', async () => {
+    const { id }   = await h.auth.createUser({ email: 'op@x.com', password: PW })
+    const operator = h.db.$setAuth({ id: 'boss', role: 'admin', isAdmin: true })
+    for (const db of [operator, h.sys])
+      await expect(db.user.update({ where: { id }, data: { id: 'somebody-else' } })).rejects.toThrow(/key does not change/)
+  })
+
+  test('a caller does not choose the id of a new account', async () => {
+    const operator = h.db.$setAuth({ id: 'boss', role: 'admin', isAdmin: true })
+    const data     = { id: 'chosen', email: 'chosen@x.com' }
+    await expect(operator.user.create({ data })).rejects.toThrow(/not the caller's to choose/)
+    expect((await operator.user.create({ data, system: ['id'] })).id).toBe('chosen')
   })
 
   test('an operator revoking a key is the actor the change names', async () => {

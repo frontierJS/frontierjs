@@ -124,7 +124,9 @@ function okFn(name, inner) {
   const vals = channels.map((s, i) => expr(s, env, REF[name][i]))
   const a = alpha === undefined ? (base ? base.alpha : 1) : expr(alpha, env, 1)
   if (vals.some(x => x === null || Number.isNaN(x)) || a === null) return null
-  const [L, x, y] = vals
+  // An infinite lightness cubes into NaN, and a negative chroma points the hue
+  // the other way, so a gray comes out colored.
+  const L = clamp01(vals[0]), x = name === 'oklch' ? Math.max(0, vals[1]) : vals[1], y = vals[2]
   const lab = name === 'oklch' ? { L, a: x * Math.cos(y * Math.PI / 180), b: x * Math.sin(y * Math.PI / 180) } : { L, a: x, b: y }
   return { ...fromOklab(lab), alpha: clamp01(a) }
 }
@@ -205,10 +207,18 @@ function mix(inner) {
     if (Number.isNaN(h1)) h1 = h2
     if (Number.isNaN(h2)) h2 = h1
     if (Number.isNaN(h1)) h1 = h2 = 0
-    const d = ((h2 - h1) % 360 + 540) % 360 - 180
+    const d = hueArc(h2 - h1, space[2]?.toLowerCase())
     c = { l: lerp('l'), c: lerp('c'), h: h1 + d * w }
   } else c = { x: lerp('x'), y: lerp('y'), z: lerp('z') }
   return { ...out(sp, c), alpha: alpha * Math.min(sum, 1) }
+}
+
+// The way around the hue circle from one hue to the next (CSS Color 4 § 12.4).
+function hueArc(d, way) {
+  if (way === 'longer') return d > 0 && d < 180 ? d - 360 : d > -180 && d <= 0 ? d + 360 : d
+  if (way === 'increasing') return d < 0 ? d + 360 : d
+  if (way === 'decreasing') return d > 0 ? d - 360 : d
+  return (d % 360 + 540) % 360 - 180
 }
 
 // A color in a mixing space, and back to sRGB.

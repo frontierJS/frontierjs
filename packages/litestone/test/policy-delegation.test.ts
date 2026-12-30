@@ -489,11 +489,11 @@ describe("a create gated by check(parent, 'read') where the parent's read is its
     const vlad  = db.$setAuth({ id: 2 })
 
     expect(await vlad.room.findUnique({ where: { id: 1 } })).toBeNull()
-    await expect(vlad.member.create({ data: { id: 2, roomId: 1, userId: 2 } })).rejects.toThrow()
+    await expect(vlad.member.create({ data: { id: 2, roomId: 1, userId: 2 }, system: ['id'] })).rejects.toThrow()
     expect(await sys.member.count({ where: { userId: 2 } })).toBe(0)
 
     // The same row, written by a member, is the one the rule admits.
-    await owner.member.create({ data: { id: 3, roomId: 1, userId: 2 } })
+    await owner.member.create({ data: { id: 3, roomId: 1, userId: 2 }, system: ['id'] })
     expect((await vlad.room.findUnique({ where: { id: 1 } }))?.id).toBe(1)
     db.$close?.()
   })
