@@ -40,6 +40,11 @@ export function listLines(appId, records) {
   return records.map(r => `${r.release_id ?? '(no release id)'}  ${short(r.digest)}  ${r.applied_at}${r.rollback ? '  rollback' : ''}  secrets: ${refsOf(r.secret_refs)}`)
 }
 
+const ROUTES_SAID = {
+  kept:     'kept as they were, following the new port',
+  restored: 'put back as the release recorded them',
+}
+
 /** What the Outpost answered, as lines; `ok` false for anything but a 200. */
 export function answerLines(status, body) {
   if (status !== 200) {
@@ -52,7 +57,7 @@ export function answerLines(status, body) {
     `reverted ${body.app_id} to ${body.release_id} (${short(body.digest)})`,
     `  from     ${body.from_release_id ?? 'a container with no release label'}`,
     `  secrets  ${body.secrets === 'matched' ? `copied from the ${body.secrets_from} container` : body.secrets === 'todays' ? "today's, from the running container" : 'none'} — ${refsOf(body.secret_refs)}`,
-    `  routes   ${body.routes === 'kept' ? 'kept as they were, following the new port' : 'none'}`,
+    `  routes   ${ROUTES_SAID[body.routes] ?? 'none'}`,
     ...(body.recorded === false ? ['  the revert is serving but this machine did not record it'] : []),
   ] }
 }
@@ -67,6 +72,9 @@ async function sendRevert(config, payload, fetchImpl) {
   })
   const res = await fetchImpl(`https://127.0.0.1:${config.port}/revert`, {
     method: 'POST', body, headers: { 'content-type': 'application/json', ...headers },
+    // Bun gives up after five minutes, and the revert goes on without anyone
+    // left to read its answer.
+    timeout: false,
     tls: { ca: readFileSync(config.tlsCert, 'utf8'), checkServerIdentity: () => undefined },
   })
   let answer = null

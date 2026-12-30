@@ -68,22 +68,7 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             editor: any;
             token: any;
             accountId: any;
-        }) => Promise<{
-            commit: string;
-            url: any;
-            skipped: string;
-            versionUrl?: undefined;
-        } | {
-            commit: string;
-            url: string;
-            skipped?: undefined;
-            versionUrl?: undefined;
-        } | {
-            commit: string;
-            url: string;
-            versionUrl: string;
-            skipped?: undefined;
-        }>;
+        }) => any;
         sitePublish: ({ appId, source, branch, commit, token, accountId, app }: {
             appId: any;
             source: any;
@@ -92,36 +77,8 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             token: any;
             accountId: any;
             app: any;
-        }) => Promise<{
-            commit: string;
-            url: any;
-            skipped: string;
-            versionUrl?: undefined;
-        } | {
-            commit: string;
-            url: string;
-            skipped?: undefined;
-            versionUrl?: undefined;
-        } | {
-            commit: string;
-            url: string;
-            versionUrl: string;
-            skipped?: undefined;
-        }>;
-        webBuild: (args: any) => Promise<{
-            commit: any;
-            surface: string;
-            skipped: string;
-            files?: undefined;
-        } | {
-            commit: any;
-            surface: string;
-            files: {
-                path: string;
-                content_base64: string;
-            }[];
-            skipped?: undefined;
-        }>;
+        }) => any;
+        webBuild: (args: any) => any;
         pivot({ appId, image, digest }: {
             appId: any;
             image: any;
@@ -281,19 +238,16 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             dir: any;
             ref: any;
             waitMs?: number;
-        }): Promise<{
-            container: string;
-            socket: string;
-        }>;
+        }): any;
         closeStudio({ appId, container }: {
             appId: any;
             container?: any;
         }): Promise<{
-            removed: string[];
+            removed: any;
         }>;
         sweepStudios(): Promise<{
-            removed: string[];
-            dirs: string[];
+            removed: any;
+            dirs: any;
         }>;
         serveCopy: ({ appId, dir, image, digest, imageUrl, imageSha256, asOf, config }: {
             appId: any;
@@ -567,15 +521,11 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             bytes: number;
             path: string;
         }>;
-        activate({ appId, slug, digest }: {
+        activate: ({ appId, slug, digest }: {
             appId: any;
             slug: any;
             digest: any;
-        }): Promise<{
-            digest: any;
-            host: any;
-            url: string;
-        }>;
+        }) => any;
         healthCheck({ appId, digest }: {
             appId: any;
             digest: any;
@@ -590,12 +540,10 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
             bytes: any;
             reason?: undefined;
         }>;
-        retire({ appId, slug }: {
+        retire: ({ appId, slug }: {
             appId: any;
             slug: any;
-        }): Promise<{
-            retired: boolean;
-        }>;
+        }) => any;
         releases({ appId }: {
             appId: any;
         }): Promise<{
@@ -672,6 +620,15 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         withdraw({ appId, removing }: {
             appId: any;
             removing?: any[];
+        }): Promise<void>;
+        ownRoutes({ appId }: {
+            appId: any;
+        }): Promise<any>;
+        restore({ appId, was, wrote, port }: {
+            appId: any;
+            was: any;
+            wrote?: any;
+            port?: any;
         }): Promise<void>;
         checkDrop({ appId, hosts, redirects, paths, removing }: {
             appId: any;
@@ -761,11 +718,7 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
         drop(appId: any, drop: any): any[];
     };
     replicator?: {
-        apply({ replicas, host, clear }: {
-            replicas: any;
-            host?: any;
-            clear?: boolean;
-        }): Promise<{
+        apply(request: any): Promise<{
             replicating: any;
             skipped: ({
                 app_id: any;
@@ -842,8 +795,8 @@ export function createOutpostServer(config?: any, { docker, inspector, statics, 
 }): {
     handle: (req: any) => Promise<Response>;
     sweepStudios: () => Promise<{
-        removed: string[];
-        dirs: string[];
+        removed: any;
+        dirs: any;
     }>;
     routes: string[];
 };

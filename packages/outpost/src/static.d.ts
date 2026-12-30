@@ -52,15 +52,11 @@ export function createStatic({ staticDir, staticUrl }?: {
      * every release, and the whole of a rollback: no bytes cross the wire,
      * because they never left.
      */
-    activate({ appId, slug, digest }: {
+    activate: ({ appId, slug, digest }: {
         appId: any;
         slug: any;
         digest: any;
-    }): Promise<{
-        digest: any;
-        host: any;
-        url: string;
-    }>;
+    }) => any;
     /**
      * Is the release actually being served? Reads the symlink and the entry
      * point rather than trusting the publish that just returned — the same
@@ -83,12 +79,10 @@ export function createStatic({ staticDir, staticUrl }?: {
     /** Take the app off the air, keeping every release on disk. The static
      *  answer to `/stop`: there is no process to kill, so what stops is the
      *  hostname resolving and the root serving anything. */
-    retire({ appId, slug }: {
+    retire: ({ appId, slug }: {
         appId: any;
         slug: any;
-    }): Promise<{
-        retired: boolean;
-    }>;
+    }) => any;
     /** What this machine holds for an app — the live release and the ones a
      *  rollback can still reach without resending bytes. */
     releases({ appId }: {

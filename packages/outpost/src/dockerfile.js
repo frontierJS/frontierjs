@@ -7,19 +7,45 @@
 // held beside this one is how the laptop came to refuse a plain repository
 // (`IDEAS/git-deploy.md` Phase 0.3).
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { dirname, relative } from 'node:path'
 
 export const GENERATED_DIR = 'deploy/generated'
 export const VENDOR_DIR    = 'deploy/generated/vendor'
 export const MANIFEST_FILE = 'deploy/generated/app-manifest.json'
 
+/** `path`, refused by name when what the kernel would open for it is outside
+ *  `checkout`. A repository commits any symlink it likes, and following one
+ *  reads or writes a file of this machine's. A laptop building its own tree
+ *  names no checkout and nothing is refused. */
+export function inCheckout(checkout, path) {
+  if (!checkout || !existsSync(checkout)) return path
+  const root = realpathSync(checkout)
+  let at = path
+  while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at)
+  let real = null
+  try { real = realpathSync(at) } catch {}
+  if (real !== root && !real?.startsWith(`${root}/`))
+    throw new Error(`${relative(checkout, at)} is a link that leads outside the checkout`)
+  return path
+}
+
+/** `path` cleared to be written. A link left standing is written through, and
+ *  one pointing at `.git/config` would hand the repository this process. */
+function writable(checkout, path) {
+  inCheckout(checkout, path)
+  rmSync(path, { force: true })
+  return path
+}
+
 /** Which Dockerfile a build uses, relative to the context. The App's stored
  *  copy wins (`FJS-D1555`) and is written into the context as
  *  `Dockerfile.basecamp`; without one, `deploy/Dockerfile`, else the root's. */
-export function chooseDockerfile(context, stored) {
+export function chooseDockerfile(context, stored, { checkout = null } = {}) {
   if (typeof stored === 'string' && stored.trim()) {
-    try { writeFileSync(`${context}/Dockerfile.basecamp`, stored) } catch (err) {
+    const file = writable(checkout, `${context}/Dockerfile.basecamp`)
+    try { writeFileSync(file, stored) } catch (err) {
       throw new Error(`could not write the App's Dockerfile into ${context}: ${err.message}`)
     }
     return 'Dockerfile.basecamp'
@@ -75,12 +101,12 @@ export function staleTarballs(root) {
  *  serves both source modes because this half needs no workspace, so a machine
  *  building a clone writes it as a laptop does (`FJS-4066`). Answers the
  *  lockfile copied, or null. */
-export function writeUnlinked(root, manifest) {
-  mkdirSync(`${root}/${GENERATED_DIR}`, { recursive: true })
-  writeFileSync(`${root}/${MANIFEST_FILE}`, JSON.stringify(manifest, null, 2) + '\n')
+export function writeUnlinked(root, manifest, { checkout = null } = {}) {
+  mkdirSync(inCheckout(checkout, `${root}/${GENERATED_DIR}`), { recursive: true })
+  writeFileSync(writable(checkout, `${root}/${MANIFEST_FILE}`), JSON.stringify(manifest, null, 2) + '\n')
   for (const lock of ['bun.lock', 'bun.lockb']) {
     if (!existsSync(`${root}/${lock}`)) continue
-    copyFileSync(`${root}/${lock}`, `${root}/${GENERATED_DIR}/${lock}`)
+    copyFileSync(inCheckout(checkout, `${root}/${lock}`), writable(checkout, `${root}/${GENERATED_DIR}/${lock}`))
     return lock
   }
   return null

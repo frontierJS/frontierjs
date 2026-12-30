@@ -15,7 +15,7 @@
  */
 
 import { stripVTControlCharacters } from 'node:util'
-import { basename, dirname, relative } from 'node:path'
+import { basename, dirname, relative, posix } from 'node:path'
 import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink } from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync, createWriteStream } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
@@ -24,7 +24,7 @@ import { pipeline }                from 'node:stream/promises'
 import { createGzip }              from 'node:zlib'
 import { validRelativePath, validName, LIMITS } from './static.js'
 import { ensureDeployKey }         from './deploy-key.js'
-import { chooseDockerfile, needsGenerated, exposedPort, linkedDeps, staleTarballs, writeUnlinked, GENERATED_DIR } from './dockerfile.js'
+import { chooseDockerfile, needsGenerated, exposedPort, linkedDeps, staleTarballs, writeUnlinked, GENERATED_DIR, inCheckout } from './dockerfile.js'
 import { createSwap, portOf as portIn, runFlags, checkStopGrace, checkHealthTimeout, healthBudgetS, healthyStatus, livePivot, swapFor, HEALTH_INTERVAL_S, HEALTH_CHECK_TIMEOUT_S } from './swap.js'
 
 export { swapFor }
@@ -99,16 +99,47 @@ export async function spawnRun(argv, { timeoutMs = 600_000, cwd, env, stdinFile 
   // NaN are not "no timer": a bound that can be switched off by a number on the
   // wire is not one (`FJS-1857`).
   const bound = timeoutMs > 0 ? timeoutMs : 600_000
-  const timer = setTimeout(() => { try { proc.kill() } catch {} }, bound)
+  const out = collect(proc.stdout)
+  const err = collect(proc.stderr)
 
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ])
-  const exitCode = await proc.exited
+  // SIGTERM can be ignored, and a grandchild holds the pipes open after its
+  // parent dies, so past the grace the process is killed and the pipes dropped.
+  let timedOut = false, hard = null
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { proc.kill() } catch {}
+    hard = setTimeout(() => {
+      try { proc.kill('SIGKILL') } catch {}
+      out.cancel().catch(() => {})
+      err.cancel().catch(() => {})
+    }, KILL_GRACE_MS)
+  }, bound)
+
+  await Promise.all([out.done, err.done])
+  const code = await proc.exited
   clearTimeout(timer)
+  clearTimeout(hard)
 
-  return { exitCode, stdout, stderr }
+  if (!timedOut) return { exitCode: code, stdout: out.text(), stderr: err.text() }
+  // A child that traps SIGTERM and exits 0 would read as success.
+  return { exitCode: code || TIMED_OUT, stdout: out.text(), stderr: `${err.text()}\ntimed out after ${bound} ms`.trim() }
+}
+
+const KILL_GRACE_MS = 500
+const TIMED_OUT     = 124
+
+/** One pipe read to its end, or until `cancel`, keeping what arrived. */
+function collect(pipe) {
+  const reader = pipe.getReader()
+  const chunks = []
+  const read = async () => {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      chunks.push(value)
+    }
+  }
+  return { done: read(), cancel: () => reader.cancel(), text: () => Buffer.concat(chunks).toString() }
 }
 
 /** The streaming runner: argv only, both pipes handed back unread. */
@@ -179,7 +210,7 @@ export function checkVolumes(volumes, volumePath) {
   if (!Array.isArray(volumes)) throw new Error(`volumes must be a list of { name, path } — got '${JSON.stringify(volumes)}'`)
   if (!volumes.length) return []
   if (volumePath == null) throw new Error(`volumes mounts ${volumes.length} volume(s) beside 'data', and there is no volumePath for 'data'`)
-  const trim  = (path) => path.replace(/\/+$/, '') || '/'
+  const trim  = (path) => posix.normalize(path).replace(/\/+$/, '') || '/'
   const under = (outer, inner) => inner.startsWith(outer === '/' ? '/' : `${outer}/`)
   const taken = [['data', trim(String(volumePath))]]
   const out   = []
@@ -304,6 +335,7 @@ export const SETTLE_MS = HEALTH.settleMs
  *  sets no TimeoutStopSec, so systemd's default 90s is the hard kill; this
  *  stays well under it. */
 export const DRAIN_MS = 60_000
+const BEAT_TIMEOUT_MS = 3_000
 
 /** The host port an app declared reachable from outside (`FJS-D930`), on its
  *  container. The install's `inet basecamp` table drops every other one. */
@@ -329,10 +361,10 @@ const STATE_FORMAT = '{{.Name}} {{.State.Running}} {{.State.StartedAt}} {{.Resta
  *  one process. Answers a Map of name to state, holding only the names the
  *  daemon answered: a container removed since it was listed is absent, and a
  *  failed inspect is an empty Map -- the caller's `null`, never a zero. */
-async function readStates(run, names) {
+async function readStates(run, names, opts) {
   const states = new Map()
   if (!names.length) return states
-  const r = await run(['docker', 'inspect', '--format', STATE_FORMAT, ...names])
+  const r = await run(['docker', 'inspect', '--format', STATE_FORMAT, ...names], opts)
   for (const line of String(r.stdout ?? '').split('\n')) {
     const [name, running, startedAt, restarts, oom, exit] = line.trim().split(/\s+/)
     if (!name || exit === undefined) continue
@@ -368,6 +400,10 @@ const RESTORE_IMAGE = 'busybox:1.36'
 // (exit 5): a volume the archive lacks would stay as it was beside data from
 // another moment, and one the app lacks would be extracted into `data`. The
 // volumes move out of `data` by rename, so `$D` and `$V` sit in one mount.
+//
+// Every byte of the archive is read (exit 6) before anything is emptied. A
+// listing is not enough: busybox seeks past the content of a plain tar, so a
+// truncated one lists clean.
 export const RESTORE_SCRIPT = `set -e
 D=\${FRONTIER_DATA:-/data}
 V=\${FRONTIER_VOLUME_ROOT:-}
@@ -392,6 +428,9 @@ full=
 for n in $want; do [ -z "$(ls -A "$V/$n" 2>/dev/null)" ] || full=1; done
 if [ -n "$full" ]; then
   [ "$FRONTIER_OVERWRITE" = 1 ] || { echo "the directory already holds files" >&2; exit 3; }
+fi
+tar -xOf /restore >/dev/null || { echo "the archive cannot be read -- nothing was restored" >&2; exit 6; }
+if [ -n "$full" ]; then
   find "$D" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   for n in $want; do rm -rf "$V/$n"; done
 fi
@@ -416,7 +455,8 @@ const RESTORE_TIMEOUT_MS = 3_600_000
 // that file's -wal and -shm, which would otherwise be replayed into it. A name
 // that exists is exit 3 unless overwrite. The copy lands as `.partial`, which
 // Litestream's `*.db` does not match, and takes the directory's owner, since the
-// app may run as its own uid. The last line is `<files> <bytes>`.
+// app may run as its own uid. Every copy is made before any live file is
+// touched, so a full disk leaves the databases as they were. The last line is `<files> <bytes>`.
 const filesScript = (src) => `set -e
 owner=$(stat -c %u:%g /data)
 if [ "$FRONTIER_OVERWRITE" != 1 ]; then
@@ -426,11 +466,15 @@ if [ "$FRONTIER_OVERWRITE" != 1 ]; then
   done
 fi
 files=0; bytes=0
+trap 'for f in ${src}/*.db; do rm -f "/data/$(basename "$f").partial"; done' EXIT
 for f in ${src}/*.db; do
   n=$(basename "$f")
-  rm -f "/data/$n" "/data/$n-wal" "/data/$n-shm"
   cp "$f" "/data/$n.partial"
   chown "$owner" "/data/$n.partial"
+done
+for f in ${src}/*.db; do
+  n=$(basename "$f")
+  rm -f "/data/$n-wal" "/data/$n-shm"
   mv "/data/$n.partial" "/data/$n"
   files=$((files + 1)); bytes=$((bytes + $(stat -c %s "/data/$n")))
 done
@@ -507,6 +551,7 @@ const READ_ONLY_HEADER = 'x-frontier-read-only'
 // The file list (name, size, mtime) is taken before and after each tar, and a
 // tar that saw anything move is thrown away and taken again; data that
 // never holds still for five tries exits 4 rather than archive a split copy.
+// A tar that fails is one of those tries, since a file removed mid-read fails it.
 // The last line is `<bytes> <files>`.
 //
 // With `FRONTIER_VOLUMES`, each volume beside `data` is mounted read-only at
@@ -526,17 +571,25 @@ if [ -n "\${FRONTIER_VOLUMES:-}" ]; then
   src="/data /volumes"; more="volumes.json volumes"
 fi
 state() { find $src -type f -exec stat -c '%n %s %y' {} + | sort; }
-tries=0
-while :; do
-  before=$(state)
+take() {
   if [ -n "$more" ]; then
     (cd /data && tar -czf "/out/$FRONTIER_NAME.partial" $(for m in $more; do echo "../$m"; done) .)
   else
     tar -czf "/out/$FRONTIER_NAME.partial" -C /data .
   fi
-  [ "$before" = "$(state)" ] && break
+}
+trap 'rm -f "/out/$FRONTIER_NAME.partial"' EXIT
+tries=0
+while :; do
+  before=$(state)
+  failed=0
+  take || failed=$?
+  [ "$failed" != 0 ] || [ "$before" != "$(state)" ] || break
   tries=$((tries + 1))
-  [ "$tries" -lt 5 ] || { rm -f "/out/$FRONTIER_NAME.partial"; echo "the data kept changing under the tar" >&2; exit 4; }
+  if [ "$tries" -ge 5 ]; then
+    [ "$failed" = 0 ] || exit "$failed"
+    echo "the data kept changing under the tar" >&2; exit 4
+  fi
 done
 mv "/out/$FRONTIER_NAME.partial" "/out/$FRONTIER_NAME"
 [ -z "\${FRONTIER_OWNER:-}" ] || chown "$FRONTIER_OWNER" "/out/$FRONTIER_NAME"
@@ -593,6 +646,23 @@ function checkUploadUrl(uploadUrl) {
   let parsed
   try { parsed = new URL(uploadUrl) } catch { throw new Error('upload_url is not a URL') }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error(`upload_url is ${parsed.protocol}, not http(s)`)
+}
+
+/**
+ * An app's variables as `docker run` flags and the client's environment.
+ * Values ride in the environment and argv names the key alone, since argv is
+ * readable by every user off /proc/*\/cmdline. A name the client reads itself
+ * (PATH, HOME, DOCKER_HOST) or this process already holds would redirect the
+ * client or be shadowed, so those stay inline.
+ */
+function splitEnv(env) {
+  const args = [], clientEnv = {}
+  for (const [key, value] of Object.entries(env ?? {})) {
+    if (!ENV_NAME.test(key)) throw new Error(`env: ${JSON.stringify(key)} is not a variable name`)
+    if (key in process.env || /^(DOCKER_|BUILDKIT_|COMPOSE_|LD_)/.test(key)) args.push('-e', `${key}=${value}`)
+    else { args.push('-e', key); clientEnv[key] = String(value) }
+  }
+  return { args, clientEnv }
 }
 
 export function createDocker({
@@ -826,6 +896,18 @@ export function createDocker({
       throw new Error(`docker network ${name} was not created (exit ${made.exitCode}): ${(made.stderr ?? '').trim()}`)
   }
 
+  /** `items` whose container `docker rm -f` took. A refused batch is retried
+   *  one at a time, so a refusal is told apart from the rest; the caller drops
+   *  a directory only for what is answered here. */
+  async function removedOf(items, nameOf) {
+    const rm = names => run(['docker', 'rm', '-f', ...names])
+    if (!items.length || (await rm(items.map(nameOf))).exitCode === 0) return items
+    const removed = []
+    for (const item of items)
+      if ((await rm([nameOf(item)])).exitCode === 0) removed.push(item)
+    return removed
+  }
+
   /** The group networks `names` are on, read before they are removed. */
   async function groupNetworksOf(names) {
     const seen = await run(['docker', 'inspect', '--format', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}', ...names])
@@ -887,13 +969,34 @@ export function createDocker({
     }
   }
 
-  /** Every cache tag but the one in use. A tag a running copy holds refuses
+  // Cache tags a serve has found or loaded and not yet run: docker refuses to
+  // remove a tag only once a container exists on it.
+  const wanted = []
+  let dropping = Promise.resolve()
+
+  /** `fn` with `tag` kept from `dropOtherCopyImages`. A removal already under
+   *  way is waited out, so `fn` does not find a tag about to go. */
+  async function keepingImage(tag, fn) {
+    wanted.push(tag)
+    try {
+      await dropping
+      return await fn()
+    } finally { wanted.splice(wanted.indexOf(tag), 1) }
+  }
+
+  /** Every cache tag but those in use. A tag a running copy holds refuses
    *  removal, which keeps that copy's image. */
-  async function dropOtherCopyImages(keep) {
+  function dropOtherCopyImages(keep) {
+    const next = dropping.then(() => dropImages(keep))
+    dropping = next.catch(() => {})
+    return next
+  }
+
+  async function dropImages(keep) {
     const listed = await run(['docker', 'image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', '--filter', `reference=${COPY_IMAGE}`])
     if (listed.exitCode !== 0) return
     for (const tag of String(listed.stdout ?? '').split('\n').map(l => l.trim()).filter(l => l.startsWith(`${COPY_IMAGE}:`) && l !== keep))
-      await run(['docker', 'image', 'rm', tag])
+      if (!wanted.includes(tag)) await run(['docker', 'image', 'rm', tag])
   }
 
   /** The bytes of a local image. `Id` rather than `RepoDigests[0]`: an image
@@ -937,7 +1040,8 @@ export function createDocker({
       return { healthy: false, reason: `a health path needs a published port (1-65535) and a path beginning with '/' — got port ${port}, path '${path}'` }
     const url = `http://127.0.0.1:${Number(port)}${path}`
     try {
-      const res = await fetchFn(url, { signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_S * 1000) })
+      // Followed, a health path that redirects to a login page reads as that page's 200.
+      const res = await fetchFn(url, { redirect: 'manual', signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_S * 1000) })
       return healthyStatus(res.status) ? { healthy: true } : { healthy: false, reason: `${url} answered ${res.status}` }
     } catch (err) {
       return { healthy: false, reason: `${url} did not answer: ${err.message}` }
@@ -1038,18 +1142,42 @@ export function createDocker({
     })
   }
 
+  let exposing = Promise.resolve()
+  async function fillExposed() {
+    const listed = await run(['docker', 'ps', '-a', '--filter', `label=${EXPOSED_LABEL}`, '--format', `{{.Names}} {{.Label "${EXPOSED_LABEL}"}}`])
+    if (listed.exitCode !== 0) throw new Error(`docker ps failed (exit ${listed.exitCode}): ${(listed.stderr ?? '').trim()}`)
+    const ports = [...new Set(String(listed.stdout ?? '').split('\n')
+      .map(line => line.trim().split(/\s+/))
+      .filter(([name]) => name && !name.endsWith('_replaced'))
+      .map(([, port]) => Number(port))
+      .filter(port => Number.isInteger(port) && port > 0 && port < 65536))].sort((a, b) => a - b)
+
+    const fill   = ports.length ? ` ; add element ${EXPOSED_SET} { ${ports.join(', ')} }` : ''
+    const result = await run(['nft', `flush set ${EXPOSED_SET}${fill}`])
+      .catch(err => { if (err?.code === 'ENOENT') return null; throw err })
+    if (!result || (result.exitCode !== 0 && /No such file or directory/i.test(result.stderr ?? '')))
+      return { synced: false, exposed: ports, reason: 'no basecamp firewall on this machine' }
+    if (result.exitCode !== 0) throw new Error(`nft failed (exit ${result.exitCode}): ${(result.stderr ?? '').trim()}`)
+    return { synced: true, exposed: ports }
+  }
+
   // ─── a read-only copy's container ────────────────────────────────────────────
 
   /** Made on the first serve. A network of that name that is not internal is
    *  refused rather than used: the copy would reach the internet through it. */
   async function copyNetwork() {
-    const seen = await run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', COPY_NETWORK])
-    if (seen.exitCode === 0) {
-      if (seen.stdout.trim() !== 'true') throw new Error(`docker network ${COPY_NETWORK} exists and is not --internal, so a copy on it could reach the internet — remove it and serve again`)
-      return
-    }
+    if (await copyNetworkStands()) return
     const made = await run(['docker', 'network', 'create', '--internal', '-o', `com.docker.network.bridge.name=${COPY_BRIDGE}`, COPY_NETWORK])
-    if (made.exitCode !== 0) throw new Error(`docker network ${COPY_NETWORK} was not created (exit ${made.exitCode}): ${(made.stderr ?? '').trim()}`)
+    // Another App's first serve may have made it between the two commands.
+    if (made.exitCode !== 0 && !await copyNetworkStands())
+      throw new Error(`docker network ${COPY_NETWORK} was not created (exit ${made.exitCode}): ${(made.stderr ?? '').trim()}`)
+  }
+
+  async function copyNetworkStands() {
+    const seen = await run(['docker', 'network', 'inspect', '--format', '{{.Internal}}', COPY_NETWORK])
+    if (seen.exitCode !== 0) return false
+    if (seen.stdout.trim() !== 'true') throw new Error(`docker network ${COPY_NETWORK} exists and is not --internal, so a copy on it could reach the internet — remove it and serve again`)
+    return true
   }
 
   /** The lowest address on `fjs-copy` no copy holds, running or stopped. A
@@ -1233,12 +1361,11 @@ export function createDocker({
         if (asked.exitCode === 3) return { commit, url: null, skipped: `not published — ${said}; the first deploy claims the domain: fli site:deploy` }
         if (asked.exitCode !== 0) throw new Error(`could not tell whether the site's Worker is deployed: ${said || `exit ${asked.exitCode}`}`)
         await copyDatabase(appId, app.volumePath, `${dir}.db`)
-        // The App's variables by name, valued in the docker client's
-        // environment as the token is; DATABASE_URL is the copy's.
-        const vars = Object.fromEntries(Object.entries(app.env ?? {}).filter(([k]) => k !== 'DATABASE_URL').map(([k, v]) => [k, String(v)]))
+        // DATABASE_URL is the copy's, never the App's.
+        const vars = splitEnv(Object.fromEntries(Object.entries(app.env ?? {}).filter(([k]) => k !== 'DATABASE_URL')))
         await docker([...box(['-w', site, '--mount', `type=bind,source=${dir}.db,target=/db`, '-e', 'DATABASE_URL=/db/main.db',
-          ...Object.keys(vars).flatMap(k => ['-e', k])]), 'bun', '--bun', 'vite', 'build', '-c', 'config/vite.config.js'],
-          { timeoutMs: 900_000, env: vars })
+          ...vars.args]), 'bun', '--bun', 'vite', 'build', '-c', 'config/vite.config.js'],
+          { timeoutMs: 900_000, env: vars.clientEnv })
       } else {
         await docker([...box(['-w', site, ...(editor ? ['-e', `SITE_EDITOR=${editor}`] : [])]),
           'bun', 'x', 'site-kit', 'build', '.', ...(preview ? ['--preview'] : [])], { timeoutMs: 900_000 })
@@ -1343,7 +1470,7 @@ export function createDocker({
     try {
       const head = await checkout({ dir, repo: source.repo, branch, commit, env: gitEnv(keyPath) })
       if (head !== commit) throw new Error(`the clone is at ${head.slice(0, 7)}, not ${commit.slice(0, 7)}`)
-      const host = `${dir}${rel}`
+      const host = inCheckout(dir, `${dir}${rel}`)
       if (!existsSync(`${host}/${surface}`)) return { commit, surface, skipped: `${commit.slice(0, 7)} has no ${surface}/ surface` }
       const config = surface === 'web'
         ? WEB_CONFIGS.find(c => existsSync(`${host}/web/${c}`))
@@ -1352,8 +1479,9 @@ export function createDocker({
         ? `web/ at ${commit.slice(0, 7)} has no vite config (looked for ${WEB_CONFIGS.join(', ')})`
         : `widgets/ at ${commit.slice(0, 7)} has no ${WIDGETS_CONFIG}`)
 
+      const manifestFile = inCheckout(dir, `${host}/package.json`)
       let manifest = null
-      try { manifest = JSON.parse(readFileSync(`${host}/package.json`, 'utf8')) } catch {}
+      try { manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) } catch {}
       if (!manifest) throw new Error(`the clone has no package.json${source.path != null ? ` under ${source.path}` : ''} to install web/ from`)
       const linked = linkedDeps(manifest)
       if (linked.length)
@@ -1377,31 +1505,49 @@ export function createDocker({
         await docker([...box(['-w', `/src${rel}/widgets`, ...env]),
           'bun', '--bun', 'sierra', 'widgets', '--out-dir', `/src${rel}/${WEB_OUT}`], { timeoutMs: 900_000 })
       }
-      return { commit, surface, files: await builtFiles(`${host}/${WEB_OUT}`, surface) }
+      return { commit, surface, files: await builtFiles(`${host}/${WEB_OUT}`, { surface, checkout: dir }) }
     } finally {
       await run(['rm', '-rf', dir])
     }
   }
 
   /** The regular files under `out`, as `/static/publish` takes them, refused
-   *  by name over what that route accepts: the whole list travels in one body. */
-  async function builtFiles(out, surface = 'web') {
+   *  by name over what that route accepts: the whole list travels in one body.
+   *  The build is the repository's code, so a link it left is never read and
+   *  one naming a folder is never walked. */
+  async function builtFiles(out, { surface, checkout }) {
     // A Sierra older than `--out-dir` (`FJS-D2036`) builds into its own outDir.
-    if (!existsSync(out)) throw new Error(surface === 'widgets'
+    if (!existsSync(inCheckout(checkout, out))) throw new Error(surface === 'widgets'
       ? 'the widgets/ build wrote nothing where it was told: a Sierra older than --out-dir builds into its own outDir, so move @frontierjs/sierra to a release with it'
       : `the ${surface}/ build wrote nothing`)
-    const entries = (await readdir(out, { recursive: true, withFileTypes: true })).filter(e => e.isFile())
-    if (entries.length > LIMITS.files) throw new Error(`${surface}/ built ${entries.length} files, over the ${LIMITS.files} a static publish accepts`)
+    const found = await regularFiles(out, checkout)
+    if (found.length > LIMITS.files) throw new Error(`${surface}/ built ${found.length} files, over the ${LIMITS.files} a static publish accepts`)
     const files = []
     let total = 0
-    for (const e of entries) {
-      const at    = `${e.parentPath ?? e.path}/${e.name}`
-      const bytes = await readFile(at)
-      total += bytes.length
+    for (const at of found) {
+      const path = relative(out, at)
+      const { size } = await stat(at)
+      if (size > LIMITS.fileBytes)
+        throw new Error(`${surface}/ built ${path} at ${size} bytes, over the ${LIMITS.fileBytes} a static publish accepts for one file`)
+      total += size
       if (total > LIMITS.totalBytes) throw new Error(`${surface}/ built over the ${LIMITS.totalBytes} bytes a static publish accepts`)
-      files.push({ path: relative(out, at), content_base64: bytes.toString('base64') })
+      files.push({ path, content_base64: (await readFile(at)).toString('base64') })
     }
     return files
+  }
+
+  async function regularFiles(at, checkout) {
+    const found = []
+    for (const e of await readdir(at, { withFileTypes: true })) {
+      const path = `${at}/${e.name}`
+      if (e.isDirectory()) found.push(...await regularFiles(path, checkout))
+      if (e.isFile()) found.push(path)
+      if (!e.isSymbolicLink()) continue
+      inCheckout(checkout, path)
+      if ((await stat(path)).isDirectory())
+        throw new Error(`${relative(checkout, path)} is a link to a folder, which a static publish does not follow`)
+    }
+    return found
   }
 
   /**
@@ -1472,6 +1618,11 @@ export function createDocker({
     if (result.exitCode === 3) throw new Error(`${volumes.length ? `${dir} or a volume beside it` : dir} already holds files — send overwrite: true to replace them`)
     // Exit 5 is the volumes.json check, refused before the directory was emptied.
     if (result.exitCode === 5) throw new Error((result.stderr || '').trim().split('\n').at(-1))
+    // Exit 6 is an archive tar cannot read, refused before the directory was emptied.
+    if (result.exitCode === 6) {
+      const said = (result.stderr || '').trim().split('\n').slice(-3).join(' ')
+      throw new Error(`restore into ${dir} refused: ${said}`)
+    }
     if (result.exitCode !== 0) {
       const said = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join(' ')
       // 125 is docker itself refusing to start the container, so the script
@@ -1579,28 +1730,29 @@ export function createDocker({
       }
 
       const sha     = (await git(['-C', dir, 'rev-parse', 'HEAD'], { env })).trim()
-      const context = source.path != null ? `${dir}/${source.path}` : dir
-      const dockerfile = chooseDockerfile(context, source.dockerfile)
+      const context = inCheckout(dir, source.path != null ? `${dir}/${source.path}` : dir)
+      const dockerfile = chooseDockerfile(context, source.dockerfile, { checkout: dir })
       // An App seeded blank from a repository Basecamp could not read
       // (`FJS-D1570`) arrives here with no file of its own; docker's own words
       // for that name no way out.
       if (!existsSync(`${context}/${dockerfile}`))
         throw new Error(`the clone has no deploy/Dockerfile or Dockerfile${source.path != null ? ` under ${source.path}` : ''}. `
           + 'Commit one to the repository, or store a Dockerfile on the App (the FrontierJS template is for a link: app)')
-      const text = readFileSync(`${context}/${dockerfile}`, 'utf8')
+      const text = readFileSync(inCheckout(dir, `${context}/${dockerfile}`), 'utf8')
       // deploy/generated/ is a laptop's and git ignores it. An app that links
       // nothing gets it written here; a link: package is held by no clone
       // (`FJS-D942`), and the build would otherwise fail deep inside bun install.
       if (needsGenerated(text) && !existsSync(`${context}/${GENERATED_DIR}`)) {
+        const file = inCheckout(dir, `${context}/package.json`)
         let manifest = null
-        try { manifest = JSON.parse(readFileSync(`${context}/package.json`, 'utf8')) } catch {}
+        try { manifest = JSON.parse(readFileSync(file, 'utf8')) } catch {}
         const linked = manifest ? linkedDeps(manifest) : []
         if (!manifest || linked.length)
           throw new Error(`${dockerfile} installs from deploy/generated/, which this clone does not hold`
             + (linked.length ? ` and cannot make: ${linked.join(', ')} ${linked.length === 1 ? 'is' : 'are'} linked` : '') + '. '
             + 'Release from the workspace with fli basecamp:deploy --app <slug>, '
             + 'or store a Dockerfile on the App that installs from the repository')
-        writeUnlinked(context, manifest)
+        writeUnlinked(context, manifest, { checkout: dir })
       }
       await docker(['build', '-t', image, ...(dockerfile === 'Dockerfile' ? [] : ['-f', `${context}/${dockerfile}`]), context],
         { timeoutMs: 1_800_000 })
@@ -1610,7 +1762,7 @@ export function createDocker({
       // A pulled image has no clone, so its release has no schema term.
       return {
         digest: await digestOf(image), commitSha: sha, dockerfile, exposedPort: exposedPort(text),
-        schemaHash: schemaSurfaceHash(`${context}/db`).hash,
+        schemaHash: schemaSurfaceHash(inCheckout(dir, `${context}/db`)).hash,
       }
     },
 
@@ -1645,16 +1797,16 @@ export function createDocker({
     },
 
     /** A draft's review build, uploaded as an aliased version and never deployed. */
-    sitePreview: ({ appId, source, branch, alias, editor, token, accountId }) =>
-      siteBuild({ appId, source, branch, alias: alias ?? '', editor, token, accountId }),
+    sitePreview: ({ appId, source, branch, alias, editor, token, accountId }) => serially(`${appId}#preview`, () =>
+      siteBuild({ appId, source, branch, alias: alias ?? '', editor, token, accountId })),
 
     /** The site built and deployed as the live one, from `commit` on `branch`;
      *  with `app`, an API App's `site/` against its own database. */
-    sitePublish: ({ appId, source, branch, commit, token, accountId, app }) =>
-      siteBuild({ appId, source, branch, commit, alias: null, token, accountId, app }),
+    sitePublish: ({ appId, source, branch, commit, token, accountId, app }) => serially(`${appId}#release`, () =>
+      siteBuild({ appId, source, branch, commit, alias: null, token, accountId, app })),
 
     /** An API App's web/ from the commit its image was built from (`FJS-D1979`). */
-    webBuild: (args) => webBuild(args),
+    webBuild: (args) => serially(`${args.appId}#web`, () => webBuild(args)),
 
     /** Whether the release in `image` can serve beside the live one
      *  (`livePivot`, `FJS-D1838`). Never throws. */
@@ -1678,7 +1830,6 @@ export function createDocker({
       const name = containerName({ appId, project, environment, appSlug })
       if (releaseId != null && (typeof releaseId !== 'string' || !releaseId || releaseId.length > 200 || /[\s=]/.test(releaseId)))
         throw new Error(`release_id ${JSON.stringify(releaseId)} is not a release id`)
-      rmSync(stayedDownMark(appId), { force: true })
       checkRunConfig(config)
       checkSwap({ swap, loopback, exposesPort, port, path: config.healthCheck ?? null })
       const startFirst = swap === 'start-first'
@@ -1695,16 +1846,8 @@ export function createDocker({
       if (loopback) argv.push('-e', 'FRONTIER_TRUST_PROXY=1')
       // The log cap and the stop grace `fli deploy` gives its container too.
       argv.push(...runFlags(config))
-      // Values ride in the docker client's environment and argv names the key
-      // alone: argv is readable by every user off /proc/*/cmdline. A name the
-      // client reads itself (PATH, HOME, DOCKER_HOST) or this process already
-      // holds would redirect the client or be shadowed, so those stay inline.
-      const clientEnv = {}
-      for (const [key, value] of Object.entries(config.env ?? {})) {
-        if (!ENV_NAME.test(key)) throw new Error(`env: ${JSON.stringify(key)} is not a variable name`)
-        if (key in process.env || /^(DOCKER_|BUILDKIT_|COMPOSE_|LD_)/.test(key)) argv.push('-e', `${key}=${value}`)
-        else { argv.push('-e', key); clientEnv[key] = String(value) }
-      }
+      const vars = splitEnv(config.env)
+      argv.push(...vars.args)
       // An app Caddy fronts answers only through Caddy (`FJS-D565`): its port
       // on every interface is the same app over plain HTTP, around the
       // certificate. An app with no hostname keeps it, or nothing reaches it.
@@ -1757,19 +1900,29 @@ export function createDocker({
         ? ['run', '--rm', '--user', '0:0', '--entrypoint', 'chown', ...mounts.flatMap(m => ['--mount', m]),
            ref, '-R', `${uid}:${uid}`, ...owned]
         : null
-      const opts = Object.keys(clientEnv).length ? { env: clientEnv } : undefined
+      const opts = Object.keys(vars.clientEnv).length ? { env: vars.clientEnv } : undefined
       const path = config.healthCheck ?? null
       const swapper = swapOf(appId, config.healthTimeout ?? null)
+      // The mark goes only once a release serves: cleared for one that is refused
+      // or fails, the next start of this process or the next put-back runs the
+      // container the mark is about.
+      const stayedDown = existsSync(stayedDownMark(appId))
+      const clearMark  = () => rmSync(stayedDownMark(appId), { force: true })
+      // `serving`: past the swap a throw is not a failed release to undo.
+      const ranDigest  = async () => digest ?? await digestOf(image).catch(err => { throw Object.assign(err, { serving: true }) })
       if (startFirst) {
         const started = await swapper.startFirst({ name, argv, opts, before: chown, path, route, routed })
-        return { ...started, digest: digest ?? await digestOf(image), swap }
+        clearMark()
+        return { ...started, digest: await ranDigest(), swap }
       }
       const copies = data ? { volume: data, image: ref } : null
       try {
-        const { containerId } = await swapper.stopFirst({ name, argv, opts, before: chown, port, path, route, routed, pivot, copies })
-        return { containerId, digest: digest ?? await digestOf(image), swap }
+        const { containerId } = await swapper.stopFirst({ name, argv, opts, before: chown, port, path, route, routed, pivot, copies, stayedDown })
+        clearMark()
+        return { containerId, digest: await ranDigest(), swap }
       } catch (err) {
         if (err.stayedDown) await markStayedDown(appId)
+        else if (err.restored || err.serving) clearMark()
         throw err
       }
     },
@@ -1829,7 +1982,8 @@ export function createDocker({
     async *follow({ appId, tail = 200, since = null, signal } = {}) {
       const { live } = await containersOf(appId)
       if (!live) { yield { stream: 'stderr', text: `no such container for app ${appId}` }; return }
-      const lines = Math.min(Math.max(Number.parseInt(tail, 10) || 200, 0), MAX_LOG_LINES)
+      const asked = Number.parseInt(tail, 10)
+      const lines = Math.min(Math.max(Number.isNaN(asked) ? 200 : asked, 0), MAX_LOG_LINES)
       const argv  = ['docker', 'logs', '--follow', '--tail', String(lines)]
       if (since != null && String(since).trim() !== '') argv.push('--since', String(since))
       argv.push(live)
@@ -1864,22 +2018,12 @@ export function createDocker({
      * grades that. A failure fails closed, since a port missing from the set
      * is dropped.
      */
-    async syncExposed() {
-      const listed = await run(['docker', 'ps', '-a', '--filter', `label=${EXPOSED_LABEL}`, '--format', `{{.Names}} {{.Label "${EXPOSED_LABEL}"}}`])
-      if (listed.exitCode !== 0) throw new Error(`docker ps failed (exit ${listed.exitCode}): ${(listed.stderr ?? '').trim()}`)
-      const ports = [...new Set(String(listed.stdout ?? '').split('\n')
-        .map(line => line.trim().split(/\s+/))
-        .filter(([name]) => name && !name.endsWith('_replaced'))
-        .map(([, port]) => Number(port))
-        .filter(port => Number.isInteger(port) && port > 0 && port < 65536))].sort((a, b) => a - b)
-
-      const fill   = ports.length ? ` ; add element ${EXPOSED_SET} { ${ports.join(', ')} }` : ''
-      const result = await run(['nft', `flush set ${EXPOSED_SET}${fill}`])
-        .catch(err => { if (err?.code === 'ENOENT') return null; throw err })
-      if (!result || (result.exitCode !== 0 && /No such file or directory/i.test(result.stderr ?? '')))
-        return { synced: false, exposed: ports, reason: 'no basecamp firewall on this machine' }
-      if (result.exitCode !== 0) throw new Error(`nft failed (exit ${result.exitCode}): ${(result.stderr ?? '').trim()}`)
-      return { synced: true, exposed: ports }
+    syncExposed() {
+      // One at a time: a listing read before a newer release must not be
+      // written after it, which would drop that release's port.
+      const next = exposing.then(fillExposed)
+      exposing = next.catch(() => {})
+      return next
     },
 
     published,
@@ -2006,15 +2150,16 @@ export function createDocker({
       if (bad !== undefined) throw new Error(`env '${bad}' is not a plain name with a string value`)
       const src = await realpath(dir)
       if (/[,:]/.test(src)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
-      const ref = await reference(image, digest)
+      const ref  = await reference(image, digest)
+      const vars = splitEnv(env)
       const result = await run([
         'docker', 'run', '--rm', '--network', 'none', '--user', '0:0',
-        ...keys.flatMap(k => ['-e', k]),
+        ...vars.args,
         '--mount', `type=bind,src=${src},dst=${DRILL_MOUNT}`,
         '--entrypoint', 'bun', ref,
         'x', 'litestone', 'restore', `--verify-only=${DRILL_MOUNT}`, '--json',
         ...(env.ENCRYPTION_KEY ? [] : ['--without-key']),
-      ], { env, timeoutMs: VERIFY_TIMEOUT_MS })
+      ], { env: vars.clientEnv, timeoutMs: VERIFY_TIMEOUT_MS })
       const json = result.stdout.slice(result.stdout.indexOf('{'))
       let report = null
       try { report = json ? JSON.parse(json) : null } catch {}
@@ -2057,42 +2202,46 @@ export function createDocker({
      * its mode — as the same uid, or as root. One per App: an earlier one is
      * removed first; the caller unstages its directory.
      */
-    async openStudio({ appId, dir, ref, waitMs = studioWaitMs }) {
-      checkAppId(appId)
-      const { user, owner } = studioUser(appId)
-      const src  = await realpath(dir)
-      if (/[,:]/.test(src)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
-      const socket = `${src}/${STUDIO_SOCKET}`
-      if (Buffer.byteLength(socket) > SOCKET_PATH_MAX)
-        throw new Error(`${socket} is ${Buffer.byteLength(socket)} bytes, longer than a unix socket path can be (${SOCKET_PATH_MAX})`)
-      await this.closeStudio({ appId })
-      await chmod(src, 0o700)
-      if (owner != null) {
-        const handed = await run(['chown', '-R', `${owner}:${owner}`, '--', src])
-        if (handed.exitCode !== 0)
-          throw new Error(`the staged copy could not be handed to ${appId}'s uid ${owner}: ${(handed.stderr || handed.stdout || '').trim()}`)
-      }
-      const started = await run(['docker', 'run', '-d', '--network', 'none', '--label', `fjs.studio=${appId}`,
-        '--label', `fjs.studio.dir=${src}`,
-        '--user', user, '-e', 'HOME=/tmp', '-e', 'ENCRYPTION_KEY=',
-        '--mount', `type=bind,src=${src},dst=${STUDIO_MOUNT}`,
-        '--entrypoint', 'bun', ref,
-        'x', 'litestone', 'studio', `--copy=${STUDIO_MOUNT}`, '--socket', `${STUDIO_MOUNT}/${STUDIO_SOCKET}`, '--redact', '--no-open',
-      ], { env: {} })
-      if (started.exitCode !== 0) {
-        const said = (started.stderr || started.stdout || '').trim().split('\n').slice(-3).join(' ')
-        throw new Error(`Studio did not start in ${ref} (exit ${started.exitCode}): ${said}`)
-      }
-      const container = started.stdout.trim().split('\n').at(-1)
-      const deadline  = Date.now() + waitMs
-      while (!existsSync(socket) && Date.now() < deadline) await Bun.sleep(100)
-      if (!existsSync(socket)) {
-        const logs = await run(['docker', 'logs', '--tail', '5', container])
-        await run(['docker', 'rm', '-f', container])
-        const said = stripVTControlCharacters(`${logs.stdout ?? ''}${logs.stderr ?? ''}`).trim().split('\n').slice(-3).join(' ')
-        throw new Error(`Studio in ${ref} made no socket in ${Math.round(waitMs / 1000)} s: ${said}`)
-      }
-      return { container, socket }
+    openStudio({ appId, dir, ref, waitMs = studioWaitMs }) {
+      // One at a time per App: two opens would each find no container to
+      // remove and both start one.
+      return serially(`${appId}#studio`, async () => {
+        checkAppId(appId)
+        const { user, owner } = studioUser(appId)
+        const src  = await realpath(dir)
+        if (/[,:]/.test(src)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
+        const socket = `${src}/${STUDIO_SOCKET}`
+        if (Buffer.byteLength(socket) > SOCKET_PATH_MAX)
+          throw new Error(`${socket} is ${Buffer.byteLength(socket)} bytes, longer than a unix socket path can be (${SOCKET_PATH_MAX})`)
+        await this.closeStudio({ appId })
+        await chmod(src, 0o700)
+        if (owner != null) {
+          const handed = await run(['chown', '-R', `${owner}:${owner}`, '--', src])
+          if (handed.exitCode !== 0)
+            throw new Error(`the staged copy could not be handed to ${appId}'s uid ${owner}: ${(handed.stderr || handed.stdout || '').trim()}`)
+        }
+        const started = await run(['docker', 'run', '-d', '--network', 'none', '--label', `fjs.studio=${appId}`,
+          '--label', `fjs.studio.dir=${src}`,
+          '--user', user, '-e', 'HOME=/tmp', '-e', 'ENCRYPTION_KEY=',
+          '--mount', `type=bind,src=${src},dst=${STUDIO_MOUNT}`,
+          '--entrypoint', 'bun', ref,
+          'x', 'litestone', 'studio', `--copy=${STUDIO_MOUNT}`, '--socket', `${STUDIO_MOUNT}/${STUDIO_SOCKET}`, '--redact', '--no-open',
+        ], { env: {} })
+        if (started.exitCode !== 0) {
+          const said = (started.stderr || started.stdout || '').trim().split('\n').slice(-3).join(' ')
+          throw new Error(`Studio did not start in ${ref} (exit ${started.exitCode}): ${said}`)
+        }
+        const container = started.stdout.trim().split('\n').at(-1)
+        const deadline  = Date.now() + waitMs
+        while (!existsSync(socket) && Date.now() < deadline) await Bun.sleep(100)
+        if (!existsSync(socket)) {
+          const logs = await run(['docker', 'logs', '--tail', '5', container])
+          await run(['docker', 'rm', '-f', container])
+          const said = stripVTControlCharacters(`${logs.stdout ?? ''}${logs.stderr ?? ''}`).trim().split('\n').slice(-3).join(' ')
+          throw new Error(`Studio in ${ref} made no socket in ${Math.round(waitMs / 1000)} s: ${said}`)
+        }
+        return { container, socket }
+      })
     },
 
     /** Every Studio container of `appId`, removed; with `container`, only that
@@ -2106,8 +2255,7 @@ export function createDocker({
       }
       const found = await run(['docker', 'ps', '-aq', '--filter', `label=fjs.studio=${appId}`])
       const ids   = (found.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean)
-      if (ids.length) await run(['docker', 'rm', '-f', ...ids])
-      return { removed: ids }
+      return { removed: await removedOf(ids, id => id) }
     },
 
     /** Every Studio container on the machine, removed, and the staging
@@ -2117,9 +2265,8 @@ export function createDocker({
       const found = await run(['docker', 'ps', '-a', '--filter', 'label=fjs.studio', '--format', '{{.ID}}\t{{.Label "fjs.studio.dir"}}'])
       if (found.exitCode !== 0) throw new Error(`docker ps failed (exit ${found.exitCode}): ${(found.stderr || '').trim()}`)
       const rows = (found.stdout ?? '').split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('\t'))
-      const ids  = rows.map(([id]) => id)
-      if (ids.length) await run(['docker', 'rm', '-f', ...ids])
-      return { removed: ids, dirs: rows.map(([, dir]) => dir).filter(Boolean) }
+      const gone = await removedOf(rows, ([id]) => id)
+      return { removed: gone.map(([id]) => id), dirs: gone.map(([, dir]) => dir).filter(Boolean) }
     },
 
     /**
@@ -2155,26 +2302,23 @@ export function createDocker({
       const port = Number(config.containerPort ?? config.port)
       if (!Number.isInteger(port) || port < 1 || port > 65535)
         throw new Error('a copy needs the port its API listens on — config.containerPort or config.port')
-      const clientEnv = {}
-      const envArgs = []
-      for (const [key, value] of Object.entries({ FRONTIER_TRUST_PROXY: '1', ...config.env ?? {}, FRONTIER_READ_ONLY_COPY: asOf })) {
-        if (!ENV_NAME.test(key)) throw new Error(`env: ${JSON.stringify(key)} is not a variable name`)
-        if (key in process.env || /^(DOCKER_|BUILDKIT_|COMPOSE_|LD_)/.test(key)) envArgs.push('-e', `${key}=${value}`)
-        else { envArgs.push('-e', key); clientEnv[key] = String(value) }
-      }
+      const vars = splitEnv({ FRONTIER_TRUST_PROXY: '1', ...config.env ?? {}, FRONTIER_READ_ONLY_COPY: asOf })
       const src = await realpath(dir)
       if (/[,:]/.test(src) || /[,:]/.test(dir)) throw new Error(`'${src}' has a ':' or ',' that a mount cannot carry`)
       await copyNetwork()
       const fixedIp = await freeCopyIp()
       const before = await copiesOf(appId)
-      const ref  = await copyImage({ image, digest, imageUrl, imageSha256 })
       const name = `fjs-copy--${appId}-${Date.now().toString(36)}`
-      const started = await run(['docker', 'run', '-d', '--name', name, '--restart', 'unless-stopped',
-        '--network', COPY_NETWORK, '--ip', fixedIp, '--user', '0:0',
-        '--label', `${COPY_LABEL}=${appId}`, '--label', `${COPY_DIR_LABEL}=${dir}`, '--label', `${COPY_PORT_LABEL}=${port}`, '--label', `${COPY_IP_LABEL}=${fixedIp}`,
-        ...runFlags({}), ...envArgs,
-        '--mount', `type=bind,src=${src},dst=${volumePath}`,
-        ref, ...config.command ?? []], { env: clientEnv })
+      const { ref, started } = await keepingImage(`${COPY_IMAGE}:${imageSha256}`, async () => {
+        const ref = await copyImage({ image, digest, imageUrl, imageSha256 })
+        const started = await run(['docker', 'run', '-d', '--name', name, '--restart', 'unless-stopped',
+          '--network', COPY_NETWORK, '--ip', fixedIp, '--user', '0:0',
+          '--label', `${COPY_LABEL}=${appId}`, '--label', `${COPY_DIR_LABEL}=${dir}`, '--label', `${COPY_PORT_LABEL}=${port}`, '--label', `${COPY_IP_LABEL}=${fixedIp}`,
+          ...runFlags({}), ...vars.args,
+          '--mount', `type=bind,src=${src},dst=${volumePath}`,
+          ref, ...config.command ?? []], { env: vars.clientEnv })
+        return { ref, started }
+      })
       if (started.exitCode !== 0) {
         await run(['docker', 'rm', '-f', name])
         throw new Error(`the copy's container did not start (exit ${started.exitCode}): ${(started.stderr || started.stdout || '').trim().split('\n').slice(-3).join(' ')}`)
@@ -2182,9 +2326,9 @@ export function createDocker({
       try {
         const ip = await copyAddress(name)
         await untilReadOnly({ name, url: `http://${ip}:${port}/` }, healthBudgetS(config.healthTimeout ?? null))
-        for (const old of before) await run(['docker', 'rm', '-f', old.container])
+        const replaced = await removedOf(before, old => old.container)
         await dropOtherCopyImages(ref).catch(() => {})
-        return { container: name, upstream: `${ip}:${port}`, asOf, replaced: before }
+        return { container: name, upstream: `${ip}:${port}`, asOf, replaced }
       } catch (err) {
         await run(['docker', 'rm', '-f', name])
         throw err
@@ -2401,7 +2545,8 @@ export function createDocker({
         '--description=outpost exec',
         `--property=RuntimeMaxSec=${Math.ceil(timeoutSeconds)}`,
         '--', 'sh', '-c', command,
-      ], { timeoutMs: (timeoutSeconds + 10) * 1_000 })
+            // A delay past 2^31-1 ms fires at once rather than never.
+      ], { timeoutMs: Math.min((timeoutSeconds + 10) * 1_000, 2 ** 31 - 1) })
       return { exit_code: result.exitCode, stdout: result.stdout, stderr: result.stderr }
     },
 
@@ -2409,7 +2554,9 @@ export function createDocker({
      * At start, every app whose only container is a `_replaced` gets it back
      * under its own name and started (`FJS-3865`): a process killed mid-swap
      * leaves the last good release stopped and the app down until its next
-     * deploy. Answers the names put back; a failure is logged per app.
+     * deploy. Beside a `_next` with nothing live, the route had already moved
+     * and the new release is the one to serve, so that is named into place.
+     * Answers the names put back; a failure is logged per app.
      */
     async reconcile({ log = console } = {}) {
       const listed = await run(['docker', 'ps', '-a', '--filter', `label=${APP_LABEL}`, '--format', `{{.Names}}\t{{.Label "${APP_LABEL}"}}`])
@@ -2419,11 +2566,19 @@ export function createDocker({
       const restored = []
       for (const appId of apps) {
         await serially(appId, async () => {
-          const { live, replaced } = await containersOf(appId)
+          const { live, replaced, next } = await containersOf(appId)
           if (live || !replaced) return
           // Left stopped by a failed release that may have moved the database;
           // starting it here is the put-back that release refused (`FJS-D2044`).
           if (existsSync(stayedDownMark(appId))) return
+          if (next) {
+            const served = next.slice(0, -'_next'.length)
+            await docker(['rename', next, served])
+            // A machine restart starts both, and two releases on one database are two writers.
+            await docker(['stop', replaced])
+            log.warn?.(`outpost: ${next} was left serving by an unfinished swap — named ${served}, and ${replaced} stopped`)
+            return
+          }
           const name = replaced.slice(0, -'_replaced'.length)
           await docker(['rename', replaced, name])
           await docker(['start', name])
@@ -2438,8 +2593,9 @@ export function createDocker({
      * Every App's routes onto the port its container answers on now
      * (`FJS-D1890`): a start-first container's host port is Docker's pick and
      * changes on every restart, so a route left as the last deploy wrote it
-     * 502s. An App mid-swap is skipped, because the swap owns its route until
-     * it finishes. A failure is logged per App and never stops the others.
+     * 502s. An App with an operation running is skipped until the next pass:
+     * a swap owns its route until it finishes, and waiting out a build would
+     * leave every App after it on a dead port. A failure is logged per App and never stops the others.
      * Answers the moves made.
      */
     async repoint({ ingress, log = console }) {
@@ -2448,6 +2604,7 @@ export function createDocker({
       const apps = new Set(String(listed.stdout ?? '').split('\n').map(line => line.trim()).filter(Boolean))
       const moves = []
       for (const appId of apps) {
+        if (chains.has(appId)) continue
         await serially(appId, async () => {
           if ((await containersOf(appId)).next) return
           const port = (await published({ appId }))?.port
@@ -2483,11 +2640,11 @@ export function createDocker({
     },
   }
 
-  // Each of these renames, removes or writes an app's containers or data, so
-  // two of them for one app run one after the other (`FJS-3849`).
+  // Each of these renames, removes or writes an app's containers, data or
+  // clone, so two of them for one app run one after the other (`FJS-3849`).
   // `restoreFiles` asks `refuseHeld` again inside the chain, which is what
   // closes `/replica/restore`'s gap between its check and its copy.
-  for (const method of ['deploy', 'stop', 'restore', 'restoreFiles', 'backup']) {
+  for (const method of ['build', 'deploy', 'stop', 'restore', 'restoreFiles', 'backup']) {
     const unlocked = api[method]
     api[method] = (args = {}) => args.held === true
       ? unlocked.call(api, args)
@@ -2581,6 +2738,8 @@ const APP_SQLITE = image => ['docker', 'run', '--rm', '--pull', 'never', '--netw
   '--memory', '256m', '-w', '/', '--entrypoint', 'bun', image, '-e', SQLITE_VERSION]
 const PRIMARY   = gid => ['awk', '-F:', `$4 == ${gid} { print $1 }`, '/etc/passwd']
 
+const ROOT_KEY_LINES = ['grep', '-vE', '^[[:space:]]*(#|$)', '/root/.ssh/authorized_keys']
+
 // The patch run's argv (`IDEAS/server-posture.md` § Patching). Every word is
 // this file's: a body that could name a package or a flag would be a shell
 // reached from the wire, so the two routes read no body at all.
@@ -2671,9 +2830,12 @@ function readAutoUpdates(periodic, timer, lastRun) {
   // output at all is the question going unasked.
   const state = timer?.exitCode == null ? '' : String(timer.stdout ?? '').trim()
   if (!state) return null
-  const days = /^APT::Periodic::Unattended-Upgrade\s+"([^"]*)";/m.exec(periodic.stdout)?.[1]
+  // apt.systemd.daily takes "always" and a count with an s, m, h or d suffix.
+  const every = /^APT::Periodic::Unattended-Upgrade\s+"([^"]*)";/m.exec(periodic.stdout)?.[1] ?? '0'
+  const count = /^(\d+)[smhd]?$/.exec(every)?.[1]
+  if (every !== 'always' && count === undefined) return null
   return {
-    enabled:  Number(days) > 0 && state === 'enabled',
+    enabled:  (every === 'always' || Number(count) > 0) && state === 'enabled',
     last_run: ok(lastRun) ? epoch(lastRun.stdout) : null,
   }
 }
@@ -2724,7 +2886,7 @@ function readListening(r) {
   return lines(r.stdout).map(line => {
     const local = line.split(/\s+/)[3] ?? ''
     const at    = local.lastIndexOf(':')
-    let address = unbrace(local.slice(0, at)).replace(/%.*$/, '')
+    let address = unbrace(local.slice(0, at).replace(/%[^\]]*/, ''))
     // `*` is ss for an IPv6 wildcard socket that also takes IPv4 — every
     // interface, both families. A v6-only one prints `[::]`.
     if (address === '*') address = '::'
@@ -2854,10 +3016,12 @@ function readInspect(r) {
     const m = /^("(?:[^"\\]|\\.)*")\s+(true|false)\s+(.*)$/.exec(line)
     if (!m) return null
     const sock = p => /(^|\/)docker\.sock$/.test(p ?? '')
+    // A mounted parent of the socket hands it over as surely as the socket.
+    const holdsSock = p => ['/', '/run', '/var/run'].includes(p)
     return {
       name:        JSON.parse(m[1]).replace(/^\//, ''),
       privileged:  m[2] === 'true',
-      docker_sock: (JSON.parse(m[3]) ?? []).some(x => sock(x.Source) || sock(x.Destination)),
+      docker_sock: (JSON.parse(m[3]) ?? []).some(x => sock(x.Source) || sock(x.Destination) || holdsSock(x.Source)),
     }
   }).filter(Boolean)
 }
@@ -2900,8 +3064,8 @@ function imageCreatedMs(text) {
   return Number.isNaN(ms) ? Number.MAX_SAFE_INTEGER : ms
 }
 
-/** The references an unused-image sweep may remove: past the newest `keep` of
- *  each repository, and held by no container. An App's releases share one
+/** The images an unused-image sweep may remove, by repository: past the newest
+ *  `keep` of each, and held by no container. An App's releases share one
  *  repository (`fjs-<app>:<release>`). Two tags on one id are one image: a cached
  *  rebuild tags the same bytes, and counting it twice shortens the rollback window. */
 function imagesPastKeep(listing, keep, inUse) {
@@ -2915,11 +3079,11 @@ function imagesPastKeep(listing, keep, inUse) {
     // Pulled by digest alone it has no tag to name it.
     images.get(id).names.push(tag === '<none>' ? id : `${repository}:${tag}`)
   }
-  return [...repositories.values()].flatMap(images => [...images.values()]
+  return [...repositories].map(([repository, images]) => [repository, [...images.values()]
     .sort((a, b) => b.created - a.created)
     .slice(keep)
-    .filter(image => !inUse.has(image.id))
-    .flatMap(image => image.names))
+    .filter(image => !inUse.has(image.id))])
+    .filter(([, past]) => past.length)
 }
 
 /** `hostFiles` is the box a Basecamp runs on only (`config.js` § hostFiles). */
@@ -2948,9 +3112,11 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     catch { return { exitCode: null, stdout: '', stderr: '' } }
   }
 
+  // Throws: an empty list here is reported as an empty machine, and Basecamp
+  // deletes every volume row a report leaves out.
   const json = async (argv) => {
-    const { exitCode, stdout } = await run(argv)
-    if (exitCode !== 0) return []
+    const { exitCode, stdout, stderr } = await run(argv)
+    if (exitCode !== 0) throw new Error(`${argv.join(' ')} failed (exit ${exitCode}): ${tail(stderr)}`)
     // `--format json` answers one object per LINE, not an array — except
     // `volume inspect`, which answers an array on one line. Flattened, or the
     // caller holds the array and reads `.Mountpoint` off it as undefined.
@@ -2959,8 +3125,12 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     }).filter(Boolean).flat()
   }
 
+  // The heartbeat waits on these readers, and it is also the machine's
+  // registration: a hung daemon reads as unknown instead of holding the beat.
+  const beat = { timeoutMs: BEAT_TIMEOUT_MS }
+
   async function listContainers() {
-    const { exitCode, stdout } = await run(['docker', 'ps', '-a', '--filter', `label=${APP_LABEL}`, '--format', 'json'])
+    const { exitCode, stdout } = await run(['docker', 'ps', '-a', '--filter', `label=${APP_LABEL}`, '--format', 'json'], beat)
     if (exitCode !== 0) return null
     return lines(stdout).map(line => JSON.parse(line)).map(c => ({
       name:   c.Names ?? null,
@@ -2995,8 +3165,10 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     return new Set(inspected.stdout.split('\n').map(id => id.trim()).filter(Boolean))
   }
 
+  // `null` when unread: a sweep that already removed images still has to answer.
   const imagesBytes = async () => {
-    const rows = await json(['docker', 'system', 'df', '--format', 'json'])
+    const rows = await json(['docker', 'system', 'df', '--format', 'json']).catch(() => null)
+    if (!rows) return null
     return bytes(rows.find(r => (r.Type ?? '').toLowerCase().startsWith('image'))?.Size)
   }
 
@@ -3006,11 +3178,24 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     const inUse  = await imagesInUse()
     const listed = await run(['docker', 'image', 'ls', '--no-trunc', '--format', '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.CreatedAt}}'])
     if (!inUse || listed.exitCode !== 0) return { images: 0, freed: 0 }
-    const names = imagesPastKeep(listed.stdout, keep, inUse)
-    if (!names.length) return { images: 0, freed: 0 }
+    const past = imagesPastKeep(listed.stdout, keep, inUse)
+    if (!past.length) return { images: 0, freed: 0 }
     const before = await imagesBytes()
-    const { stdout } = await run(['docker', 'image', 'rm', ...names])
-    return { images: (String(stdout ?? '').match(/^deleted:/gim) ?? []).length, freed: Math.max(0, before - await imagesBytes()) }
+    let images = 0
+    for (const [repository, candidates] of past) {
+      // Inside the app's chain, and asked of the daemon again there: a rollback
+      // holding it has checked for an image no container holds yet.
+      await exclusive(repository.replace(/^fjs-/, ''), async () => {
+        const held = await imagesInUse()
+        if (!held) return
+        const names = candidates.filter(image => !held.has(image.id)).flatMap(image => image.names)
+        if (!names.length) return
+        const { stdout } = await run(['docker', 'image', 'rm', ...names])
+        images += (String(stdout ?? '').match(/^deleted:/gim) ?? []).length
+      })
+    }
+    const after = await imagesBytes()
+    return { images, freed: before === null || after === null ? 0 : Math.max(0, before - after) }
   }
 
   const dropGoneReleases = async () => {
@@ -3022,8 +3207,9 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
         for (const record of releases.read(appId)) {
           const ref = record.digest ?? record.image
           if (!ref) continue
-          const { exitCode } = await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', ref])
-          if (exitCode !== 0) gone.add(key(record))
+          const { exitCode, stderr } = await run(['docker', 'image', 'inspect', '--format', '{{.Id}}', ref])
+          // Any other failure is the daemon not answering, not a missing image.
+          if (exitCode !== 0 && /No such image/i.test(stderr ?? '')) gone.add(key(record))
         }
         dropped += releases.drop(appId, r => gone.has(key(r))).length
       })
@@ -3073,7 +3259,10 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
       for (const row of rows) {
         const name = row.Name
         if (!name) continue
-        const [detail] = await json(['docker', 'volume', 'inspect', name, '--format', 'json'])
+        const [detail] = await json(['docker', 'volume', 'inspect', name, '--format', 'json']).catch(err => {
+          if (/no such volume/i.test(err.message)) return []
+          throw err
+        })
         // Removed since the ls: reported, it is a row basecamp offers to delete
         // with no mountpoint, for a volume that no longer exists.
         if (!detail) continue
@@ -3106,14 +3295,15 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
       for (const dir of dirs) {
         const info = await stat(dir).catch(() => null)
         if (!info?.isDirectory()) continue
-        const du         = await run(['du', '-sb', dir])
+        // du exits 1 on one unreadable entry and still prints the total.
+        const total = Number.parseInt((await run(['du', '-sb', dir])).stdout, 10)
         const { in_use, containers } = await usageOf(dir)
         out.push({
           name:        dir,
           kind:        'bind',
           driver:      'local',
           mountpoint:  dir,
-          size_bytes:  du.exitCode === 0 ? Number(du.stdout.split(/\s/)[0]) || 0 : 0,
+          size_bytes:  Number.isNaN(total) ? null : total,
           in_use,
           containers,
           created_at:  info.birthtime?.getTime() ? info.birthtime.toISOString() : null,
@@ -3150,7 +3340,7 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
      *  `load: 'not-found'`, which is what an install that stopped partway
      *  leaves; a `systemctl` that failed is `null`, unknown. */
     async units() {
-      const { exitCode, stdout } = await run(['systemctl', 'show', '--property=Id,LoadState,ActiveState,SubState,ActiveEnterTimestamp', ...UNITS])
+      const { exitCode, stdout } = await run(['systemctl', 'show', '--property=Id,LoadState,ActiveState,SubState,ActiveEnterTimestamp', ...UNITS], beat)
       if (exitCode !== 0) return null
       return String(stdout ?? '').trim().split(/\n\s*\n/).map(block => {
         const v = Object.fromEntries(lines(block).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
@@ -3172,7 +3362,7 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
     async runtime() {
       const listed = await listContainers()
       if (!listed) return null
-      const states = await readStates(run, listed.map(c => c.name).filter(Boolean)).catch(() => new Map())
+      const states = await readStates(run, listed.map(c => c.name).filter(Boolean), beat).catch(() => new Map())
       return listed.map(c => {
         const s = states.get(c.name)
         return {
@@ -3191,7 +3381,7 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
      *  `docker-<id>.scope` cgroup in the memory breakdown (`FJS-D1824`). The
      *  scope carries the full id and `docker ps` truncates it by default. */
     async appContainers() {
-      const { exitCode, stdout } = await run(['docker', 'ps', '--no-trunc', '--filter', `label=${APP_LABEL}`, '--format', `{{.ID}}\t{{.Label "${APP_LABEL}"}}`])
+      const { exitCode, stdout } = await run(['docker', 'ps', '--no-trunc', '--filter', `label=${APP_LABEL}`, '--format', `{{.ID}}\t{{.Label "${APP_LABEL}"}}`], beat)
       if (exitCode !== 0) return null
       return new Map(lines(stdout).map(line => line.split('\t')).filter(([id, app]) => id && app))
     },
@@ -3211,7 +3401,8 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
       const sweep = async (argv) => {
         const { exitCode, stdout } = await run(argv)
         if (exitCode !== 0) return ''
-        const m = /Total reclaimed space:\s*(.+)$/im.exec(stdout)
+        // buildx prints Total: where the classic builder and image prune do not.
+        const m = /^Total(?: reclaimed space)?:\s*(.+)$/im.exec(stdout)
         if (m) freed += bytes(m[1])
         return stdout
       }
@@ -3310,7 +3501,8 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
         }
       }
       const upgrades = planned
-        .map(p => ({ package: p.package, from: p.from, to: now.get(p.package) ?? null }))
+        // dpkg-query answers a foreign libc6:i386 as libc6.
+        .map(p => ({ package: p.package, from: p.from, to: now.get(p.package) ?? now.get(p.package.split(':')[0]) ?? null }))
         .filter(u => u.to && u.to !== u.from)
       const reboot = readReboot(await quiet(POSTURE.rebootRequired), await quiet(POSTURE.rebootPkgs))
       return {
@@ -3362,7 +3554,12 @@ export function createInspector({ run = spawnRun, hostFiles = null, litestreamBi
         containers:   await guard(() => readContainers(r.containers)),
         firewall:     await guard(() => readFirewall(r.ruleset)),
         ssh:          await guard(() => readSsh(r.sshd)),
-        ssh_keys:     await guard(() => readKeys(r.rootKeys, 'root')),
+        ssh_keys:     await guard(async () => {
+          // ssh-keygen says this of a file with no key and of a garbled one
+          // alike; grep exits 1 when every line is blank or a comment.
+          if (!/is not a public key file/.test(r.rootKeys.stderr ?? '')) return readKeys(r.rootKeys, 'root')
+          return (await read(ROOT_KEY_LINES)).exitCode === 1 ? [] : null
+        }),
         uid0:         await guard(() => ok(r.uid0) ? lines(r.uid0.stdout) : null),
         nopasswd:     await guard(() => readNopasswd(r.nopasswd)),
         docker_group: await guard(async () => {

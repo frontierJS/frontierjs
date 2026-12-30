@@ -59,6 +59,8 @@ export function layout(env = {}) {
      *  `apps/` and not in it, which the inspector reads as one app per entry. */
     releases:         `${state}/releases`,
     restore:          `${state}/restore`,
+    /** `<app>.json`, the last restore run that reached the data directory. */
+    restoreBegan:     `${state}/restore-began`,
     replicaRestore:   `${state}/replica-restore`,
     deployKeys:       `${state}/deploy-keys`,
     uids:             `${state}/uids.json`,

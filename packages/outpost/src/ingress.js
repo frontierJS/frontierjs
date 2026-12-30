@@ -39,6 +39,7 @@ const RESET_SENDS = 3
 const ENCODE = { handler: 'encode', encodings: { zstd: {}, gzip: {} }, prefer: ['zstd', 'gzip'] }
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 const isReset = (err) => err?.code === 'ECONNRESET' || /ECONNRESET/.test(err?.message ?? '')
+const isRefused = (err) => err?.code === 'ConnectionRefused' || /ECONNREFUSED/.test(`${err?.code} ${err?.message}`)
 /** A DNS name, lowercased. A route names no wildcard host: a wildcard
  *  CERTIFICATE arrives minted by Basecamp (`loadCert`), so DNS-01 and the DNS
  *  vendor's token stay off the machine (`FJS-D1975`, `IDEAS/fleet-ingress.md` D6). */
@@ -187,6 +188,15 @@ function droppedBy(appId, routes, { hosts = [], redirects = [], paths = [], remo
   return [...dropped]
 }
 
+const ownOf = (appId, routes) => routes.filter(r =>
+  r['@id'] === routeId(appId) || r['@id'] === redirectsId(appId) || isPathRouteOf(appId, r['@id']))
+
+/** Whether two readings of an app's routes differ in nothing but the port they dial. */
+function sameButPort(a, b) {
+  const flat = (routes) => JSON.stringify(repointRoutes(routes, 0).routes.sort((x, y) => x['@id'].localeCompare(y['@id'])))
+  return flat(a) === flat(b)
+}
+
 /** Refuse a call that would drop a name the hub did not state. Before any write. */
 function refuseDrop(appId, routes, sent) {
   const dropped = droppedBy(appId, routes, sent)
@@ -308,7 +318,10 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
 
   /** One admin call. Answers the status and Caddy's own words; throws only
    *  when nothing answered, with the address, because *connection refused* on
-   *  its own does not say it was Caddy that was missing.
+   *  its own does not say it was Caddy that was missing. `unreachable` marks a
+   *  refused connection alone, the one failure that means this machine has no
+   *  Caddy: a timeout or a reset leaves routes standing, and reading it as
+   *  none would report them removed.
    *
    *  Every config load replaces Caddy's admin listener and shuts the old one
    *  down behind it, so with another writer on the box a call is sometimes
@@ -333,7 +346,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
       } catch (err) {
         if (isReset(err) && repeatable && sent < RESET_SENDS) { await sleep(20 * sent); continue }
         const unreachable = new Error(`caddy's admin API at ${admin} did not answer: ${err.message}`)
-        unreachable.unreachable = true
+        unreachable.unreachable = isRefused(err)
         unreachable.reset = isReset(err)
         throw unreachable
       }
@@ -348,6 +361,10 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
     if (reply.status >= 300) throw new Error(`caddy refused ${doing} (${reply.status}): ${reply.said}`)
     return reply.data
   }
+
+  /** `must` for a read of a path Caddy may not have made yet, which it answers
+   *  400: null then. Any other refusal is not an empty config. */
+  const found = (reply, doing) => reply.status === 400 ? null : must(reply, doing)
 
   /**
    * Read `readPath`, let `change(data)` say what to write (null for nothing),
@@ -434,7 +451,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
       if (!err.unreachable) throw err
       return null
     }
-    return listed.status < 300 ? listed.data ?? [] : []
+    return found(listed, 'listing its routes') ?? []
   }
 
   /** Delete the app's routes from a listing already read. Called inside
@@ -480,7 +497,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
         if (!err.unreachable) throw err
         return { caddy: false, said: err.message, listen: [], routes: [], servers: [], config: null }
       }
-      const servers = reply.status < 300 ? (reply.data ?? {}) : {}
+      const servers = found(reply, 'listing its servers') ?? {}
       const live    = servers[SERVER]
       return {
         caddy:   true,
@@ -509,7 +526,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
         if (!err.unreachable) throw err
         return []
       }
-      return reply.status < 300 ? heldBy(reply.data, door, hosts) : []
+      return heldBy(must(reply, 'reading its config'), door, hosts)
     },
 
     /**
@@ -543,6 +560,9 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
       return serially(async () => {
         checkRouteAppId(appId)
         if (!hosts.length && !redirects.length && !paths.length) throw new Error('a route needs at least one hostname')
+        // Two routes would match one host, and which answered would be their order.
+        const both = redirects.map(r => r.host).filter(h => hosts.includes(h) || paths.some(p => p.host === h))
+        if (both.length) throw new Error(`${both.join(', ')} is both served and redirected — name it in one`)
         if ((hosts.length || paths.length) && !(Number.isInteger(Number(port)) && Number(port) > 0))
           throw new Error(`a route needs the port the app is published on — got '${port}'`)
         const id     = routeId(appId)
@@ -599,7 +619,10 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
         for (const [i, p] of paths.entries()) await put({
           '@id':    ids[i],
           match:    [{ host: [p.host], path: [p.prefix, `${p.prefix}/*`] }],
-          handle:   proxy,
+          handle:   [
+            ...(noindex.includes(p.host) ? [{ handler: 'headers', response: { set: NOINDEX } }] : []),
+            ...proxy,
+          ],
           terminal: true,
         })
 
@@ -640,14 +663,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
         checkRouteAppId(appId)
         if (!(Number.isInteger(Number(port)) && Number(port) > 0))
           throw new Error(`a route needs the port the app is published on — got '${port}'`)
-        let reply
-        try {
-          reply = await caddy('GET', `/config/apps/http/servers/${SERVER}/routes`)
-        } catch (err) {
-          if (!err.unreachable) throw err
-          return { moved: [] }
-        }
-        const own = (reply.status < 300 ? reply.data ?? [] : [])
+        const own = (await listRoutes() ?? [])
           .filter(r => r['@id'] === routeId(appId) || isPathRouteOf(appId, r['@id']))
         const { routes, moved } = repointRoutes(own, port)
         const changed = new Set(moved.map(m => m.id))
@@ -665,14 +681,7 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
     dialed({ appId }) {
       return serially(async () => {
         checkRouteAppId(appId)
-        let reply
-        try {
-          reply = await caddy('GET', `/config/apps/http/servers/${SERVER}/routes`)
-        } catch (err) {
-          if (!err.unreachable) throw err
-          return []
-        }
-        const own = (reply.status < 300 ? reply.data ?? [] : [])
+        const own = (await listRoutes() ?? [])
           .filter(r => r['@id'] === routeId(appId) || isPathRouteOf(appId, r['@id']))
         // A port no route dials is not one: moving every loopback upstream to 0 reads them all.
         return [...new Set(repointRoutes(own, 0).moved.map(m => m.from))]
@@ -740,15 +749,8 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
       return serially(async () => {
         checkRouteAppId(appId)
         checkCopyDial(dial)
-        let reply
-        try {
-          reply = await caddy('GET', `/config/apps/http/servers/${SERVER}/routes`)
-        } catch (err) {
-          if (!err.unreachable) throw err
-          return { moved: [] }
-        }
         const id    = copyRouteId(appId)
-        const route = (reply.status < 300 ? reply.data ?? [] : []).find(r => r['@id'] === id)
+        const route = (await listRoutes() ?? []).find(r => r['@id'] === id)
         const proxy = route?.handle?.find(h => h.handler === 'reverse_proxy')
         const from  = proxy?.upstreams?.[0]?.dial
         if (!proxy || from === dial) return { moved: [] }
@@ -874,6 +876,41 @@ export function createIngress({ admin = 'http://127.0.0.1:2019', fetch: fetchFn 
         if (!routes) return { removed: false }
         refuseDrop(appId, routes, { removing })
         return removeRoutes(appId, routes)
+      })
+    },
+
+    /** The app's own routes as Caddy holds them, for `restore`; `null` with no Caddy. */
+    async ownRoutes({ appId }) {
+      const routes = await listRoutes()
+      return routes && ownOf(appId, routes)
+    },
+
+    /**
+     * Put back the routes the app had before a failed release, `was` from
+     * `ownRoutes`, dialing `port` when the old container came back on another.
+     * `wrote` is what the release left: when the routes no longer match it, a
+     * route write landed during the swap and is newer than `was`, so nothing
+     * is written. Answers whether anything was.
+     */
+    restore({ appId, was, wrote = null, port = null }) {
+      return serially(async () => {
+        checkRouteAppId(appId)
+        const routes = await listRoutes()
+        if (!routes || !was) return { restored: false }
+        const now = ownOf(appId, routes)
+        if (wrote && !sameButPort(now, wrote)) return { restored: false }
+        const back  = port ? repointRoutes(was, port).routes : was
+        const held  = new Map(now.map(r => [r['@id'], JSON.stringify(r)]))
+        const keep  = new Set(back.map(r => r['@id']))
+        const moved = back.filter(r => held.get(r['@id']) !== JSON.stringify(r))
+        const extra = [...held.keys()].filter(id => !keep.has(id))
+        if (!moved.length && !extra.length) return { restored: false }
+        for (const id of extra) await drop(id)
+        for (const route of moved) await put(route)
+        await settleOrder()
+        const whole = back.find(r => r['@id'] === routeId(appId))
+        await logAccess(routeId(appId), (whole?.match ?? []).flatMap(m => m.host ?? []))
+        return { restored: true }
       })
     },
 

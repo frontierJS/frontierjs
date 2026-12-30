@@ -119,6 +119,60 @@ export function createReplicator({
     return null
   }
 
+  async function applyList({ replicas, host = null, clear = false }) {
+    check(replicas, host)
+
+    const targets = []
+    const skipped = []
+    for (const r of replicas) {
+      const dir = `${appsDir}/${r.app_id}/data`
+      if (!await stat(dir).then(s => s.isDirectory(), () => false)) { skipped.push({ app_id: r.app_id, reason: `${dir} does not exist on this machine` }); continue }
+      targets.push({ dir, pattern: '*.db', metaDir: `${metaDir}/${r.app_id}`, replica: toReplica(r) })
+    }
+    // `_host` cannot be an app's: APP_ID starts alphanumeric.
+    let hostSaid
+    if (host) {
+      const { target, reason } = await hostTarget(host)
+      if (target) { targets.push(target); hostSaid = 'replicating' }
+      else        { skipped.push({ host: true, reason }); hostSaid = 'skipped' }
+    }
+
+    const replicating = replicas.map(r => r.app_id).filter(id => !skipped.some(s => s.app_id === id))
+    const said = hostSaid ? { replicating, skipped, host: hostSaid } : { replicating, skipped }
+    const yaml = buildYaml(targets, { socket: socketPath })
+    const held = await readFile(configPath, 'utf8').catch(() => null)
+
+    if (!targets.length && clear !== true) {
+      const holding = heldNames(held)
+      if (holding.length)
+        throw new Error(`${configPath} still replicates ${holding.join(', ')}, and this list would stop all of it: send clear: true to empty it on purpose`)
+    }
+
+    // Every release resends the list. A restart is a gap in every app's
+    // replication, so a list already in force is left running; a unit that
+    // is not active is restarted anyway, or a restart that failed once
+    // would never be retried.
+    if (held === yaml && (await run(['systemctl', 'is-active', '--quiet', unit])).exitCode === 0)
+      return { ...said, unchanged: true }
+
+    // Every app's key is in this file.
+    await mkdir(dirname(configPath), { recursive: true, mode: 0o700 })
+    await writeFile(`${configPath}.partial`, yaml, { mode: 0o600 })
+    await rename(`${configPath}.partial`, configPath)
+
+    // Litestream 0.5 reads its config at start and at no other time.
+    const restarted = await run(['systemctl', 'restart', unit], { timeoutMs: 60_000 })
+    if (restarted.exitCode !== 0) {
+      const said = (restarted.stderr || restarted.stdout || '').trim().split('\n').slice(-3).join(' ')
+      throw new Error(`${configPath} is written but ${unit} did not restart (exit ${restarted.exitCode}): ${said}`)
+    }
+    return said
+  }
+
+  // Two applies at once share one `.partial` file: the second rename finds it
+  // gone, and the older list can land last.
+  let applying = Promise.resolve()
+
   return {
     /** Replace this machine's replica list with `replicas` and restart the
      *  unit. An app with no data here yet is answered in `skipped`, not
@@ -127,54 +181,10 @@ export function createReplicator({
      *  target where the file holds some is refused unless it states
      *  `clear: true`: a hub that lost its rows sends the same `[]` as a person
      *  removing the last replica, and every app here would stop in silence. */
-    async apply({ replicas, host = null, clear = false }) {
-      check(replicas, host)
-
-      const targets = []
-      const skipped = []
-      for (const r of replicas) {
-        const dir = `${appsDir}/${r.app_id}/data`
-        if (!await stat(dir).then(s => s.isDirectory(), () => false)) { skipped.push({ app_id: r.app_id, reason: `${dir} does not exist on this machine` }); continue }
-        targets.push({ dir, pattern: '*.db', metaDir: `${metaDir}/${r.app_id}`, replica: toReplica(r) })
-      }
-      // `_host` cannot be an app's: APP_ID starts alphanumeric.
-      let hostSaid
-      if (host) {
-        const { target, reason } = await hostTarget(host)
-        if (target) { targets.push(target); hostSaid = 'replicating' }
-        else        { skipped.push({ host: true, reason }); hostSaid = 'skipped' }
-      }
-
-      const replicating = replicas.map(r => r.app_id).filter(id => !skipped.some(s => s.app_id === id))
-      const said = hostSaid ? { replicating, skipped, host: hostSaid } : { replicating, skipped }
-      const yaml = buildYaml(targets, { socket: socketPath })
-      const held = await readFile(configPath, 'utf8').catch(() => null)
-
-      if (!targets.length && clear !== true) {
-        const holding = heldNames(held)
-        if (holding.length)
-          throw new Error(`${configPath} still replicates ${holding.join(', ')}, and this list would stop all of it: send clear: true to empty it on purpose`)
-      }
-
-      // Every release resends the list. A restart is a gap in every app's
-      // replication, so a list already in force is left running; a unit that
-      // is not active is restarted anyway, or a restart that failed once
-      // would never be retried.
-      if (held === yaml && (await run(['systemctl', 'is-active', '--quiet', unit])).exitCode === 0)
-        return { ...said, unchanged: true }
-
-      // Every app's key is in this file.
-      await mkdir(dirname(configPath), { recursive: true, mode: 0o700 })
-      await writeFile(`${configPath}.partial`, yaml, { mode: 0o600 })
-      await rename(`${configPath}.partial`, configPath)
-
-      // Litestream 0.5 reads its config at start and at no other time.
-      const restarted = await run(['systemctl', 'restart', unit], { timeoutMs: 60_000 })
-      if (restarted.exitCode !== 0) {
-        const said = (restarted.stderr || restarted.stdout || '').trim().split('\n').slice(-3).join(' ')
-        throw new Error(`${configPath} is written but ${unit} did not restart (exit ${restarted.exitCode}): ${said}`)
-      }
-      return said
+    async apply(request) {
+      const next = applying.then(() => applyList(request))
+      applying = next.catch(() => {})
+      return next
     },
 
     /** How far each app's bucket is, as Litestream itself reports it:
@@ -275,7 +285,8 @@ export function createReplicator({
           if (bytes === null) throw new Error(`${name}: litestream answered success and wrote no file`)
           restored.push({ name, at: pinned ? at : 'latest', as_of: pinned ? at : instant(last), bytes })
         }
-        const times = restored.map(d => d.as_of).filter(Boolean).sort()
+        // By instant: as strings, `00Z` sorts after `00.500Z`.
+        const times = restored.map(d => d.as_of).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b))
         return { dir, databases: restored, as_of: times.at(-1) ?? null }
       } catch (err) {
         await rm(dir, { recursive: true, force: true })

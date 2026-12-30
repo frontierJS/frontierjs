@@ -22,9 +22,10 @@ import { createStaticServer }         from './serve.js'
 import { createReplicator }           from './replicate.js'
 import { createIngress }              from './ingress.js'
 import { createReleaseCache }         from './release-cache.js'
+import { settleBoot, shutdown }       from './lifecycle.js'
 
 function serveMachine(config) {
-  const docker    = createDocker({ workDir: config.workDir, appsDir: config.appsDir, restoreDir: config.restoreDir, backupDir: config.backupDir, uidFile: config.uidFile, deployKeyDir: config.deployKeyDir })
+  const docker    = createDocker({ workDir: config.workDir, appsDir: config.appsDir, restoreDir: config.restoreDir, restoreBeganDir: config.restoreBeganDir, backupDir: config.backupDir, uidFile: config.uidFile, deployKeyDir: config.deployKeyDir })
   const inspector = createInspector({ hostFiles: config.hostFiles, litestreamBin: config.litestreamBin, patching: config.patching, appsDir: config.appsDir, releases: createReleaseCache({ dir: config.releasesDir }), exclusive: docker.exclusive })
   const replicator = createReplicator({ configPath: config.litestreamConfig, appsDir: config.appsDir, metaDir: config.litestreamMetaDir, litestream: config.litestreamBin, stageDir: config.replicaStageDir, socketPath: config.litestreamSocket, hostDb: config.hostFiles?.db ?? null })
   // One ingress for the server and the re-point pass: its queue is what keeps
@@ -58,9 +59,6 @@ function serveMachine(config) {
   let stopping = false
   const stopTimers = reporter.start()
 
-  // The firewall unit reloads its exposed set empty at boot, so every exposed app
-  // is dropped until this refills it.
-  docker.syncExposed().catch(err => console.error(`outpost: the firewall's exposed set was not refilled — ${err.message}`))
   // A process killed mid-swap leaves an app's last good release stopped as `_replaced`.
   // A container restarted by the daemon, or put back just above, answers on a
   // new host port, so the routes are re-pointed once that has settled and
@@ -74,9 +72,7 @@ function serveMachine(config) {
     catch (err) { console.error(`outpost: routes were not re-pointed — ${err.message}`) }
     finally { repointing = false }
   }
-  docker.reconcile()
-    .catch(err => console.error(`outpost: set-aside containers were not reconciled — ${err.message}`))
-    .then(repoint)
+  settleBoot({ docker, repoint })
   outpost.sweepStudios()
     .catch(err => console.error(`outpost: Studio containers left by the last process were not removed — ${err.message}`))
   const repointTimer = setInterval(repoint, config.heartbeatMs)
@@ -95,9 +91,8 @@ function serveMachine(config) {
       stopping = true
       stopTimers()
       clearInterval(repointTimer)
-      server.stop()
-      staticServer?.stop()
-      const { drained, pending } = await docker.drain()
+      const { answered, drained, pending } = await shutdown({ servers: [server, staticServer], docker })
+      if (!answered) console.error('outpost: exiting with requests unanswered')
       if (!drained) console.error(`outpost: exiting with work unfinished for ${pending.join(', ')}`)
       process.exit(0)
     })

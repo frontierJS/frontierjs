@@ -84,6 +84,26 @@ export function validName(value, what) {
 
 const fail = (message) => { throw new Error(message) }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A host link's target. Relative, so the tree can be moved or bind-mounted. */
+const hostTarget = (appId) => join('..', 'apps', appId, 'current')
+
+/** Run `fn` after everything queued before it under `key`. */
+function chainer() {
+  const tails = new Map()
+  return (key, fn) => {
+    const run  = (tails.get(key) ?? Promise.resolve()).then(fn)
+    // The caller holds `run` and its rejection; the tail only orders the next.
+    const tail = run.catch(() => {}).then(() => { if (tails.get(key) === tail) tails.delete(key) })
+    tails.set(key, tail)
+    return run
+  }
+}
+
+// No app id holds a slash, so this key is no app's.
+const HOSTS = '/hosts'
+
 // ─── Bytes ───────────────────────────────────────────────────────────────────
 
 /** One file's bytes, from the shape the wire carries. `content` is text — the
@@ -164,6 +184,11 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
   const appsDir  = join(root, 'apps')
   const hostsDir = join(root, 'hosts')
 
+  // One app's publish, activate and retire must not interleave: a prune reading
+  // `current` before an activate moves it removes the release just made live.
+  const exclusive = chainer()
+  let staged = 0
+
   const appDir = (appId) => {
     const bad = validName(appId, 'app_id')
     if (bad) fail(bad)
@@ -183,13 +208,29 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
    *  moves between apps is a swap rather than two directories claiming a name. */
   async function linkHost(slug, appId) {
     if (!slug) return null
-    const bad = validName(slug, 'slug')
-    if (bad) fail(bad)
     await fsp.mkdir(hostsDir, { recursive: true })
     const tmp = join(hostsDir, `.${slug}.${process.pid}.${Date.now()}`)
-    await fsp.symlink(join('..', 'apps', appId, 'current'), tmp)
-    await fsp.rename(tmp, join(hostsDir, slug))
+    await fsp.symlink(hostTarget(appId), tmp)
+    await exclusive(HOSTS, () => fsp.rename(tmp, join(hostsDir, slug)))
     return slug
+  }
+
+  /** Remove a host link only while it points at this app: a slug another app
+   *  has since taken is that app's address. */
+  const unlinkHost = (name, appId) => exclusive(HOSTS, async () => {
+    const link   = join(hostsDir, name)
+    const target = await fsp.readlink(link).catch(() => null)
+    if (target === hostTarget(appId)) await fsp.rm(link, { force: true })
+  })
+
+  /** Refused before anything moves. Another app's id is the label a routed
+   *  hostname reaches it by, so no slug may take it. */
+  async function checkSlug(slug, appId) {
+    if (!slug || slug === appId) return
+    const bad = validName(slug, 'slug')
+    if (bad) fail(bad)
+    const taken = UUID.test(slug) || await fsp.stat(join(appsDir, slug)).then(() => true, () => false)
+    if (taken) fail(`slug '${slug}' is an app id, which only that app may answer on`)
   }
 
   /** Digest directories this app still has, newest first. Releases written in
@@ -213,6 +254,40 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
     return fsp.readlink(join(appDir(appId), 'current')).then(t => t.split(sep).pop(), () => null)
   }
 
+  /** Move a staged release into place and prune the ones past the window. */
+  async function commit({ appId, digest, staging, keep }) {
+    const dir     = appDir(appId)
+    const release = join(dir, digest)
+
+    // Everything but the ones a rollback can still reach — and never the one
+    // that is live, which is a separate question from which is newest: an app
+    // rolled back to a release from last week has a `current` that every
+    // recency rule would prune first. A disk that fills up here takes every
+    // app on the machine with it, and a prototyping surface is the one most
+    // likely to redeploy forty times in an afternoon.
+    const live = await currentDigest(appId)
+
+    // The live digest is left alone: removing it before the rename is a window
+    // in which the app serves 404.
+    if (live !== digest) {
+      await fsp.rm(release, { recursive: true, force: true })
+      await fsp.rename(staging, release)
+    }
+
+    // The release just written and the live one fill the window first,
+    // whatever order their mtimes put them in: left to the sort, a live
+    // release that is not among the newest falls outside the window and
+    // survives it as one extra.
+    const found = await digests(dir, live)
+    const kept  = [digest, ...(found.includes(live) && live !== digest ? [live] : []),
+                   ...found.filter(d => d !== digest && d !== live)]
+    // `keep` arrives off the wire: a non-number is NaN here, and slice(NaN)
+    // keeps nothing — every rollback target gone.
+    const window = Number.isFinite(Number(keep)) && keep !== null && keep !== '' ? Math.max(Math.floor(Number(keep)), 1) : KEEP_DEFAULT
+    for (const old of kept.slice(window))
+      if (old !== digest && old !== live) await fsp.rm(join(dir, old), { recursive: true, force: true })
+  }
+
   return {
     digestOfFiles,
     currentDigest,
@@ -233,49 +308,24 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
       const digest  = digestOfFiles(entries)
       const release = join(dir, digest)
 
-      // Everything but the ones a rollback can still reach — and never the one
-      // that is live, which is a separate question from which is newest: an app
-      // rolled back to a release from last week has a `current` that every
-      // recency rule would prune first. A disk that fills up here takes every
-      // app on the machine with it, and a prototyping surface is the one most
-      // likely to redeploy forty times in an afternoon.
-      const live = await currentDigest(appId)
-
       // Written into a staging directory and moved into place, so a publish
       // interrupted halfway cannot leave a digest directory holding some of its
       // own files — which `activate` would then happily serve, forever, as a
-      // release that passes every check it has. The live digest is left alone:
-      // removing it before the rename is a window in which the app serves 404.
-      if (live !== digest) {
-        const staging = `${release}.partial.${process.pid}.${Date.now()}`
-        try {
-          for (const { path, bytes } of entries) {
-            const target = join(staging, path)
-            await fsp.mkdir(dirname(target), { recursive: true })
-            await fsp.writeFile(target, bytes)
-          }
-          await fsp.rm(release, { recursive: true, force: true })
-          await fsp.mkdir(dirname(release), { recursive: true })
-          await fsp.rename(staging, release)
-        } finally {
-          // A full disk mid-write leaves the staging directory, which held the
-          // space the next publish needs (`FJS-3887`).
-          await fsp.rm(staging, { recursive: true, force: true })
+      // release that passes every check it has. Outside the app's chain, so a
+      // rollback does not wait behind a large upload.
+      const staging = `${release}.partial.${process.pid}.${Date.now()}.${++staged}`
+      try {
+        for (const { path, bytes } of entries) {
+          const target = join(staging, path)
+          await fsp.mkdir(dirname(target), { recursive: true })
+          await fsp.writeFile(target, bytes)
         }
+        await exclusive(appId, () => commit({ appId, digest, staging, keep }))
+      } finally {
+        // A full disk mid-write leaves the staging directory, which held the
+        // space the next publish needs (`FJS-3887`).
+        await fsp.rm(staging, { recursive: true, force: true })
       }
-
-      // The release just written and the live one fill the window first,
-      // whatever order their mtimes put them in: left to the sort, a live
-      // release that is not among the newest falls outside the window and
-      // survives it as one extra.
-      const found = await digests(dir, live)
-      const kept  = [digest, ...(found.includes(live) && live !== digest ? [live] : []),
-                     ...found.filter(d => d !== digest && d !== live)]
-      // `keep` arrives off the wire: a non-number is NaN here, and slice(NaN)
-      // keeps nothing — every rollback target gone.
-      const window = Number.isFinite(Number(keep)) && keep !== null && keep !== '' ? Math.max(Math.floor(Number(keep)), 1) : KEEP_DEFAULT
-      for (const old of kept.slice(window))
-        if (old !== digest && old !== live) await fsp.rm(join(dir, old), { recursive: true, force: true })
 
       return { digest, files: entries.length, bytes: total, path: release }
     },
@@ -285,7 +335,7 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
      * every release, and the whole of a rollback: no bytes cross the wire,
      * because they never left.
      */
-    async activate({ appId, slug, digest }) {
+    activate: ({ appId, slug, digest }) => exclusive(appId, async () => {
       const dir = appDir(appId)
       if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest))
         fail(`'${digest}' is not a digest`)
@@ -296,6 +346,7 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
       // that a redeploy is the way back.
       if (!stat?.isDirectory()) fail(`this machine does not hold release ${digest} of this app`)
 
+      await checkSlug(slug, appId)
       await swap(dir, digest)
       // The id's own link is what a routed hostname reaches (`server.js`): a
       // slug is a label any app on this machine may hold, so a hostname
@@ -306,7 +357,7 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
       // assembling this from a port and a slug is a console guessing, and the
       // guess is wrong on every machine reached through anything.
       return { digest, host, url: host && staticUrl ? `${staticUrl}/${host}/` : null }
-    },
+    }),
 
     /**
      * Is the release actually being served? Reads the symlink and the entry
@@ -329,17 +380,15 @@ export function createStatic({ staticDir = layout().static, staticUrl = '' } = {
     /** Take the app off the air, keeping every release on disk. The static
      *  answer to `/stop`: there is no process to kill, so what stops is the
      *  hostname resolving and the root serving anything. */
-    async retire({ appId, slug }) {
+    retire: ({ appId, slug }) => exclusive(appId, async () => {
       const dir = appDir(appId)
+      const bad = slug ? validName(slug, 'slug') : null
+      if (bad) fail(bad)
       await fsp.rm(join(dir, 'current'), { force: true })
-      await fsp.rm(join(hostsDir, appId), { force: true })
-      if (slug) {
-        const bad = validName(slug, 'slug')
-        if (bad) fail(bad)
-        await fsp.rm(join(hostsDir, slug), { force: true })
-      }
+      await unlinkHost(appId, appId)
+      if (slug) await unlinkHost(slug, appId)
       return { retired: true }
-    },
+    }),
 
     /** What this machine holds for an app — the live release and the ones a
      *  rollback can still reach without resending bytes. */

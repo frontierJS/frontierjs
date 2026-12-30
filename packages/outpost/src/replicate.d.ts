@@ -19,11 +19,7 @@ export function createReplicator({ run, configPath, appsDir, metaDir, unit, sock
      *  target where the file holds some is refused unless it states
      *  `clear: true`: a hub that lost its rows sends the same `[]` as a person
      *  removing the last replica, and every app here would stop in silence. */
-    apply({ replicas, host, clear }: {
-        replicas: any;
-        host?: any;
-        clear?: boolean;
-    }): Promise<{
+    apply(request: any): Promise<{
         replicating: any;
         skipped: ({
             app_id: any;

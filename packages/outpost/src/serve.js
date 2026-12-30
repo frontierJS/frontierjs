@@ -104,6 +104,8 @@ export function headersFor(text, path) {
     const name = line.slice(0, at).trim().toLowerCase()
     if (REFUSED_HEADERS.has(name) || !/^[a-z0-9-]+$/.test(name)) continue
     const value = line.slice(at + 1).trim()
+    // A value Headers refuses throws while the reply is built, failing the file.
+    try { new Headers([[name, value]]) } catch { continue }
     out.set(name, out.has(name) ? `${out.get(name)}, ${value}` : value)
   }
   return Object.fromEntries(out)
@@ -148,10 +150,8 @@ export function createStaticServer({ staticDir = layout().static } = {}, { log =
    * what a traversal escapes through.
    */
   async function locate(label, rest) {
-    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(label ?? '')) return null
-
-    const base = await fsp.realpath(join(hostsDir, label)).catch(() => null)
-    if (!base || !base.startsWith(root)) return null
+    const base = await releaseOf(label)
+    if (!base) return null
 
     const wanted = rest.length ? rest : ['index.html']
     const direct = await settle(base, wanted)
@@ -173,9 +173,15 @@ export function createStaticServer({ staticDir = layout().static } = {}, { log =
 
   /** Whether a label has an app published under it — a `hosts/` entry that resolves inside the root. */
   async function isApp(label) {
-    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(label ?? '')) return false
-    const base = await fsp.realpath(join(hostsDir, label)).catch(() => null)
-    return !!base && base.startsWith(root)
+    return !!(await releaseOf(label))
+  }
+
+  /** The release directory a label serves, or null. The root is resolved the
+   *  same way as the release, or a static dir behind a symlink serves nothing. */
+  async function releaseOf(label) {
+    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(label ?? '')) return null
+    const [top, base] = await Promise.all([root, join(hostsDir, label)].map(p => fsp.realpath(p).catch(() => null)))
+    return top && base?.startsWith(top + '/') ? base : null
   }
 
   async function settle(base, segments) {

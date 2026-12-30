@@ -241,6 +241,23 @@ export function createIngress({ admin, fetch: fetchFn, now }?: {
         appId: any;
         removing?: any[];
     }): Promise<void>;
+    /** The app's own routes as Caddy holds them, for `restore`; `null` with no Caddy. */
+    ownRoutes({ appId }: {
+        appId: any;
+    }): Promise<any>;
+    /**
+     * Put back the routes the app had before a failed release, `was` from
+     * `ownRoutes`, dialing `port` when the old container came back on another.
+     * `wrote` is what the release left: when the routes no longer match it, a
+     * route write landed during the swap and is newer than `was`, so nothing
+     * is written. Answers whether anything was.
+     */
+    restore({ appId, was, wrote, port }: {
+        appId: any;
+        was: any;
+        wrote?: any;
+        port?: any;
+    }): Promise<void>;
     /** The refusal `route` would give, read ahead of a release so it lands
      *  before the build. A machine with no Caddy answers none: the route write
      *  that follows says so. */

@@ -346,14 +346,16 @@ export function createSwap({ run, health, find }) {
   /** Set the live container aside, under whatever name it carries. Answers the
    *  handle to go back to, or `null` when there is nothing. A `_replaced` with
    *  nothing live beside it is the last good container of a swap that did not
-   *  finish, so it is kept rather than cleared. */
-  async function setAside(name) {
+   *  finish, so it is kept rather than cleared. `down` marks the one an earlier
+   *  release left stopped on purpose (`FJS-D2044`): under the live name, the
+   *  next failed release would start it. */
+  async function setAside(name, stayedDown) {
     const { live, replaced, next } = await find(name)
     // A `_next` is a start-first release that did not finish, and it holds the
     // database open.
     if (next) await run(['docker', 'rm', '-f', next])
     const held = live ? { name: live, replaced: `${live}_replaced` }
-      : replaced ? { name: replaced.slice(0, -'_replaced'.length), replaced }
+      : replaced ? { name: replaced.slice(0, -'_replaced'.length), replaced, down: stayedDown }
       : null
     if (!held) return null
     if (live) {
@@ -366,7 +368,7 @@ export function createSwap({ run, health, find }) {
       // No `-t`: the container carries the grace it was started with.
       await docker(['stop', held.replaced])
     } catch (err) {
-      await run(['docker', 'rename', held.replaced, held.name])
+      if (!held.down) await run(['docker', 'rename', held.replaced, held.name])
       throw err
     }
     return held
@@ -431,6 +433,16 @@ export function createSwap({ run, health, find }) {
     { restored: false, none: false, stayedDown: true })
   }
 
+  /** The set-aside container was already stopped on purpose, so this release's
+   *  own verdict says nothing about it. No copy is restored either: one taken
+   *  since may hold what the earlier release migrated. */
+  async function stillDown({ name, held, why, log = '' }) {
+    await run(['docker', 'rm', '-f', name])
+    return Object.assign(new Error(
+      `the new container ${why}; an earlier release may have moved the database and left ${held.replaced} stopped, so it stays stopped${log}`),
+    { restored: false, none: false, stayedDown: true })
+  }
+
   return {
     /**
      * `argv` is the whole `docker run` line after `docker`, naming `name`.
@@ -443,13 +455,15 @@ export function createSwap({ run, health, find }) {
      * a `_next` serving; without it no `_next` is taken for one. `pivot` is
      * this release's verdict and `copies` `{ volume, image }`: a `contract` or
      * `unknown` that started and failed health restores the exact copy or stays
-     * down, and a rollback, whose migrations are recorded, states no pivot. Answers
-     * `{ containerId }`; throws the put-back's error, with `restored`, `none`
-     * and `stayedDown`, otherwise.
+     * down, and a rollback, whose migrations are recorded, states no pivot.
+     * `stayedDown` says an earlier release left `_replaced` stopped that way, and
+     * no failure of this one starts it. Answers `{ containerId }`; throws the
+     * put-back's error, with `restored`, `none` and `stayedDown`, otherwise, or
+     * one with `serving` when the new container is the one left running.
      */
-    async stopFirst({ name, argv, opts, before = null, port = null, path = null, route = null, routed = null, pivot = null, copies = null }) {
+    async stopFirst({ name, argv, opts, before = null, port = null, path = null, route = null, routed = null, pivot = null, copies = null, stayedDown = false }) {
       await adoptServing({ name, routed })
-      const held = await setAside(name)
+      const held = await setAside(name, stayedDown)
       let containerId
       try {
         if (before) await docker(before)
@@ -457,12 +471,15 @@ export function createSwap({ run, health, find }) {
       } catch (err) {
         // A port another process holds, a bad env value, an image the daemon
         // cannot resolve — docker's own refusals, after the old one stopped.
-        throw await putBack({ name, held, port, path, route, why: `did not start — ${err.message}` })
+        const why = `did not start — ${err.message}`
+        if (held?.down) throw await stillDown({ name, held, why })
+        throw await putBack({ name, held, port, path, route, why })
       }
       const fresh = await health({ name, port, path })
       if (!fresh.healthy) {
         const why = `started and is not healthy — ${fresh.reason}`
         const log = await lastLog(name)
+        if (held?.down) throw await stillDown({ name, held, why, log })
         if (held && (pivot === 'contract' || pivot === 'unknown')) {
           // Before the copy goes back: the failed container holds the database open.
           await run(['docker', 'rm', '-f', name])
@@ -478,7 +495,7 @@ export function createSwap({ run, health, find }) {
         } catch (err) {
           // The release is live and the route still dials the stopped one, so
           // `_replaced` stays for an operator to go back to.
-          throw new Error(`the new container answers on :${port} and moving the route to it failed — ${err.message}`)
+          throw Object.assign(new Error(`the new container answers on :${port} and moving the route to it failed — ${err.message}`), { serving: true })
         }
       }
       if (held) await run(['docker', 'rm', '-f', held.replaced])
@@ -539,7 +556,7 @@ export function createSwap({ run, health, find }) {
         if (live) await docker(['rename', live, `${live}_replaced`])
         await docker(['rename', next, name])
       } catch (err) {
-        throw new Error(`the new container answers and the route moved to it, but naming it ${name} failed — ${err.message}; it keeps serving as ${next} and the next release names it into place`)
+        throw Object.assign(new Error(`the new container answers and the route moved to it, but naming it ${name} failed — ${err.message}; it keeps serving as ${next} and the next release names it into place`), { serving: true })
       }
       if (live) {
         // Requests in flight finish inside the grace; new ones already reach the new release.

@@ -15,6 +15,7 @@
 import { readdir }          from 'node:fs/promises'
 import { createReadStream }   from 'node:fs'
 import { createInterface }    from 'node:readline'
+import { pipeline }         from 'node:stream'
 import { createGunzip }     from 'node:zlib'
 import { join, basename }    from 'node:path'
 import { ROOTS }             from './layout.js'
@@ -42,8 +43,9 @@ function boundOf(value, what) {
 
 // Caddy rolls `<id>.access.log` to `<id>.access-<UTC stamp>.log`, gzipped
 // unless the logger says `roll_uncompressed`. The stamp is when the roll
-// happened, so a rolled file holds nothing newer than it.
-const ROLLED = /^\.access-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(\.\d+)?\.log(\.gz)?$/
+// happened, so a rolled file holds nothing newer than it. The roller may add
+// why it rolled (-size, -time) and a _N on a name collision.
+const ROLLED = /^\.access-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(\.\d+)?(?:-[a-z]+)?(?:_\d+)?\.log(\.gz)?$/
 
 // The most lines one report parses. A read is paid for here, and Caddy's roll
 // keeps up to a gigabyte of JSON; newest first, so a cut drops the oldest.
@@ -113,22 +115,46 @@ function panels(host, t) {
   }
 }
 
-/** A file's first access-line `ts`. Streamed and stopped there, so the depth
- *  of a gigabyte roll costs a few lines, not a decompress of the oldest file. */
+/** A file as a line reader, gunzipped where it has to be. */
+function openLines(file) {
+  const raw   = createReadStream(file.path)
+  // pipe() forwards no error, so a gzip roll that cannot be opened emits one
+  // nobody hears and the process exits; pipeline hands it to the reader.
+  const input = file.gzip ? pipeline(raw, createGunzip(), () => {}) : raw
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  const close = () => { lines.close(); raw.destroy(); input.destroy() }
+  return { lines, close }
+}
+
+/** Caddy's retention can delete a roll between the listing and the open. */
+function unlessVanished(err, fallback) {
+  if (err.code !== 'ENOENT') throw err
+  return fallback
+}
+
+function isNewerThan(line, to) {
+  // A line that does not parse is kept, so the report counts it as skipped.
+  try { return JSON.parse(line)?.ts > to } catch { return false }
+}
+
 /** A file's last `keep` non-empty lines, oldest first, streamed through a ring
  *  of that size (`FJS-3885`). Read whole and gunzipped in one buffer, a month
  *  of rolled logs was held in memory before the line cap applied; the bytes
  *  are still all read, since a gzip has no tail to seek to, but no more than
- *  `keep` lines are ever held. */
-async function lastLines(file, keep) {
-  const raw   = createReadStream(file.path)
-  const input = file.gzip ? raw.pipe(createGunzip()) : raw
-  const ring  = new Array(keep)
+ *  `keep` lines are ever held. Lines newer than `to` take no place in the
+ *  ring, or a busy log pushes the whole window out of it. */
+async function lastLines(file, keep, to = null) {
+  const { lines, close } = openLines(file)
+  const ring = new Array(keep)
   let seen = 0
-  for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-    if (!line) continue
-    ring[seen++ % keep] = line
-  }
+  try {
+    for await (const line of lines) {
+      if (!line || (to != null && isNewerThan(line, to))) continue
+      ring[seen++ % keep] = line
+    }
+  } catch (err) {
+    return unlessVanished(err, [])
+  } finally { close() }
   if (seen <= keep) return ring.slice(0, seen)
   const at = seen % keep
   return [...ring.slice(at), ...ring.slice(0, at)]
@@ -136,20 +162,20 @@ async function lastLines(file, keep) {
 
 /** Whether a file holds any line, read no further than the first. */
 async function hasLine(file) {
-  const raw   = createReadStream(file.path)
-  const input = file.gzip ? raw.pipe(createGunzip()) : raw
-  const lines = createInterface({ input, crlfDelay: Infinity })
+  const { lines, close } = openLines(file)
   try {
     for await (const line of lines) if (line) return true
     return false
-  } finally { lines.close(); raw.destroy() }
+  } catch (err) {
+    return unlessVanished(err, false)
+  } finally { close() }
 }
 
+/** A file's first access-line `ts`. Streamed and stopped there, so the depth
+ *  of a gigabyte roll costs a few lines, not a decompress of the oldest file. */
 async function firstTs(file) {
-  const raw   = createReadStream(file.path)
-  const input = file.gzip ? raw.pipe(createGunzip()) : raw
-  const lines = createInterface({ input, crlfDelay: Infinity })
-  let looked  = 0
+  const { lines, close } = openLines(file)
+  let looked = 0
   try {
     for await (const line of lines) {
       let ts
@@ -162,11 +188,7 @@ async function firstTs(file) {
     // An unreadable oldest roll leaves the depth unknown; the lines in the
     // window are still countable, so it does not fail the report.
     return null
-  } finally {
-    lines.close()
-    raw.destroy()
-    if (input !== raw) input.destroy()
-  }
+  } finally { close() }
 }
 
 export function createAnalytics({ dir = ROOTS.logs } = {}) {
@@ -185,6 +207,9 @@ export function createAnalytics({ dir = ROOTS.logs } = {}) {
       if (!name.startsWith(id)) continue
       const m = ROLLED.exec(name.slice(id.length))
       if (!m) continue
+      // Compression in progress or cut short leaves both; reading both counts
+      // every request twice, and a partial gzip fails the report.
+      if (m[6] && names.includes(name.slice(0, -'.gz'.length))) continue
       const rolledAt = Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}${m[5] ?? ''}Z`) / 1000
       files.push({ path: join(dir, name), gzip: !!m[6], rolledAt })
     }
@@ -215,7 +240,8 @@ export function createAnalytics({ dir = ROOTS.logs } = {}) {
     reading: for (const file of files) {
       if (read === MAX_LINES) { if (await hasLine(file)) truncated = true; break }
       // One past what the cap leaves, so a file holding more says so.
-      const all = await lastLines(file, MAX_LINES - read + 1)
+      const newer = to != null && file.rolledAt > to
+      const all   = await lastLines(file, MAX_LINES - read + 1, newer ? to : null)
       for (let i = all.length - 1; i >= 0; i--) {
         const line = all[i]
         if (!line) continue

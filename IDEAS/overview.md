@@ -735,7 +735,7 @@ Live papers no row above ranks yet, listed by their own frontmatter status. A pa
 
 ### partial
 
-- `bug-hunt.md` — Bug Hunt: one deep read per package; six done 2026-12-29 (caravan fixes unmerged), outpost is the next hunt
+- `bug-hunt.md` — Bug Hunt: one deep read per package; six on main 2026-12-29, outpost hunted 2026-12-30 with its fixes uncommitted, junction's second half is the next hunt
 - `frontier-cloud.md` — Frontier Cloud: paid hosting over the fleet FJS already runs
 - `third-party.md` — one register of the third parties we recommend: Provider, self-hosted, Stand-in; B2, SeaweedFS and the nouns ruled; Phase 3 moves it to `docs/`
 

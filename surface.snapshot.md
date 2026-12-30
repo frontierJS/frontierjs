@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-36 package(s) · 5341 source file(s) read
+36 package(s) · 5350 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2145 value export(s), 783 reached by nothing outside, 228 emitted
+2146 value export(s), 783 reached by nothing outside, 228 emitted
 635 type export(s), 439 reached by nothing outside
 ```
 
@@ -44,7 +44,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
 | `site-kit` | 17 | 11 | 62 | 22 | 6 | 35 | 23 |
-| `outpost` | 26 | 2 | 77 | 26 | 5 | 0 | 0 |
+| `outpost` | 26 | 2 | 78 | 26 | 5 | 0 | 0 |
 | `claude` | 1 | 0 | 74 | 20 | 2 | 99 | 54 |
 | `map-kit` | 4 | 3 | 28 | 11 | 1 | 0 | 0 |
 | `conduit` | 5 | 1 | 32 | 11 | 0 | 64 | 34 |
@@ -347,7 +347,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/outpost`
 
-`packages/outpost` · 26 entry point(s) · 77 value, 0 type export(s)
+`packages/outpost` · 26 entry point(s) · 78 value, 0 type export(s)
 
 **Entries imported by nothing outside (2):** `.` `./release-cache`
 

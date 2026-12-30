@@ -31,4 +31,4 @@ export function runRevert(args?: any, { env, config, fetch: fetchImpl, print }?:
         (message?: any, ...optionalParams: any[]): void;
         (message?: any, ...optionalParams: any[]): void;
     };
-}): Promise<0 | 1 | 2>;
+}): Promise<1 | 0 | 2>;

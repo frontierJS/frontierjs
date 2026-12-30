@@ -220,22 +220,7 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         editor: any;
         token: any;
         accountId: any;
-    }) => Promise<{
-        commit: string;
-        url: any;
-        skipped: string;
-        versionUrl?: undefined;
-    } | {
-        commit: string;
-        url: string;
-        skipped?: undefined;
-        versionUrl?: undefined;
-    } | {
-        commit: string;
-        url: string;
-        versionUrl: string;
-        skipped?: undefined;
-    }>;
+    }) => any;
     /** The site built and deployed as the live one, from `commit` on `branch`;
      *  with `app`, an API App's `site/` against its own database. */
     sitePublish: ({ appId, source, branch, commit, token, accountId, app }: {
@@ -246,37 +231,9 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         token: any;
         accountId: any;
         app: any;
-    }) => Promise<{
-        commit: string;
-        url: any;
-        skipped: string;
-        versionUrl?: undefined;
-    } | {
-        commit: string;
-        url: string;
-        skipped?: undefined;
-        versionUrl?: undefined;
-    } | {
-        commit: string;
-        url: string;
-        versionUrl: string;
-        skipped?: undefined;
-    }>;
+    }) => any;
     /** An API App's web/ from the commit its image was built from (`FJS-D1979`). */
-    webBuild: (args: any) => Promise<{
-        commit: any;
-        surface: string;
-        skipped: string;
-        files?: undefined;
-    } | {
-        commit: any;
-        surface: string;
-        files: {
-            path: string;
-            content_base64: string;
-        }[];
-        skipped?: undefined;
-    }>;
+    webBuild: (args: any) => any;
     /** Whether the release in `image` can serve beside the live one
      *  (`livePivot`, `FJS-D1838`). Never throws. */
     pivot({ appId, image, digest }: {
@@ -551,24 +508,21 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
         dir: any;
         ref: any;
         waitMs?: number;
-    }): Promise<{
-        container: string;
-        socket: string;
-    }>;
+    }): any;
     /** Every Studio container of `appId`, removed; with `container`, only that
      *  one, so a timer ending an old session cannot take the App's newer one. */
     closeStudio({ appId, container }: {
         appId: any;
         container?: any;
     }): Promise<{
-        removed: string[];
+        removed: any;
     }>;
     /** Every Studio container on the machine, removed, and the staging
      *  directory each was labelled with: a session lives in one process's
      *  memory, so after a restart nothing could relay to or close them. */
     sweepStudios(): Promise<{
-        removed: string[];
-        dirs: string[];
+        removed: any;
+        dirs: any;
     }>;
     /**
      * The release image's API over a staged copy (`FJS-D1996`), with
@@ -769,7 +723,9 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      * At start, every app whose only container is a `_replaced` gets it back
      * under its own name and started (`FJS-3865`): a process killed mid-swap
      * leaves the last good release stopped and the app down until its next
-     * deploy. Answers the names put back; a failure is logged per app.
+     * deploy. Beside a `_next` with nothing live, the route had already moved
+     * and the new release is the one to serve, so that is named into place.
+     * Answers the names put back; a failure is logged per app.
      */
     reconcile({ log }?: {
         log?: Console;
@@ -780,8 +736,9 @@ export function createDocker({ run, stream, fetch: fetchFn, workDir, health, app
      * Every App's routes onto the port its container answers on now
      * (`FJS-D1890`): a start-first container's host port is Docker's pick and
      * changes on every restart, so a route left as the last deploy wrote it
-     * 502s. An App mid-swap is skipped, because the swap owns its route until
-     * it finishes. A failure is logged per App and never stops the others.
+     * 502s. An App with an operation running is skipped until the next pass:
+     * a swap owns its route until it finishes, and waiting out a build would
+     * leave every App after it on a dead port. A failure is logged per App and never stops the others.
      * Answers the moves made.
      */
     repoint({ ingress, log }: {
@@ -1012,9 +969,9 @@ export const DRAIN_MS: 60000;
  *  container. The install's `inet basecamp` table drops every other one. */
 export const EXPOSED_LABEL: "fjs.exposed-port";
 export const RELEASE_LABEL: "fjs.release";
-export const RESTORE_SCRIPT: "set -e\nD=${FRONTIER_DATA:-/data}\nV=${FRONTIER_VOLUME_ROOT:-}\nwant=${FRONTIER_VOLUMES:-}\nhave=\nfirst=$(tar -tf /restore 2>/dev/null | head -n 1)\ncase \"$first\" in\n  volumes.json|./volumes.json)\n    have=$(tar -xOf /restore \"$first\" | tr -d '[]\" \\t\\r\\n' | tr ',' ' ')\n    for n in $have; do\n      case \"$n\" in *[!a-z0-9_-]*|[_-]*) echo \"the archive's volumes.json names '$n', which is not a volume name -- nothing was restored\" >&2; exit 5;; esac\n    done ;;\nesac\nfor n in $have; do\n  case \" $want \" in *\" $n \"*) ;; *) echo \"the archive holds volume '$n', which this app does not have -- nothing was restored\" >&2; exit 5;; esac\ndone\nfor n in $want; do\n  case \" $have \" in *\" $n \"*) ;; *) echo \"the archive holds no volume '$n', so that volume would be left as it is -- nothing was restored\" >&2; exit 5;; esac\ndone\nfull=\n[ -z \"$(ls -A \"$D\")\" ] || full=1\nfor n in $want; do [ -z \"$(ls -A \"$V/$n\" 2>/dev/null)\" ] || full=1; done\nif [ -n \"$full\" ]; then\n  [ \"$FRONTIER_OVERWRITE\" = 1 ] || { echo \"the directory already holds files\" >&2; exit 3; }\n  find \"$D\" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n  for n in $want; do rm -rf \"$V/$n\"; done\nfi\ntar -xf /restore -C \"$D\"\nif [ -n \"$have\" ]; then\n  mkdir -p \"$V\"\n  for n in $have; do\n    [ -d \"$D/volumes/$n\" ] || mkdir -p \"$D/volumes/$n\"\n    rm -rf \"$V/$n\"\n    mv \"$D/volumes/$n\" \"$V/$n\"\n  done\n  rm -f \"$D/volumes.json\"\n  rmdir \"$D/volumes\" 2>/dev/null || true\nfi\nfind \"$D\" $(for n in $want; do echo \"$V/$n\"; done) -type f -exec stat -c %s {} + | awk '{ n++; b += $1 } END { printf \"%.0f %.0f\\n\", n, b }'";
+export const RESTORE_SCRIPT: "set -e\nD=${FRONTIER_DATA:-/data}\nV=${FRONTIER_VOLUME_ROOT:-}\nwant=${FRONTIER_VOLUMES:-}\nhave=\nfirst=$(tar -tf /restore 2>/dev/null | head -n 1)\ncase \"$first\" in\n  volumes.json|./volumes.json)\n    have=$(tar -xOf /restore \"$first\" | tr -d '[]\" \\t\\r\\n' | tr ',' ' ')\n    for n in $have; do\n      case \"$n\" in *[!a-z0-9_-]*|[_-]*) echo \"the archive's volumes.json names '$n', which is not a volume name -- nothing was restored\" >&2; exit 5;; esac\n    done ;;\nesac\nfor n in $have; do\n  case \" $want \" in *\" $n \"*) ;; *) echo \"the archive holds volume '$n', which this app does not have -- nothing was restored\" >&2; exit 5;; esac\ndone\nfor n in $want; do\n  case \" $have \" in *\" $n \"*) ;; *) echo \"the archive holds no volume '$n', so that volume would be left as it is -- nothing was restored\" >&2; exit 5;; esac\ndone\nfull=\n[ -z \"$(ls -A \"$D\")\" ] || full=1\nfor n in $want; do [ -z \"$(ls -A \"$V/$n\" 2>/dev/null)\" ] || full=1; done\nif [ -n \"$full\" ]; then\n  [ \"$FRONTIER_OVERWRITE\" = 1 ] || { echo \"the directory already holds files\" >&2; exit 3; }\nfi\ntar -xOf /restore >/dev/null || { echo \"the archive cannot be read -- nothing was restored\" >&2; exit 6; }\nif [ -n \"$full\" ]; then\n  find \"$D\" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n  for n in $want; do rm -rf \"$V/$n\"; done\nfi\ntar -xf /restore -C \"$D\"\nif [ -n \"$have\" ]; then\n  mkdir -p \"$V\"\n  for n in $have; do\n    [ -d \"$D/volumes/$n\" ] || mkdir -p \"$D/volumes/$n\"\n    rm -rf \"$V/$n\"\n    mv \"$D/volumes/$n\" \"$V/$n\"\n  done\n  rm -f \"$D/volumes.json\"\n  rmdir \"$D/volumes\" 2>/dev/null || true\nfi\nfind \"$D\" $(for n in $want; do echo \"$V/$n\"; done) -type f -exec stat -c %s {} + | awk '{ n++; b += $1 } END { printf \"%.0f %.0f\\n\", n, b }'";
 export const STUDIO_MOUNT: "/fjs-studio";
 export const STUDIO_SOCKET: "studio.sock";
 export const STUDIO_FLAGS: string[];
-export const BACKUP_SCRIPT: "set -e\numask 077\nsrc=/data; more=\nif [ -n \"${FRONTIER_VOLUMES:-}\" ]; then\n  for top in volumes volumes.json; do\n    [ ! -e \"/data/$top\" ] && [ ! -L \"/data/$top\" ] || { echo \"the data volume holds a top-level $top, the name the other volumes ride under in its archive -- move it to back this app up\" >&2; exit 5; }\n  done\n  printf '%s' \"$FRONTIER_VOLUMES_JSON\" > /volumes.json\n  src=\"/data /volumes\"; more=\"volumes.json volumes\"\nfi\nstate() { find $src -type f -exec stat -c '%n %s %y' {} + | sort; }\ntries=0\nwhile :; do\n  before=$(state)\n  if [ -n \"$more\" ]; then\n    (cd /data && tar -czf \"/out/$FRONTIER_NAME.partial\" $(for m in $more; do echo \"../$m\"; done) .)\n  else\n    tar -czf \"/out/$FRONTIER_NAME.partial\" -C /data .\n  fi\n  [ \"$before\" = \"$(state)\" ] && break\n  tries=$((tries + 1))\n  [ \"$tries\" -lt 5 ] || { rm -f \"/out/$FRONTIER_NAME.partial\"; echo \"the data kept changing under the tar\" >&2; exit 4; }\ndone\nmv \"/out/$FRONTIER_NAME.partial\" \"/out/$FRONTIER_NAME\"\n[ -z \"${FRONTIER_OWNER:-}\" ] || chown \"$FRONTIER_OWNER\" \"/out/$FRONTIER_NAME\"\necho \"$(stat -c %s \"/out/$FRONTIER_NAME\") $(find $src -type f | wc -l) $(sha256sum \"/out/$FRONTIER_NAME\" | cut -d ' ' -f 1)\"";
+export const BACKUP_SCRIPT: "set -e\numask 077\nsrc=/data; more=\nif [ -n \"${FRONTIER_VOLUMES:-}\" ]; then\n  for top in volumes volumes.json; do\n    [ ! -e \"/data/$top\" ] && [ ! -L \"/data/$top\" ] || { echo \"the data volume holds a top-level $top, the name the other volumes ride under in its archive -- move it to back this app up\" >&2; exit 5; }\n  done\n  printf '%s' \"$FRONTIER_VOLUMES_JSON\" > /volumes.json\n  src=\"/data /volumes\"; more=\"volumes.json volumes\"\nfi\nstate() { find $src -type f -exec stat -c '%n %s %y' {} + | sort; }\ntake() {\n  if [ -n \"$more\" ]; then\n    (cd /data && tar -czf \"/out/$FRONTIER_NAME.partial\" $(for m in $more; do echo \"../$m\"; done) .)\n  else\n    tar -czf \"/out/$FRONTIER_NAME.partial\" -C /data .\n  fi\n}\ntrap 'rm -f \"/out/$FRONTIER_NAME.partial\"' EXIT\ntries=0\nwhile :; do\n  before=$(state)\n  failed=0\n  take || failed=$?\n  [ \"$failed\" != 0 ] || [ \"$before\" != \"$(state)\" ] || break\n  tries=$((tries + 1))\n  if [ \"$tries\" -ge 5 ]; then\n    [ \"$failed\" = 0 ] || exit \"$failed\"\n    echo \"the data kept changing under the tar\" >&2; exit 4\n  fi\ndone\nmv \"/out/$FRONTIER_NAME.partial\" \"/out/$FRONTIER_NAME\"\n[ -z \"${FRONTIER_OWNER:-}\" ] || chown \"$FRONTIER_OWNER\" \"/out/$FRONTIER_NAME\"\necho \"$(stat -c %s \"/out/$FRONTIER_NAME\") $(find $src -type f | wc -l) $(sha256sum \"/out/$FRONTIER_NAME\" | cut -d ' ' -f 1)\"";
 import { swapFor } from './swap.js';

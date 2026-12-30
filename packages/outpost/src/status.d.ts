@@ -4,6 +4,16 @@
 export function envFile(path?: any): {
     [k: string]: string;
 };
+/** Requests per app over the last day, off each route's access log. A route
+ *  with no log yet is left out, not counted as zero. */
+export function trafficOf(routes?: any, analytics?: any, now?: any): Promise<{
+    error: any;
+} | {
+    app_id: string;
+    window_s: number;
+    requests: any;
+    truncated: any;
+}[]>;
 /**
  * Every reading, each its own unknown: a section whose reader threw is
  * `{ error }`, so a box without Caddy still reports its containers.

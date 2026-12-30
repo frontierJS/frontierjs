@@ -24,9 +24,10 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
 | `src/replicate.js` | **Litestream's config** — `/replicate`'s list becomes `/etc/outpost/litestream.yml` and a restart; `status()` reads `/list` off the control socket. A list that would leave no target where the file holds some is refused unless the call states `clear: true` (`FJS-4109`): the hub sends that for a person's change, and a machine coming online or a release starts without it. A `host` entry is Basecamp's own database, at `OUTPOST_HOST_DB_PATH`, and every other machine skips it with a reason. `stage()` is `/replica/restore`'s download half |
 | `src/cert.js` | the command port's self-signed certificate — made once, kept, and the argv the install script builds its own openssl line from |
 | `src/deploy-key.js` | each app's deploy key (`FJS-D1555`) — `cert.js`'s rule: made once, kept, never sent; `build` clones with it via `GIT_SSH_COMMAND` |
-| `src/dockerfile.js` | **which Dockerfile a build uses, whether it installs from `deploy/generated/`, and which port its last `EXPOSE` names** — the App's stored copy, `deploy/Dockerfile`, the root's; `fli basecamp:deploy` imports the same functions (`FJS-D1560`), so the laptop and the push choose alike, and Basecamp's `fromRepo` reads the seed's port with the one `build` reports. No `Bun` global at import: the cli loads it under node too. `writeUnlinked` is that folder for a clone that links nothing (`FJS-4066`): `build` writes it, and refuses only a manifest with a `link:` or `workspace:` dependency (`FJS-D942`); `vendor.js` writes the same half through it |
-| `src/doors.js` | **which deploy door wrote a Caddy route** — `fjs-` is this package's, `fli-` is `fli deploy`'s, a hand edit neither; `heldBy` and `doorRefusal` are the one probe both doors' preflights run (`FJS-D1967`): `/deploy` refuses a hostname `fli deploy` routes before the build, and the cli's `01-preflight` imports the same functions through `core/edge.js` |
+| `src/dockerfile.js` | **which Dockerfile a build uses, whether it installs from `deploy/generated/`, and which port its last `EXPOSE` names** — the App's stored copy, `deploy/Dockerfile`, the root's; `fli basecamp:deploy` imports the same functions (`FJS-D1560`), so the laptop and the push choose alike, and Basecamp's `fromRepo` reads the seed's port with the one `build` reports. No `Bun` global at import: the cli loads it under node too. `writeUnlinked` is that folder for a clone that links nothing (`FJS-4066`): `build` writes it, and refuses only a manifest with a `link:` or `workspace:` dependency (`FJS-D942`); `vendor.js` writes the same half through it. `inCheckout(checkout, path)` refuses by name a path a clone's symlink leads outside the checkout: a clone is a stranger's code, so every host read or write under one goes through it, and a generated file is removed before it is written, never written through a link. The laptop names no checkout and is not checked |
+| `src/doors.js` | **which deploy door wrote a Caddy route** — `fjs-` is this package's, `fli-` is `fli deploy`'s, a hand edit neither; `heldBy` and `doorRefusal` are the one probe both doors' preflights run (`FJS-D1967`): `/deploy` (before the build), `/route` and `/static/activate` refuse a hostname `fli deploy` routes, and the cli's `01-preflight` imports the same functions through `core/edge.js` |
 | `src/status.js` | **`outpost status`** — one reading of the box printed as JSON, by the heartbeat's and reports' own readers plus the inspector's `units()` and `runtime()` (the heartbeat's containers, restart history included), a day of requests per route off `analytics.js`, and the newest `/backup` archive per app. No listener, no timer: it is run at a shell (`fli outpost:status` over ssh), never by the unit, and reads the unit's env file itself. `STATUS_SHAPE` is what fli checks before it renders |
+| `src/lifecycle.js` | **the order of a start and a stop** — `settleBoot`: `reconcile`, then the exposed-port sync, then `repoint`, since a sync beside `reconcile` reads the box before a put-back and leaves that app's port dropped; `shutdown`: both listeners answer what is in flight, then the chains drain, each bounded by `DRAIN_MS`, before the exit |
 | `src/index.js` | the process: serve, start the timers, stop them on a signal; `status` or `revert` as the first argument is `status.js` or `revert.js` instead. One of the timers is `docker.repoint`, at start after `reconcile()` and every heartbeat: a start-first container gets a new host port from every restart, and the pass moves its routes after it (`FJS-D1890`, `ingress.repoint`, `repointRoutes` in `swap.js`) |
 
 ## What bites here
@@ -49,7 +50,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
 - **`/deploy` holds the app's chain for the build, the route and the swap**
   (`FJS-3849`): `docker.exclusive(appId, fn)` is the chain, `held: true` tells
   `deploy` it is already taken, and the inspector's data-directory removal joins
-  it. A new per-app operation either joins the chain or says why it need not.
+  it, as do `build`, `/route`, `/stop` with its unroute and the unused-image sweep. A new per-app operation either joins the chain or says why it need not.
 
 - **The unit is sandboxed and `/exec` is not** (`FJS-1761`, `FJS-D602`).
   `installScript()`'s unit writes only `/var/lib/outpost` and `/etc/outpost`
@@ -82,11 +83,12 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   whose verdict is `contract` or `unknown` that started and failed health is the
   exception (`FJS-D2044`): it restores the one copy taken after the old container
   stopped, or stays down with `_replaced` stopped, and `<apps>/<id>/stayed-down`
-  keeps `reconcile` from starting it. A `rollback: true` deploy brings no
+  keeps `reconcile` and every later release that fails from starting it, until a release serves. A `rollback: true` deploy brings no
   migration and is put back as ever. The wait
   is the release's `healthTimeout` (30 s default, 600 s at most, `FJS-4015`),
   twice when the old one is put back, so a caller sending `/deploy` at a 10s
-  timeout reads a working release as a failed one.
+  timeout reads a working release as a failed one. A failed `/deploy` or `/revert` also puts the app's routes back as
+  they were before it (`ingress.restore`), unless the new container is the one serving or a `/route` push landed meanwhile.
 - **`swap: 'start-first'` is a request the release can turn down** (`FJS-D1846`).
   After the build, `docker.pivot` runs the NEW image's `bun x litestone release`
   against the live image's `db/schema.lite`, carried in a throwaway volume, with
@@ -156,7 +158,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   `--resume` (the package's `caddy-api` unit) and reloads what its admin API
   last saved, which is the whole answer to *Caddy restarted* (`FJS-D564`). A
   path Caddy has not made yet answers 400, not 404; an `@id` it has not seen
-  answers 404 — `PATCH /id/…` falling back to `POST` rests on that.
+  answers 404 — `PATCH /id/…` falling back to `POST` rests on that. Only a refused connection is a machine with no Caddy; a timeout, a reset or a 5xx throws, never an empty route list.
 - **Naming a hostname moves the port to loopback, for that app only**
   (`FJS-D565`). An app with no hostname keeps its port on every interface, or
   nothing reaches it; `verify:docker` connects on a non-loopback address to
@@ -174,7 +176,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   archive is bound with `--mount`, never `-v`: `-v` given a source the daemon
   cannot see (a snap docker and the host's `/tmp`) mounts an empty directory,
   and the restore extracts nothing and answers success. Overwrite EMPTIES the
-  directory first — a `-wal` left beside a new database is replayed into it.
+  directory first — a `-wal` left beside a new database is replayed into it — and only after every byte of the archive was read (exit 6): busybox lists a truncated tar clean, so a listing is no check.
   A `run_id` writes `restore-began/<app>.json` before the container that empties the directory and keeps it after: `/volume/restore/began` `{app_id, run_id}` answers whether that run reached it, for a hub that died before the reply (`FJS-4116`, `FJS-D2039`).
   `per_file` (a wrapped `.db`, `FJS-D1724`) unpacks inside the container and
   runs the replica's per-file copy instead, so the volume's other databases stay.
@@ -227,7 +229,7 @@ no ORM, no framework — see `README.md` for why it is not an FJS application.
   (`FJS-D679`). The container keeps running, so the SQLite file is archived
   with its `-wal` beside it and a restore replays that. The script lists every
   file's size and mtime before and after the tar and retakes it when they
-  differ, five tries, then exits 4 (`FJS-3178`): a busy app's backup is
+  differ or the tar failed, five tries, then exits 4 (`FJS-3178`): a busy app's backup is
   refused, never a split database. The archive is written as `.partial` and
   renamed, so a dead tar never leaves a file that reads as a backup, and it
   stays on the machine. An `upload_url`, a pre-signed PUT Basecamp minted for

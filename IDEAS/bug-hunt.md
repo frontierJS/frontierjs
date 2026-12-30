@@ -1,7 +1,7 @@
 ---
 id: bug-hunt
 status: partial
-dated: 2026-12-29
+dated: 2026-12-30
 ---
 
 # Idea — Bug Hunt: one deep read per package, and what is left to read
@@ -15,8 +15,8 @@ litestone has no hunt here because its differential run looks for bugs another w
 
 ## Hunted so far
 
-All six ran on 2026-12-28 and 29. "Leads" are suspicions nobody has proved, and some
-will be wrong.
+The first six ran on 2026-12-28 and 29, outpost on 2026-12-30. "Leads" are suspicions
+nobody has proved, and some will be wrong.
 
 | Package | Read | Bugs proved | Fixes | Leads left |
 | --- | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ will be wrong.
 | junction, request path | 25 files, 22,035 lines | 50 (28 high) | on main, `ec0f71244`; `FJS-5085` half open | most of 733 raised, `FJS-5086` |
 | conduit | whole package, but see below | 33 (10 high) | on main, `32b34aba8` | 308, `FJS-5106` |
 | caravan | 7 files, 5,013 lines | 48 (1 high) | on main, `4c30ce52f` | 180, `FJS-5098` |
+| outpost | whole package, 8,571 lines | 76 (5 high) | 67 in the tree, uncommitted, `FJS-5117` to `FJS-5124`; 9 proved and open, `FJS-5125` to `FJS-5133`, 8 of them waiting on a ruling | 9, `FJS-5134` |
 
 Severity was set by each run, so the high counts do not compare across packages.
 
@@ -43,13 +44,14 @@ mirroring, webhooks, credentials, stores, the router or the test helpers was tri
 4. Fixes land with their tests, and related bugs share one closed `ISSUES.md` row.
 5. What was not proved becomes one open row naming the count and where the list is.
 
-What the first six taught:
+What the hunts taught:
 
-- **Size the run to the cap.** A run proves 50 at most, and conduit broke ties in file
-  order, which is how half of it went untested. Split a large package, or share the
-  proofs out by area.
+- **Share the proofs out by area, with no cap.** One prover takes one area. Conduit's
+  cap of 50 broke ties in file order and left half of it untested. Outpost's 80 merged
+  claims went to eight provers: all but two were decided, and those two need a real
+  Docker daemon (`FJS-5134`). Rerun every proof on the frozen copy before any fix starts.
 - **Keep the report.** A lead's row points at a list that is not in git. Copy the report
-  into `.cache/bug-hunt/<package>-<date>/`; all six are there.
+  into `.cache/bug-hunt/<package>-<date>/`; every hunt's is there.
 - **File ids at the merge.** A worktree mints ids that main then uses for something else.
   It happened to both branches that waited (0.5, 0.6).
 
@@ -82,6 +84,8 @@ files, not a full read. Line counts are approximate.
 
 - [ ] 1.1 outpost (8,600 lines): deploys, containers and routing, in one run. First
   because it runs commands on every server we deploy to.
+  - Hunted and fixed 2026-12-30, uncommitted. The box closes when the fixes are on main.
+    Report, proofs and leads: `.cache/bug-hunt/outpost-2026-12-30/`.
 - [ ] 1.2 junction, second half (17,000): the browser client, app startup, plugins and
   mail. Every Junction app relies on it.
 - [ ] 1.3 conduits, in part (6,000 to 8,000): sign-in (`conduit-oidc`), Stripe, and the

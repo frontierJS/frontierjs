@@ -87,7 +87,8 @@ export function createVitals({
     const line   = (await readText('/proc/stat')).split('\n')[0]
     const fields = line.trim().split(/\s+/).slice(1).map(Number)
     if (fields.length < 5 || fields.some(n => !Number.isFinite(n))) return null
-    const total = fields.reduce((a, b) => a + b, 0)
+    // The first eight only: guest time is already counted inside user and nice.
+    const total = fields.slice(0, 8).reduce((a, b) => a + b, 0)
     return { total, idle: fields[3] + fields[4] }
   }
 

@@ -97,7 +97,7 @@ function secretRefsOf(refs) {
   if (refs == null) return {}
   if (typeof refs !== 'object' || Array.isArray(refs)) throw new Error('secret_refs must be an object of KEY: "KEY@revision"')
   for (const [key, ref] of Object.entries(refs))
-    if (typeof ref !== 'string' || ref.length > 200 || ref.includes('\n'))
+    if (ref !== key && !(typeof ref === 'string' && ref.startsWith(`${key}@`) && /^[0-9]+$/.test(ref.slice(key.length + 1))))
       throw new Error(`secret_refs.${key} must be a reference like "${key}@3", never a value`)
   return refs
 }
@@ -260,6 +260,45 @@ export function createOutpostServer(config, {
     for (const dir of swept.dirs) await replicator.unstage(dir)
     return swept
   }
+  /**
+   * The app's routes around one release, so a failed one leaves them as they
+   * were: the old container is back, and a hostname the release dropped would
+   * otherwise reach nothing until the next deploy. `write` runs a route write
+   * and undoes a first one that failed part way; `putBack` is for the release's
+   * catch, and never hides its error.
+   */
+  async function routesAround(appId) {
+    const was = await ingress.ownRoutes({ appId })
+    let wrote = null
+    async function putBack(err) {
+      // The new container is the one running, under the routes it was given.
+      if (err.serving) return
+      try {
+        const port = err.restored ? (await docker.published({ appId }))?.port ?? null : null
+        await ingress.restore({ appId, was, wrote, port })
+      } catch (failed) {
+        err.message += `\n\nthe app's routes were not put back as they were — ${failed.message}`
+      }
+    }
+    async function write(change) {
+      try {
+        await change()
+      } catch (err) {
+        if (!wrote) await putBack(err)
+        throw err
+      }
+      wrote = await ingress.ownRoutes({ appId }).catch(() => null)
+    }
+    return { write, putBack }
+  }
+
+  // A hostname `fli deploy` serves here is refused by every door of this
+  // process that writes a route (`FJS-D1967`).
+  const refuseTheirs = async ({ hosts, paths, redirects }) => {
+    const theirs = await ingress.heldBy('ssh', [...hosts, ...paths.map(p => p.host), ...redirects.map(r => r.host)])
+    if (theirs.length) throw new Error(doorRefusal('basecamp', theirs))
+  }
+
   const routes = {
     // snake_case in, camelCase inside. The bodies are basecamp's wire contract
     // — `app_id`, `timeout_s`, `keep_images` — and a route that passed one
@@ -323,13 +362,15 @@ export function createOutpostServer(config, {
     },
     // The route goes with the container: left behind, Caddy answers the app's
     // hostnames with a 502 from a port nothing holds. A redeploy's own stop
-    // takes it too, and its `/deploy` puts it back.
-    'POST /stop': async (body) => {
-      const stopped = await docker.stop({ appId: body.app_id })
+    // takes it too, and its `/deploy` puts it back. Stop and unroute are one
+    // link of the app's chain: a `/deploy` queued between them would have its
+    // new route taken.
+    'POST /stop': (body) => exclusive(body.app_id, async () => {
+      const stopped = await docker.stop({ appId: body.app_id, held: true })
       await syncExposed()
       const { removed } = await ingress.unroute({ appId: body.app_id })
       return { ...stopped, unrouted: removed }
-    },
+    }),
     'POST /health-check':  (body) => docker.healthCheck({ appId: body.app_id, port: body.port, path: body.path }),
 
     // Build-then-run, or run what it was told to. A `source.kind === 'git'`
@@ -374,11 +415,9 @@ export function createOutpostServer(config, {
       const secretRefs = secretRefsOf(body.secret_refs)
       const asked = body.swap ?? 'stop-first'
       checkSwap({ swap: asked, loopback: fronted, exposesPort: body.exposes_port === true, port, path: body.config?.healthCheck ?? null })
-      const routeTo = (to) => ingress.route({ appId, hosts, port: to, redirects, paths, noindex, removing })
       // Before the build: `fli deploy`'s install of this hostname keeps its own
       // database and key, and a release here would serve neither (`FJS-D1967`).
-      const theirs = await ingress.heldBy('ssh', [...hosts, ...paths.map(p => p.host), ...redirects.map(r => r.host)])
-      if (theirs.length) throw new Error(doorRefusal('basecamp', theirs))
+      await refuseTheirs({ hosts, paths, redirects })
       await ingress.checkDrop({ appId, hosts, redirects, paths, removing })
 
       // The build and the route are this app's too, not only the swap: a
@@ -390,7 +429,7 @@ export function createOutpostServer(config, {
         let built   = { digest: body.digest ?? null }
         const cache = body.rollback && releaseId ? await checkRollback({ appId, releaseId, image, digest: body.digest }) : null
         if (body.source?.kind === 'git' && body.source.repo && !body.digest)
-          built = await docker.build({ appId, source: body.source, image })
+          built = await docker.build({ appId, source: body.source, image, held: true })
 
         // `swap` is what the caller allows; the release's pivot decides whether
         // the old one can serve beside it (`FJS-D1838`). A rollback is asked
@@ -404,19 +443,24 @@ export function createOutpostServer(config, {
         // A release that dropped its last hostname drops its route too. The
         // live port is Docker's after a start-first, and a route dialing the
         // App's port before the new container holds it answers 502.
-        const routed = () => ingress.dialed({ appId })
-        let dialing = null
-        if (swap === 'stop-first') {
+        const routed  = () => ingress.dialed({ appId })
+        const around  = await routesAround(appId)
+        const routeTo = (to) => around.write(() => ingress.route({ appId, hosts, port: to, redirects, paths, noindex, removing }))
+        const pointAtLive = async () => {
           if (fronted || redirects.length) {
             // With no live container, the one container the route already dials
             // is the serving one: a start-first that died after its route moved
             // leaves it as `_next`, and a route written off it takes it down
             // before the swap can name it into place.
             const dialed = fronted ? await routed().catch(() => []) : []
-            dialing = fronted ? (await docker.published({ appId }).catch(() => null))?.port ?? (dialed.length === 1 ? dialed[0] : port) : port
-            await routeTo(dialing)
-          } else await ingress.withdraw({ appId, removing })
+            const at = fronted ? (await docker.published({ appId }).catch(() => null))?.port ?? (dialed.length === 1 ? dialed[0] : port) : port
+            await routeTo(at)
+            return at
+          }
+          await around.write(() => ingress.withdraw({ appId, removing }))
+          return null
         }
+        const dialing = swap === 'stop-first' ? await pointAtLive() : null
         const route = !fronted ? null
           : swap === 'start-first' ? routeTo
           : async (to) => { if (to !== dialing) await routeTo(to) }
@@ -443,6 +487,7 @@ export function createOutpostServer(config, {
             held:        true,
           })
         } catch (err) {
+          await around.putBack(err)
           await syncExposed()
           throw err
         }
@@ -510,19 +555,20 @@ export function createOutpostServer(config, {
         const noindex   = kept ? hostsOf(record.noindex) : []
         const fronted = kept ? hosts.length > 0 || paths.length > 0 : live.loopback
         if (kept && fronted && !port) throw refusal(`release ${target} was routed to hostnames and its record holds no port to route them to — revert from Basecamp`)
+        const around = await routesAround(appId)
         let dialing = null
-        let route   = fronted ? (to) => ingress.repoint({ appId, port: to }) : null
+        let route   = fronted ? (to) => around.write(() => ingress.repoint({ appId, port: to })) : null
         if (kept) {
           // A restored route moves the live host off, so the operator's own ask
           // states the drop that `route` would otherwise refuse (`FJS-D2045`).
           const removing = await ingress.dropping({ appId, hosts, redirects, paths })
-          const routeTo  = (to) => ingress.route({ appId, hosts, port: to, redirects, paths, noindex, removing })
+          const routeTo  = (to) => around.write(() => ingress.route({ appId, hosts, port: to, redirects, paths, noindex, removing }))
           const theirs   = await ingress.heldBy('ssh', [...hosts, ...paths.map(p => p.host), ...redirects.map(r => r.host)])
           if (theirs.length) throw refusal(doorRefusal('basecamp', theirs))
           if (fronted || redirects.length) {
             dialing = live.port ?? port
             await routeTo(dialing)
-          } else await ingress.withdraw({ appId, removing })
+          } else await around.write(() => ingress.withdraw({ appId, removing }))
           route = fronted ? async (to) => { if (to !== dialing) await routeTo(to) } : null
         }
         let started
@@ -543,6 +589,7 @@ export function createOutpostServer(config, {
             held:        true,
           })
         } catch (err) {
+          await around.putBack(err)
           await syncExposed()
           throw err
         }
@@ -584,34 +631,43 @@ export function createOutpostServer(config, {
       const removing  = removingOf(body.removing)
       const fronted   = hosts.length > 0 || paths.length > 0
       const routed    = fronted || redirects.length
-      // An inline app has no container: its hostnames go to the static origin,
-      // the way `/static/activate` routes them.
-      if (body.static) {
-        if (fronted && !config.staticPort) throw new Error('this machine serves no static origin (OUTPOST_STATIC_PORT=0), so nothing can route a hostname to these files')
-        if (routed) await ingress.route({ appId, hosts, port: config.staticPort, host: `${appId}.localhost`, redirects, paths, noindex, removing })
-        else await ingress.withdraw({ appId, removing })
-        return { hosts, paths, port: config.staticPort, rebind: null }
-      }
-      if (body.port != null) {
-        // A machine with no docker holds no container to collide with.
-        if (await docker.published({ appId }).catch(() => null)) throw new Error(`app ${appId} has a container on this machine and is routed to the port it published — send no port`)
-        const port = Number(body.port)
-        if (routed) await ingress.route({ appId, hosts, port, redirects, paths, noindex, removing })
-        else await ingress.withdraw({ appId, removing })
-        return { hosts, paths, port, rebind: null }
-      }
-      const live  = await docker.published({ appId })
-      if (fronted && !live) throw new Error(`no container for app ${appId} on this machine to route to — deploy it first`)
-      if (fronted && !live.port) throw new Error(`app ${appId}'s container publishes no port to route to — set the app's port and redeploy`)
+      // Mid stop-first the app has no container publishing a port, so this
+      // waits for the app's chain.
+      return exclusive(appId, async () => {
+        const push = async (to) => {
+          await refuseTheirs({ hosts, paths, redirects })
+          await ingress.route({ appId, hosts, redirects, paths, noindex, removing, ...to })
+        }
 
-      if (routed) await ingress.route({ appId, hosts, port: live?.port, redirects, paths, noindex, removing })
-      else await ingress.withdraw({ appId, removing })
+        // An inline app has no container: its hostnames go to the static origin,
+        // the way `/static/activate` routes them.
+        if (body.static) {
+          if (fronted && !config.staticPort) throw new Error('this machine serves no static origin (OUTPOST_STATIC_PORT=0), so nothing can route a hostname to these files')
+          if (routed) await push({ port: config.staticPort, host: `${appId}.localhost` })
+          else await ingress.withdraw({ appId, removing })
+          return { hosts, paths, port: config.staticPort, rebind: null }
+        }
+        if (body.port != null) {
+          // A machine with no docker holds no container to collide with.
+          if (await docker.published({ appId }).catch(() => null)) throw new Error(`app ${appId} has a container on this machine and is routed to the port it published — send no port`)
+          const port = Number(body.port)
+          if (routed) await push({ port })
+          else await ingress.withdraw({ appId, removing })
+          return { hosts, paths, port, rebind: null }
+        }
+        const live  = await docker.published({ appId })
+        if (fronted && !live) throw new Error(`no container for app ${appId} on this machine to route to — deploy it first`)
+        if (fronted && !live.port) throw new Error(`app ${appId}'s container publishes no port to route to — set the app's port and redeploy`)
 
-      const rebind = !live?.port ? null
-        : fronted && !live.loopback ? `port ${live.port} still answers off this machine, around Caddy, until the next release binds it to loopback`
-        : !fronted && live.loopback ? `port ${live.port} is bound to loopback with no route in front of it, so nothing reaches the app until the next release`
-        : null
-      return { hosts, paths, port: live?.port ?? null, rebind }
+        if (routed) await push({ port: live?.port })
+        else await ingress.withdraw({ appId, removing })
+
+        const rebind = !live?.port ? null
+          : fronted && !live.loopback ? `port ${live.port} still answers off this machine, around Caddy, until the next release binds it to loopback`
+          : !fronted && live.loopback ? `port ${live.port} is bound to loopback with no route in front of it, so nothing reaches the app until the next release`
+          : null
+        return { hosts, paths, port: live?.port ?? null, rebind }
+      })
     },
 
     // Two callers, two shapes: `fleet.engine.ts` sends a recipe as `command`,
@@ -665,9 +721,10 @@ export function createOutpostServer(config, {
       const paths     = pathsOf(body.paths)
       const noindex   = hostsOf(body.noindex)
       if ((hosts.length || paths.length) && !config.staticPort) throw new Error('this machine serves no static origin (OUTPOST_STATIC_PORT=0), so nothing can route a hostname to these files')
-      if (hosts.length || paths.length || redirects.length)
+      if (hosts.length || paths.length || redirects.length) {
+        await refuseTheirs({ hosts, paths, redirects })
         await ingress.route({ appId: body.app_id, hosts, port: config.staticPort, host: `${body.app_id}.localhost`, redirects, paths, noindex, removing: removingOf(body.removing) })
-      else if (body.hosts || body.redirects || body.paths) await ingress.withdraw({ appId: body.app_id, removing: removingOf(body.removing) })
+      } else if (body.hosts || body.redirects || body.paths) await ingress.withdraw({ appId: body.app_id, removing: removingOf(body.removing) })
       return { ...await statics.activate({ appId: body.app_id, slug: body.slug, digest: body.digest }), hosts, paths }
     },
     'POST /static/health':   (body) => statics.healthCheck({ appId: body.app_id, digest: body.digest }),
@@ -690,7 +747,8 @@ export function createOutpostServer(config, {
     'POST /certs/drop':    (body) => ingress.dropCert({ id: body.id }),
 
     'POST /system/prune':  (body) => inspector.prune({ targets: body.targets, keepImages: body.keep_images })
-      .then(async result => ({ ...result, usage: await inspector.disk() })),
+      // A disk reading that fails must not lose the answer of what was removed.
+      .then(async result => ({ ...result, usage: await inspector.disk().catch(() => undefined) })),
     'POST /volumes/prune': (body) => inspector.pruneVolumes(body.names ?? []),
     // The patch run's two steps (`IDEAS/server-posture.md` Phase 5). Neither
     // reads the body: the argv is the inspector's own.
@@ -715,25 +773,34 @@ export function createOutpostServer(config, {
     // Studio over a staged replica (`IDEAS/basecamp-studio.md` 2.1): the image
     // is asked first, so an old one is refused before a byte is downloaded.
     // The session is held here; its id is what 2.2's relay names.
-    'POST /studio/open': async (body) => {
-      const { ref } = await docker.studioReady({ appId: body.app_id, image: body.image, digest: body.digest })
-      const staged = await replicator.stage({ appId: body.app_id, replica: body.replica, databases: body.databases })
-      let opened
-      try { opened = await docker.openStudio({ appId: body.app_id, dir: staged.dir, ref }) }
-      catch (err) { await replicator.unstage(staged.dir); throw err }
-      // `openStudio` already removed the last one's container.
-      const last = studios.get(body.app_id)
-      if (last) { retire(last, 'Studio was opened again for this App'); await replicator.unstage(last.dir) }
-      const session = {
-        studio_id: randomBytes(16).toString('hex'), app_id: body.app_id, dir: staged.dir, ...opened,
-        expires_at: new Date(Date.now() + studioLimits.capMs).toISOString(),
-      }
-      studios.set(body.app_id, session)
-      session.cap = setTimeout(() => endStudio(session, `reached its ${Math.round(studioLimits.capMs / 60_000)}-minute cap`), studioLimits.capMs)
-      session.cap.unref?.()
-      touch(session)
-      return { studio_id: session.studio_id, expires_at: session.expires_at, databases: staged.databases }
-    },
+    // One open at a time per App, or two would each set a session over the
+    // other and leave its copy staged.
+    'POST /studio/open': (body) => docker.exclusive(`${body.app_id}#studio-open`, async () => {
+        const { ref } = await docker.studioReady({ appId: body.app_id, image: body.image, digest: body.digest })
+        const staged = await replicator.stage({ appId: body.app_id, replica: body.replica, databases: body.databases })
+        let opened
+        try { opened = await docker.openStudio({ appId: body.app_id, dir: staged.dir, ref }) }
+        catch (err) {
+          await replicator.unstage(staged.dir)
+          // `openStudio` removes the last container before it starts the next,
+          // so the old session has nothing left to relay to.
+          const gone = studios.get(body.app_id)
+          if (gone) await endStudio(gone, 'opening Studio again failed')
+          throw err
+        }
+        // `openStudio` already removed the last one's container.
+        const last = studios.get(body.app_id)
+        if (last) { retire(last, 'Studio was opened again for this App'); await replicator.unstage(last.dir) }
+        const session = {
+          studio_id: randomBytes(16).toString('hex'), app_id: body.app_id, dir: staged.dir, ...opened,
+          expires_at: new Date(Date.now() + studioLimits.capMs).toISOString(),
+        }
+        studios.set(body.app_id, session)
+        session.cap = setTimeout(() => endStudio(session, `reached its ${Math.round(studioLimits.capMs / 60_000)}-minute cap`), studioLimits.capMs)
+        session.cap.unref?.()
+        touch(session)
+        return { studio_id: session.studio_id, expires_at: session.expires_at, databases: staged.databases }
+    }),
     // A relayed request answered as text: Studio serves JSON, its page and its
     // stylesheet. Whatever Studio answers, a 403 included, is the answer.
     'POST /studio/relay': async (body) => {

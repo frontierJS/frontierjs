@@ -27,7 +27,7 @@ const APP_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
  * @param {Record<string, string>} [secretRefs]
  */
 export function scrubbed(config = {}, secretRefs = {}) {
-  const env = Object.fromEntries(Object.entries(config.env ?? {}).filter(([key]) => !(key in secretRefs)))
+  const env = Object.fromEntries(Object.entries(config.env ?? {}).filter(([key]) => !Object.hasOwn(secretRefs, key)))
   return { ...config, env }
 }
 

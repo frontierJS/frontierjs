@@ -100,12 +100,15 @@ export function createReporter(config, {
 
   return {
     async heartbeat() {
+      // Side by side: each waits out a hung daemon, and one after the other
+      // the beat would pay for both.
+      const [felt, layers] = await Promise.all([health(), runtime()])
       return post(`/servers/${config.serverId}`, 'heartbeat', {
         outpost_version: config.version,
         outpost_url:     config.publicUrl,
-        health:          await health(),
+        health:          felt,
         ...deployKeys(),
-        ...(await runtime()),
+        ...layers,
         // Every heartbeat, so a stopped unit or a stalled bucket shows as lag
         // within one interval rather than at the next posture report.
         ...(replicator ? { replication: await replicator.status() } : {}),

@@ -6070,7 +6070,7 @@ describe('the Caddy admin client opens a connection per call', () => {
 
   test('a reset that keeps coming is thrown with the address', async () => {
     const ingress = createIngress({ admin: 'http://caddy', fetch: async () => { throw reset() } })
-    expect((await ingress.routes()).said).toContain('http://caddy did not answer: ECONNRESET')
+    await expect(ingress.routes()).rejects.toThrow('http://caddy did not answer: ECONNRESET')
   })
 
   test('two calls reach the admin API on two connections', async () => {
@@ -6552,7 +6552,7 @@ describe('a revert with Basecamp down (FJS-D2231)', () => {
       dropping: async ({ hosts }) => live.filter(h => !hosts.includes(h)),
       heldBy: async () => [],
       route: note('route'), repoint: note('repoint'), withdraw: note('withdraw'),
-      dialed: async () => [],
+      dialed: async () => [], ownRoutes: async () => [], restore: note('restore'),
     }
   }
   const routed = (hosts) => [

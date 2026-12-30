@@ -106,11 +106,13 @@ export function createSwap({ run, health, find }?: {
      * a `_next` serving; without it no `_next` is taken for one. `pivot` is
      * this release's verdict and `copies` `{ volume, image }`: a `contract` or
      * `unknown` that started and failed health restores the exact copy or stays
-     * down, and a rollback, whose migrations are recorded, states no pivot. Answers
-     * `{ containerId }`; throws the put-back's error, with `restored`, `none`
-     * and `stayedDown`, otherwise.
+     * down, and a rollback, whose migrations are recorded, states no pivot.
+     * `stayedDown` says an earlier release left `_replaced` stopped that way, and
+     * no failure of this one starts it. Answers `{ containerId }`; throws the
+     * put-back's error, with `restored`, `none` and `stayedDown`, otherwise, or
+     * one with `serving` when the new container is the one left running.
      */
-    stopFirst({ name, argv, opts, before, port, path, route, routed, pivot, copies }: {
+    stopFirst({ name, argv, opts, before, port, path, route, routed, pivot, copies, stayedDown }: {
         name: any;
         argv: any;
         opts: any;
@@ -121,6 +123,7 @@ export function createSwap({ run, health, find }?: {
         routed?: any;
         pivot?: any;
         copies?: any;
+        stayedDown?: boolean;
     }): Promise<{
         containerId: string;
     }>;

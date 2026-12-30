@@ -43,10 +43,13 @@ const LOGGED_ROUTE = /^fjs-(?!.*-(?:redirects|path-\d+)$)(.+)$/
 
 /** Requests per app over the last day, off each route's access log. A route
  *  with no log yet is left out, not counted as zero. */
-async function trafficOf(routes, analytics, now) {
+export async function trafficOf(routes, analytics, now) {
+  // Routes nobody could read are unknown traffic, never an empty list.
+  if (routes?.error) return { error: routes.error }
+  if (routes?.caddy === false) return { error: routes.said }
   const from = new Date(now - 86_400_000).toISOString()
   const out  = []
-  for (const r of routes?.routes ?? []) {
+  for (const r of routes.routes) {
     const app = LOGGED_ROUTE.exec(r.id ?? '')?.[1]
     if (!app) continue
     const report = await analytics.report({ routeId: r.id, from }).catch(() => null)

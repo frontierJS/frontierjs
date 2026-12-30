@@ -347,6 +347,8 @@ const buildOutpost = (signingKey) => createOutpostServer(
       withdraw:  async () => ({ removed: false }),
       checkDrop: async () => {},
       heldBy:    async () => [],
+      ownRoutes: async () => [],
+      restore:   async () => ({ restored: false }),
       dialed:  async ({ appId }) => {
         const last = outpostSaw.routed.findLast(r => r.appId === appId)
         return last?.port != null ? [last.port] : []
