@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-stripe",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Stripe over @frontierjs/conduit — payment intents, refunds, Checkout, Connect, and the webhook signature.",
   "type": "module",
   "license": "MIT",

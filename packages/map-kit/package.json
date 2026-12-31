@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/map-kit",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "A map FrontierJS draws itself: pure web-mercator projection, tiles and fit, then an SVG map rendered by Mesa",
   "type": "module",
   "sideEffects": false,

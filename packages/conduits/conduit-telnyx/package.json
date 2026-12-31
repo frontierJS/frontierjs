@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-telnyx",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Telnyx messaging over @frontierjs/conduit — send SMS/MMS, E.164, STOP/HELP classification, Ed25519 webhooks.",
   "type": "module",
   "license": "MIT",

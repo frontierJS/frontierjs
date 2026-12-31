@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-google",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Google products reached with a project credential over @frontierjs/conduit — Maps Platform (Places New, Routes, Geocoding) and Firebase Cloud Messaging (service-account token, HTTP v1 send).",
   "type": "module",
   "license": "MIT",

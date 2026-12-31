@@ -127,25 +127,25 @@ indent_style = tab
 // MINOR — and `test/app-config.test.js` fails the day it does.
 
 export const FJS_PACKAGES = {
-  '@frontierjs/junction':       '0.1.23',
-  '@frontierjs/sierra':         '0.1.23',
-  '@frontierjs/mesa':           '0.1.22',
-  '@frontierjs/litestone':      '1.1.30',
+  '@frontierjs/junction':       '0.1.24',
+  '@frontierjs/sierra':         '0.1.24',
+  '@frontierjs/mesa':           '0.1.24',
+  '@frontierjs/litestone':      '1.1.31',
   '@frontierjs/css':            '0.16.18',
-  '@frontierjs/ui':             '0.1.20',
-  '@frontierjs/auth':           '1.0.21',
-  '@frontierjs/conduit':        '0.1.15',
-  '@frontierjs/caravan':        '0.1.15',
+  '@frontierjs/ui':             '0.1.21',
+  '@frontierjs/auth':           '1.0.22',
+  '@frontierjs/conduit':        '0.1.16',
+  '@frontierjs/caravan':        '0.1.16',
   '@frontierjs/notifications':  '0.1.14',
-  '@frontierjs/jetty':          '0.0.16',
-  '@frontierjs/toolbelt':       '0.1.21',
+  '@frontierjs/jetty':          '0.0.17',
+  '@frontierjs/toolbelt':       '0.1.22',
 }
 
 // The Vite every UI surface builds with; jetty's peer range is the narrower one.
 export const VITE_VERSION = '^8.4.6'
 
 export const APP_DEV_DEPS = {
-  '@frontierjs/cli':    '0.1.25',
+  '@frontierjs/cli':    '0.1.26',
   '@frontierjs/config': '0.1.7',
   '@frontierjs/testing': '0.1.14',
   '@biomejs/biome':     '^2.5.0',
@@ -158,9 +158,9 @@ export const APP_DEV_DEPS = {
 // npm for a version only the host serves, and the install stops. Exact, so
 // `ws:pub` raises it with the rest.
 export const FJS_TRANSITIVE = {
-  '@frontierjs/claude':            '0.0.5',
-  '@frontierjs/conduit-anthropic': '0.0.5',
-  '@frontierjs/outpost':           '0.1.22',
+  '@frontierjs/claude':            '0.0.6',
+  '@frontierjs/conduit-anthropic': '0.0.6',
+  '@frontierjs/outpost':           '0.1.23',
 }
 
 // ─── tsconfig.json ────────────────────────────────────────────────────────────

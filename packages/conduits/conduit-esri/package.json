@@ -1,6 +1,6 @@
 {
   "name": "@frontierjs/conduit-esri",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Aerial imagery tiles over @frontierjs/conduit — Esri World Imagery under a per-account key, and USGS NAIP with none.",
   "type": "module",
   "license": "MIT",
