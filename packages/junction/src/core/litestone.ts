@@ -3247,10 +3247,9 @@ export async function storedForGrading(
     // The row as stored, whatever a plain read leaves out: a template, a
     // soft-deleted row and an expired one are each announced by the write
     // that made them so.
-    // A re-read that throws found no row either, and is no reason to ask the copy instead.
     const row   = await Promise.resolve(tableFor(db.asSystem(), accessor)?.findFirst?.({
       where, withDeleted: true, withTemplates: true, withExpired: true,
-    })).catch(() => null) as Record<string, unknown> | null
+    })).catch(() => null) as Record<string, unknown> | null   // a re-read that throws found no row either, and is no reason to ask the copy instead
     if (!row) return verdictReadsMissing(client, accessor, payload) ? UNDECIDABLE : null
 
     const defsKey  = resolveDefsKey(await _deriveJsonSchema(client) as never, accessor, db.$schema)

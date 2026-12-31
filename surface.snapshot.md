@@ -28,7 +28,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 ```
 36 package(s) · 5384 source file(s) read
 407 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2158 value export(s), 785 reached by nothing outside, 234 emitted
+2159 value export(s), 786 reached by nothing outside, 234 emitted
 635 type export(s), 439 reached by nothing outside
 ```
 
@@ -36,7 +36,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `mesa` | 34 | 4 | 406 | 143 | 105 | 0 | 0 |
 | `litestone` | 41 | 5 | 291 | 141 | 37 | 1 | 1 |
-| `junction` | 28 | 3 | 295 | 120 | 18 | 285 | 219 |
+| `junction` | 28 | 3 | 296 | 121 | 18 | 285 | 219 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `toolbelt` | 98 | 1 | 366 | 42 | 16 | 0 | 0 |
@@ -241,13 +241,13 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/junction`
 
-`packages/junction` · 28 entry point(s) · 295 value, 285 type export(s)
+`packages/junction` · 28 entry point(s) · 296 value, 285 type export(s)
 
 **Entries imported by nothing outside (3):** `./cache` `./otlp` `./webhooks`
 
 **Entries not source (3, not graded):** `./outbox.lite` `./backfill.lite` `./metrics.lite`
 
-**Unreached values (120):** `accessorIfModel` `announcementPayload` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `platformMethodFindings` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `storedForGrading` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `traceIdOf` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
+**Unreached values (121):** `accessorIfModel` `announcementPayload` `assertAuditModel` `assertBackfillField` `AuthClient` `autoloadServices` `autoSort` `backfillSchemaFragment` `bodyLimit` `BULK_FAILURES` `CacheValueError` `checkPrincipalSetting` `checkUnknownKeys` `clampCols` `clampRows` `collectMethodInputs` `collectMethodOutputs` `collectMetrics` `combineOrigins` `COMMITMENT_SWEEP_JOB` `consoleWriter` `createCaptureMailer` `createChannelManager` `createEventBus` `createLitestoneBase` `createLogMailer` `createMemoryCache` `createSchema` `createSmtpMailer` `createSqliteCache` `createStats` `cronMatcher` `currentCall` `customMethodNames` `dataRealmFacts` `declaredTransitionMethods` `declaresNoSoftDelete` `decodeValue` `defaultCsp` `deriveModelName` `describeDataRealm` `describedOf` `describePrincipalRealm` `encodeValue` `extractIP` `fetchPublicText` `generateEnvExample` `inAfterCommitDrain` `installLogContext` `installMadeAt` `installQueryTelemetry` `isCrudGatedMethod` `isCustomMethod` `isDeclaredTransition` `isDerivedHook` `isFrameHook` `isServiceResult` `jsonResponse` `jsonSchemaToJunctionSchema` `JunctionClient` `liftReservedQuery` `loadServiceFile` `logTiming` `markDerived` `markFrameHook` `mergeHookMaps` `methodEntryName` `methodGateBasis` `mirrorClaimFor` `multiWriter` `nextDelayMs` `noopLogger` `outboxSchemaFragment` `parseAggregate` `parseCookies` `parseListQuery` `parseQuery` `partitionBulk` `PaymentRequired` `platformMethodFindings` `printEnvExample` `PROBLEM_MEDIA_TYPE` `PublicFetchError` `READ_ONLY_METHODS` `readGateLevel` `readReplyTag` `redirectResponse` `refuseStream` `registerAuditMetrics` `renderPrometheus` `replyAddress` `requiredScope` `resetAnnouncementWarnings` `resetReservedQueryChecks` `resolveAccessor` `resolveDefsKey` `resolveMethodSelection` `resolvePipelines` `resolveRawCaller` `resolverClaimsFor` `ResultShapeError` `runPipeline` `serializeHookMap` `serveStatic` `SERVICE_OPTION_KEYS` `SERVICE_RUNTIME_KEYS` `ServiceProxy` `ServiceRegistry` `shellArgv` `splitAddress` `storedForGrading` `TENANT_CLIENT_OBSERVERS` `TENANT_REGISTRY` `tenantClaimGuard` `traceIdOf` `UNDECIDABLE` `unknownKeys` `validateInput` `watchFilterReads` `withTenantDb` `WRITE_VERBS`
 
 **Emitted (18):** `allowedMethodNames` `appJsonSchema` `applyClaims` `assertContentId` `assertMailbox` `AUDIT_ACTOR_KINDS` `createSqliteWebhookStore` `describeShape` `describeStream` `fireDue` `generateOpenAPI` `heldClaims` `LOCAL_PART_MAX` `otlp` `serviceMethodNames` `SUBSCRIPTION_PATH` `toBulkFailure` `withoutRelations`
 

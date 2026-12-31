@@ -10,7 +10,7 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **14 of 229**.
+Graded: **14 of 230**.
 
 ## data — 4 of 86
 
@@ -150,7 +150,7 @@ Graded: **14 of 229**.
 | ↳ A sort key carries WHERE ITS NULLS SIT, and a cursor compares against that | **none** |
 | ↳ `buildCursorWhere` never answers `''` when it was given a cursor. | **none** |
 
-## api — 6 of 81
+## api — 6 of 82
 
 ### `ctx` and the call
 
@@ -219,6 +219,7 @@ Graded: **14 of 229**.
 | Never call `ws.send()` directly. | **none** |
 | `app.ws` is the raw door: no `connected`, no `{type:'error'}`, a refused frame closes `1008`, and the path takes `apiPrefix` | **none** |
 | A `removed` frame goes only to a reader the row's BEFORE-image admitted | **none** |
+| A frame is graded on the STORED row, template, soft-deleted or expired alike; a hard-deleted row whose copy lacks a column the read rule reads is sent to nobody | **none** |
 | An upgrade carrying an Origin is 403 unless the csrf list names it or its host is `Host` | **none** |
 
 ### Secrets and the log line

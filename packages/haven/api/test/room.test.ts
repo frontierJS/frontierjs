@@ -98,7 +98,7 @@ describe('two members in the square', () => {
     move(s, square.id, 4, 7)
     const line = await say(s, square.id, 'hi all')
     expect(line).toMatchObject({ type: 'service_result' })
-    await sleep(150)
+    for (let i = 0; i < 200 && !(events(a, 'messages created').length && events(a, 'presence:update').length); i++) await sleep(5)
 
     const moved = events(a, 'presence:update').map(f => f.data)
     expect(moved).toContainEqual(expect.objectContaining({ channelId: roomChannelName(square.id), meta: { x: 4, y: 7 } }))
