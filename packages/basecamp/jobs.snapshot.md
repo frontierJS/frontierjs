@@ -61,10 +61,11 @@ it re-resolved when it runs. Survives a restart.
 | `server:provision` | `fleet` | on dispatch | — | 1 | default | **none** |
 | `site:ask` | `site` | on dispatch | — | 1 | default | 720000ms |
 | `site:preview` | `site` | on dispatch | — | 1 | default | 5400000ms |
-| `site:publish` | `site` | on dispatch | — | 1 | default | 2100000ms |
+| `site:publish` | `site` | on dispatch | — | 3 | default | 2100000ms |
+| `site:scheduled` | `site` | on dispatch | — | 3 | 5000, 30000 | 300000ms |
 | `weekly-digest` | `default` | `0 9 * * 1` | — | 3 | default | **none** |
 
-39 handler(s), 14 of them on a clock.
+40 handler(s), 14 of them on a clock.
 
 **14 with no timeout.** Absent means no bound, honestly — but a
 handler that never settles holds its slot for the life of the process, and on a

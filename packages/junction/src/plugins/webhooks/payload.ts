@@ -210,7 +210,12 @@ export async function tenantOfEvent(
   try {
     const stored = await storedRow(client, accessor, Object.fromEntries(key.map(k => [k, row[k]])))
     return await tenantAlong(client, accessor, { ...row, ...stored }, path)
-  } catch { return null }
+  } catch (err) {
+    // Null rather than the scope: a guess hands one tenant's event to another.
+    sayOnce(`tenant:${event}`, `[webhooks] the tenant of '${event}' could not be read, so only registrations ` +
+      `made in no tenant receive it: ${(err as Error)?.message ?? err}`)
+    return null
+  }
 }
 
 const asTenant = (value: unknown): string | null => value == null ? null : String(value)
@@ -269,6 +274,7 @@ export async function boundaryOf(
     // The pool may evict a client nobody holds while a row is being graded.
     return { db, tenant, release: registry.retain?.(tenant) ?? (() => {}) }
   } catch (err) {
+    // Whatever stopped it, there is no database to grade against: refused, and said.
     return refuseEvent(event, `the database of tenant '${tenant}' could not be opened: ${(err as Error)?.message ?? err}`)
   }
 }
@@ -424,6 +430,7 @@ export async function mayStillRead(app: RecheckApp, args: {
       } finally { boundary.release() }
     })
   } catch (err) {
+    // Fails closed, and `unanswered` keeps the retry ladder going.
     return { send: false, unanswered: true, reason: `access could not be checked: ${(err as Error)?.message ?? err}` }
   }
 }

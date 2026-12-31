@@ -655,8 +655,8 @@ name when it declares none.
 
 ### `drafts` · model `drafts`
 
-- **methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
-- **custom methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
+- **methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `post`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `schedule`, `unschedule`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
+- **custom methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `post`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `schedule`, `unschedule`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
 - **who may call** —
   - `sites` — standing 1 or above — declared `gate: 1`
   - `site` — standing 1 or above — declared `gate: 1`
@@ -664,6 +664,7 @@ name when it declares none.
   - `files` — standing 1 or above — declared `gate: 1`
   - `read` — standing 1 or above — declared `gate: 1`
   - `open` — standing 1 or above — declared `gate: 1`
+  - `post` — standing 1 or above — declared `gate: 1`
   - `save` — standing 1 or above — declared `gate: 1`
   - `arrange` — standing 1 or above — declared `gate: 1`
   - `photo` — standing 1 or above — declared `gate: 1`
@@ -674,6 +675,8 @@ name when it declares none.
   - `undo` — standing 1 or above — declared `gate: 1`
   - `ready` — standing 1 or above — declared `gate: 1`
   - `publish` — standing 1 or above — declared `gate: 1`
+  - `schedule` — standing 1 or above — declared `gate: 1`
+  - `unschedule` — standing 1 or above — declared `gate: 1`
   - `firstRelease` — standing 5 or above — declared `gate: 5`
   - `history` — standing 1 or above — declared `gate: 1`
   - `revert` — standing 1 or above — declared `gate: 1`

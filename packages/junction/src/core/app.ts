@@ -2635,7 +2635,9 @@ export function createApp(opts: AppOptions = {}): App {
         // A port in use would otherwise reject start() with every worker and
         // pool the plugins opened still running. A failed boot unwinds itself,
         // since only it knows which plugins got that far.
-        if (pluginsBooted) await app.stop().catch(e => logger.error('[App] shutdown after a failed start failed', e as Error))
+        if (pluginsBooted) await app.stop().catch(e => { // logged, not thrown: the caller needs the error that failed the start
+          logger.error('[App] shutdown after a failed start failed', e as Error)
+        })
         throw err
       }
       if (phase.name === 'boot-plugins') pluginsBooted = true

@@ -952,6 +952,13 @@ export function webhooks(opts: WebhookOptions): Plugin {
         await recordResult(registration, delivery, await attemptDelivery(registration, delivery, targets))
       }
 
+      // An attempt that THREW wrote no outcome, so nothing in the table says why.
+      // The row is still due and the clock takes it again, a second send of a
+      // delivery the partner may already hold.
+      function unrecorded(delivery: WebhookDelivery, err: unknown): void {
+        app.logger.error(`[webhooks] delivery ${delivery.id} of '${delivery.event}' recorded no outcome, so it will be retried — ${(err as Error)?.message ?? String(err)}`)
+      }
+
       /** Every attempt after the first, whoever asked for it: the clock, a person, or a restart. */
       async function retryDelivery(
         registration: WebhookRegistration,
@@ -1076,7 +1083,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
 
           try {
             const delivery = await store.createDelivery(reg.id, eventName, answer.payload, from)
-            attempts.push(attemptAndRecord(reg, delivery).catch(() => {}))
+            attempts.push(attemptAndRecord(reg, delivery).catch(err => unrecorded(delivery, err)))
           } catch (err) {
             app.events.emit('webhook:error', { event: eventName, error: err })
           }
@@ -1123,7 +1130,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
               regCache.set(delivery.webhookId, reg)
             }
             if (!reg || !reg.active) continue
-            retryDelivery(reg, delivery).catch(() => {})
+            retryDelivery(reg, delivery).catch(err => unrecorded(delivery, err))
           }
         }
       )

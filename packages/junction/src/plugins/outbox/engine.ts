@@ -148,6 +148,7 @@ function kickRelay(ctx: ServiceContext): void {
   const relay = ctx.app.outbox as OutboxRelay
   // The call's own client, so the pass is one query and not a tenant walk.
   void relay.deliver({ db: callDb(ctx), tenant: ctx.locals?.tenantId ?? null }).catch((err: unknown) => {
+    // Best-effort: the row is committed, and the relay's timer finds it.
     ctx.app.logger?.error?.('[Junction] outbox delivery kick failed', {
       service: ctx.service,
       method:  String(ctx.method),

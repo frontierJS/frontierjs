@@ -26,10 +26,10 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-40 package(s) · 5455 source file(s) read
+40 package(s) · 5457 source file(s) read
 419 entry point(s), 44 imported by nothing outside their package, 16 emitted
-2163 value export(s), 798 reached by nothing outside, 235 emitted
-638 type export(s), 437 reached by nothing outside
+2164 value export(s), 799 reached by nothing outside, 235 emitted
+643 type export(s), 441 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
@@ -39,7 +39,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `junction` | 28 | 3 | 300 | 124 | 18 | 287 | 220 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
-| `site-kit` | 17 | 11 | 62 | 32 | 6 | 35 | 20 |
+| `site-kit` | 17 | 11 | 63 | 33 | 6 | 40 | 24 |
 | `toolbelt` | 98 | 1 | 366 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 35 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
@@ -419,7 +419,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 17 entry point(s) · 62 value, 35 type export(s)
+`packages/site-kit` · 17 entry point(s) · 63 value, 40 type export(s)
 
 **Entries imported by nothing outside (11):** `./tel` `./fill-href` `./editable` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./screens/*.mesa` `./server/cloudflare` `./server/docker`
 
@@ -427,11 +427,11 @@ Every entry is imported and every name reached.
 
 **Entries not source (2, not graded):** `./schema.lite` `./package.json`
 
-**Unreached values (32):** `applyEdit` `applyPhoto` `arrangeCollection` `boxImage` `byOrder` `changeRefusal` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `collectionOf` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `LOCKED_KEYS` `lockedKeysChanged` `makePage` `mediaFolder` `mergeRules` `pathRefusal` `photoName` `photoOf` `progressOf` `redirectRules` `repoUrl` `siteCredential` `siteModels` `svgRefusal` `TRAILING_SLASH` `withSchema`
+**Unreached values (33):** `applyEdit` `applyPhoto` `arrangeCollection` `boxImage` `byOrder` `changeRefusal` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `collectionOf` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `LOCKED_KEYS` `lockedKeysChanged` `makePage` `mediaFolder` `mergeRules` `pathRefusal` `photoName` `photoOf` `postFrom` `progressOf` `redirectRules` `repoUrl` `siteCredential` `siteModels` `svgRefusal` `TRAILING_SLASH` `withSchema`
 
 **Emitted (6):** `MARKER_FILE` `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
 
-**Unreached types (20):** `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DockerBox` `DockerBoxOptions` `DraftWaiting` `GitCredential` `GitLogin` `GitSite` `Previewed` `ReleaseEnd` `RepositoryCheck` `SiteCloudflare` `SiteDb` `SiteDraftsOptions` `SiteModels` `SiteModelsOptions` `SiteRow` `SiteTable`
+**Unreached types (24):** `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DockerBox` `DockerBoxOptions` `DraftWaiting` `GitCredential` `GitLogin` `GitSite` `Previewed` `ReleaseEnd` `RepositoryCheck` `ScheduleFailed` `ScheduleHeld` `Schedules` `ScheduleState` `SiteCloudflare` `SiteDb` `SiteDraftsOptions` `SiteModels` `SiteModelsOptions` `SiteRow` `SiteTable`
 
 ## `@frontierjs/testing`
 

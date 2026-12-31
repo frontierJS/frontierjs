@@ -1022,6 +1022,7 @@ export async function sendMailBatch(
           try {
             session = await openSession(config)
           } catch (openErr) {
+            // Any failure to reconnect is the answer for every message left.
             failRest('session lost after a timeout', openErr)
             break
           }

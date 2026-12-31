@@ -73,6 +73,22 @@ test('a test ping left pending is never sent later, and a failed due row still i
   expect((await store.pendingRetries(Date.now(), 100, LIMIT)).map(d => d.id)).toEqual([failed.id])
 })
 
+test('a send whose outcome could not be stored is logged, and its row is still due', async () => {
+  const rx    = receiver()
+  const store = createSqliteWebhookStore(new Database(':memory:'))
+  await store.register(rx.url, ['x:y'], 's', null)
+  store.updateDelivery = async () => { throw new Error('disk full') }
+  const app   = await makeApp({ store })
+  const said: string[] = []
+  app.logger.error = (message: string) => { said.push(message) }
+  try {
+    await app.webhooks.deliver('x:y', { id: 1 })
+    const row = (await store.pendingRetries(Date.now() + HOUR, 100, LIMIT))[0]
+    expect(rx.hits()).toBe(1)
+    expect(said).toEqual([`[webhooks] delivery ${row.id} of 'x:y' recorded no outcome, so it will be retried — disk full`])
+  } finally { await app.stop(); rx.stop() }
+})
+
 // ─── a receiver that is not ready ─────────────────────────────────────────
 
 async function delivered(receive: () => string) {

@@ -456,6 +456,7 @@ async function dueInZones(
       const zone = await zoneIn(opt, id)
       tenantsByZone.set(zone, (tenantsByZone.get(zone) ?? new Set()).add(id))
     } catch (err) {
+      // One tenant's bad zone must not hold back every other tenant's rows.
       warnZone(id, err)
     }
   }
@@ -465,6 +466,7 @@ async function dueInZones(
     try {
       out.push(...(await inZone(zone)).filter(({ row }) => tenants.has(row.tenant ?? null)))
     } catch (err) {
+      // As above: these tenants' rows wait, and the other zones' still fire.
       warnZone([...tenants].join(', '), err)
     }
   }

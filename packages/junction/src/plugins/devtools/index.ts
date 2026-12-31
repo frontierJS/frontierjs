@@ -126,6 +126,7 @@ function _redactDeep(value: unknown, fields: string[]): unknown {
     const text = JSON.stringify(value, (k, v) => fields.includes(k.toLowerCase()) ? '***' : v)
     return text === undefined ? undefined : JSON.parse(text)
   } catch {
+    // A cycle, a BigInt or a throwing toJSON: the console shows the marker.
     return '[unserializable]'
   }
 }

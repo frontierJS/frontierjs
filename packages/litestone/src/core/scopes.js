@@ -174,7 +174,6 @@ export function makeScopes(/** @type {any} */ deps) {
   // is named; the scope is one more AND conjunct.
   const narrowWhere = (scope, where) => (!scope ? where : !where ? scope
     : { ...where, AND: [...[where.AND ?? []].flat(), scope] })
-  const andWhere = (a, b) => (!a ? b : !b ? a : { AND: [a, b] })
 
   // ── buildScopedAccessor ───────────────────────────────────────────────────
   // Given a real table accessor and a stack of scope defs, build a callable
