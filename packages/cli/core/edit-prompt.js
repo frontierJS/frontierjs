@@ -1,8 +1,8 @@
-// ─── edit-prompt.js — what the Vite ask panel and a site edit say to Claude ──
+// ─── edit-prompt.js — what the Vite ask panel says to Claude ─────────────
 //
 // The rules, the chips (kinds, scopes, efforts) and the prompts for a change
-// asked of picked elements on a page, or of a site's content by its owner
-// (`basecamp`'s site edit). `@frontierjs/claude` owns how the session is started
+// asked of picked elements on a page. A site owner's ask is site-kit's
+// (`server/ask-prompt.ts`). `@frontierjs/claude` owns how the session is started
 // and reads none of this.
 
 import { ASK_EFFORT } from '@frontierjs/claude'
@@ -38,46 +38,6 @@ export const EDIT_KINDS = {
   layout:   { says: 'arrangement and size: markup structure and layout classes. Leave the data and the behavior alone.', guides: ['css', 'ui', 'mesa'], effort: 'high' },
   behavior: { says: 'what it does: event handlers and script. Keep how it looks.', guides: ['mesa', 'sierra', 'junction'], effort: 'high' },
   data:     { says: 'what it shows: which fields, records, order or filter. Reach the data through the resource the page already reads.', guides: ['sierra', 'junction', 'litestone'], effort: 'high' },
-}
-
-// A site owner's ask (`IDEAS/owner-editing.md` Phase 4, `FJS-D1242`): basecamp
-// runs `askArgv({ edit })` scoped to a copy of the draft's `content/`, so the
-// tools hold the scope and these sentences only say why. The owner reads the
-// reply, not a developer. `locked` is site-kit's `LOCKED_KEYS`, passed in, since
-// this package does not depend on site-kit; the grade after the run refuses
-// what these words fail to stop.
-export const CONTENT_RULES = [
-  'I own this website and asked for a change to its words. Its content is the markdown under content/: each file is a page, a block of a page or an item of a collection, with its front matter between the --- lines and its prose after them.',
-  'Make the change with the Edit tool. Use Write only to add a new file beside ones like it, such as a new item in a collection. You may change files under content/ and nowhere else.',
-  'Where I asked for something everywhere, look through every file before deciding there are no more. Make the smallest change that does what I asked, in the style of the file you are in.',
-  'Reply in two or three short lines a person who does not code can read: what you changed, and on which pages.',
-].join('\n\n')
-
-// An ask is typed on a page and says "it" or "this" about what is on it.
-// Without the page a run searches every file first, a model turn of its own
-// (FJS-D2126).
-// A file past the caller's budget comes as `text: null` and is named, so the
-// run knows the page shows it and reads it rather than searching for it.
-function pageLine(page) {
-  if (!page?.files?.length) return null
-  const whole = page.files.filter((f) => f.text != null)
-  const named = page.files.filter((f) => f.text == null).map((f) => f.path)
-  return [
-    `I asked while looking at the page at ${page.path}. When my words say "it" or "this", or do not say where, they mean something on this page. These are the files it shows, its own first, as they are now. Find the change in them before searching, and look through the other files only when I asked for something everywhere or the change is not here.`,
-    named.length ? `The page also shows ${named.join(', ')}, too long to include here: read them when the change is not in the files below.` : null,
-    ...whole.map((f) => `<file path="${f.path}">\n${f.text}\n</file>`),
-  ].filter(Boolean).join('\n\n')
-}
-
-/**
- * An owner's ask: the rules, the front-matter keys to leave alone, the page it
- * was asked on (`{ path, files }`, the files the caller has checked), the request.
- */
-export function contentPrompt({ request, locked = [], page = null } = {}) {
-  const keep = locked.length
-    ? `Leave these front-matter keys exactly as they are wherever a file has them at the top level: ${locked.join(', ')}. They decide how the site looks, and a change to one is refused whole.`
-    : null
-  return [CONTENT_RULES, keep, pageLine(page), `The change: ${String(request ?? '').trim().slice(0, 4000)}`].filter(Boolean).join('\n\n')
 }
 
 export const EDIT_SCOPES = {

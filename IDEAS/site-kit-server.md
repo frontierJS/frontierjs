@@ -6,8 +6,8 @@ dated: 2026-12-23
 
 # Idea — site-kit owns the server half of its editor, and three apps run it
 
-**Status: PROPOSED.** Dated 2026-12-23. 1.1 to 1.6 are built, and Mojo runs
-on them in its own tree, not deployed. Do not cite this file as describing behavior — see `VERIFYING.md`.
+**Status: PROPOSED.** Dated 2026-12-23. Phase 1 and Phase 3 are built: Mojo
+and Basecamp run on them in their own trees, not deployed. ELA is not. Do not cite this file as describing behavior — see `VERIFYING.md`.
 
 **The ask** (owner, 2026-12-23): Elite Lawn Care will want to edit their
 website from ELA, the app Kobami builds for them. site-kit ships the Edit button
@@ -232,7 +232,7 @@ Done when: Mojo's `domain/site`, `domain/build`, drafts service and site jobs ar
   - **The old editor is the real one:** 0.0.2's bundle, kept in `test/server/released-editor/` with its own Junction client and driven in Chrome over `siteModels()`. A replay of written-down requests would have missed `FJS-4960`, which was the client's reading of an answer.
   - **It fails after a release that changed `src/editor/` or Junction's client** until that release's editor is frozen, one command.
   - Every method but `sites` and `redeem` is refused to a person `sites.open` does not answer for, read off the service, so a new one is held to it.
-- [ ] 1.7 Release site-kit. If `src/editor/` or Junction's client changed since the last release, freeze the new editor after the tag: `bun test/server/released-editor/freeze.mjs` in `packages/site-kit`.
+- [x] 1.7 Release site-kit. 0.0.8 is out (2026-12-31), its editor frozen. If `src/editor/` or Junction's client changed since the last release, freeze the new editor after the tag: `bun test/server/released-editor/freeze.mjs` in `packages/site-kit`.
 
 ### Phase 2 — ELA
 
@@ -254,8 +254,13 @@ Done when: a drive signs in to ELA as an administrator, opens the preview, edits
 Goal: the second copy is gone.
 Done when: Basecamp's `domain/site`, drafts service and site jobs are deleted, and its `drafts.test.ts` passes over `sites` a builder that calls Outpost, and its own `ask`.
 
-- [ ] 3.1 `sites` over `App`, `AppEditor` and `Deployment`, the Outpost builder, and an `ask` that runs in Basecamp's process on the workspace's key. Two things the engine has no place for yet: Basecamp grades its drafts methods at VISITOR, not USER, and keeps an `apiKey` row for each key a preview signs in with.
-- [ ] 3.2 Delete the copy.
+- [x] 3.1 `sites` over `App`, `AppEditor` and `Deployment`, the Outpost builder, and an `ask` that runs in Basecamp's process on the workspace's key. Two things the engine has no place for yet: Basecamp grades its drafts methods at VISITOR, not USER, and keeps an `apiKey` row for each key a preview signs in with.
+  - **Done 2026-12-31**, `basecamp/api/src/domain/site/`: `sites.ts`, `site-release.ts`, `cloudflare.ts`, `site-drafts.ts`. The engine moved for it, in `site-kit/docs/CHANGES.md`: any signed-in caller, `recordKey`, a `site` queue, `cloudflare` asked once a build, `siteBranch`, and it settles a preview that died.
+  - A publish now waits on the same queue as previews, so Basecamp's runs three at once.
+  - A key issued on Basecamp's API keys screen no longer offers `drafts`: a scoped key reaches only the site its scope names, which only a preview's sign-in mints.
+  - Its screens are still its own. Moving them onto `screens/` is not in this plan.
+- [x] 3.2 Delete the copy.
+  - With Claude Code in Basecamp's image (`FJS-D2110`), `CLAUDE_BIN`, and the cli's `contentPrompt`.
 
 ## The nine (`decision-rules`, answered before any edit)
 

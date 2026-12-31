@@ -62,20 +62,38 @@ function makeGetOrSet(
 ) {
   const inFlight = new Map<string, Promise<unknown>>()
 
-  return function getOrSet<T>(key: string, factory: () => T | Promise<T>, ttl?: string): Promise<T> {
+  function getOrSet<T>(key: string, factory: () => T | Promise<T>, ttl?: string): Promise<T> {
     const hit = get(key)
     if (hit !== undefined) return Promise.resolve(hit as T)
 
     const pending = inFlight.get(key)
     if (pending) return pending as Promise<T>
 
-    const p = (async () => factory())()
-      .then(value => { set(key, value, ttl); return value })
-      .finally(() => { inFlight.delete(key) })
+    // A flight that `forget` dropped answers its own callers and stores
+    // nothing: what it read predates the invalidation.
+    const p: Promise<T> = (async () => factory())()
+      .then(value => {
+        if (inFlight.get(key) === p) set(key, value, ttl)
+        return value
+      })
+      .finally(() => { if (inFlight.get(key) === p) inFlight.delete(key) })
 
     inFlight.set(key, p)
     return p
   }
+
+  function forget(matches: (key: string) => boolean): void {
+    for (const key of inFlight.keys()) {
+      if (matches(key)) inFlight.delete(key)
+    }
+  }
+
+  return { getOrSet, forget }
+}
+
+function matchesPattern(key: string, pattern?: string | RegExp): boolean {
+  if (!pattern) return true
+  return pattern instanceof RegExp ? pattern.test(key) : key.startsWith(pattern)
 }
 
 // ─── ICache interface ─────────────────────────────────────────────────────
@@ -126,10 +144,15 @@ export interface MemoryCacheOptions {
   gcInterval?:   number     // ms between GC sweeps, default 60s
 }
 
-export function createMemoryCache(opts: MemoryCacheOptions = {}): ICache {
+/** The app builds its cache before `junction.config.js` is read, so the bounds are set again in place. */
+export interface MemoryCache extends ICache {
+  reconfigure(opts: Pick<MemoryCacheOptions, 'defaultTtl' | 'maxSize'>): void
+}
 
-  const defaultTtlMs = parseTtl(opts.defaultTtl ?? '5 minutes')
-  const maxSize      = opts.maxSize    ?? 10_000
+export function createMemoryCache(opts: MemoryCacheOptions = {}): MemoryCache {
+
+  let defaultTtlMs = parseTtl(opts.defaultTtl ?? '5 minutes', 'cache defaultTtl')
+  let maxSize      = opts.maxSize    ?? 10_000
   const gcInterval   = opts.gcInterval ?? 60_000
 
   // A Map is insertion-ordered, which is what carries the LRU chain: a use
@@ -175,7 +198,7 @@ export function createMemoryCache(opts: MemoryCacheOptions = {}): ICache {
     // Encode BEFORE touching the store, so a refused value leaves whatever
     // was already under that key intact.
     const encoded = encodeValue(key, value)
-    const ttlMs   = ttl ? parseTtl(ttl) : defaultTtlMs
+    const ttlMs   = ttl ? parseTtl(ttl, 'cache ttl') : defaultTtlMs
 
     // Map.set on an existing key keeps its original position, so an overwrite
     // has to re-insert or a hot key stays the eviction candidate forever.
@@ -183,20 +206,30 @@ export function createMemoryCache(opts: MemoryCacheOptions = {}): ICache {
     store.set(key, { value: encoded, expires: Date.now() + ttlMs })
     counts.sets++
 
-    if (store.size > maxSize) {
-      const lru = store.keys().next().value
-      if (lru !== undefined) {
-        store.delete(lru)
-        counts.evicts++
-      }
+    evictOverflow()
+  }
+
+  function evictOverflow(): void {
+    for (const lru of store.keys()) {
+      if (store.size <= maxSize) return
+      store.delete(lru)
+      counts.evicts++
     }
   }
+
+  const flights = makeGetOrSet(read, write)
 
   return {
 
     get: read,
     set: write,
-    getOrSet: makeGetOrSet(read, write),
+    getOrSet: flights.getOrSet,
+
+    reconfigure(next): void {
+      defaultTtlMs = parseTtl(next.defaultTtl ?? '5 minutes', 'cache defaultTtl')
+      maxSize      = next.maxSize ?? 10_000
+      evictOverflow()
+    },
 
     has(key: string): boolean {
       const entry = store.get(key)
@@ -212,10 +245,12 @@ export function createMemoryCache(opts: MemoryCacheOptions = {}): ICache {
     },
 
     remove(key: string): void {
+      flights.forget(k => k === key)
       store.delete(key)
     },
 
     clear(pattern?: string | RegExp): number {
+      flights.forget(k => matchesPattern(k, pattern))
       if (!pattern) {
         const count = store.size
         store.clear()
@@ -223,12 +258,8 @@ export function createMemoryCache(opts: MemoryCacheOptions = {}): ICache {
       }
 
       let count = 0
-      const isRegex = pattern instanceof RegExp
       for (const key of store.keys()) {
-        const match = isRegex
-          ? pattern.test(key)
-          : key.startsWith(pattern as string)
-        if (match) {
+        if (matchesPattern(key, pattern)) {
           store.delete(key)
           count++
         }
@@ -278,7 +309,7 @@ export function createSqliteCache(opts: SqliteCacheOptions = {}): ICache {
   if (!Number.isInteger(busyTimeout) || busyTimeout < 0)
     throw new Error(`createSqliteCache: busyTimeout must be a whole number of milliseconds (0 or more), got ${JSON.stringify(opts.busyTimeout)}`)
   db.run(`PRAGMA busy_timeout = ${busyTimeout}`)
-  const defaultTtlMs = parseTtl(opts.defaultTtl ?? '5 minutes')
+  const defaultTtlMs = parseTtl(opts.defaultTtl ?? '5 minutes', 'cache defaultTtl')
   const counts = { hits: 0, misses: 0, sets: 0, evicts: 0 }
 
   // Schema
@@ -326,26 +357,30 @@ export function createSqliteCache(opts: SqliteCacheOptions = {}): ICache {
 
   function write(key: string, value: unknown, ttl?: string): void {
     const encoded = encodeValue(key, value)
-    const ttlMs   = ttl ? parseTtl(ttl) : defaultTtlMs
+    const ttlMs   = ttl ? parseTtl(ttl, 'cache ttl') : defaultTtlMs
     stmtSet.run(key, encoded, Date.now() + ttlMs)
     counts.sets++
   }
+
+  const flights = makeGetOrSet(read, write)
 
   return {
 
     get: read,
     set: write,
-    getOrSet: makeGetOrSet(read, write),
+    getOrSet: flights.getOrSet,
 
     has(key: string): boolean {
       return !!stmtExists.get(key, Date.now())
     },
 
     remove(key: string): void {
+      flights.forget(k => k === key)
       stmtDel.run(key)
     },
 
     clear(pattern?: string | RegExp): number {
+      flights.forget(k => matchesPattern(k, pattern))
       if (!pattern) {
         const result = stmtClear.run()
         return (result as unknown as { changes: number }).changes ?? 0

@@ -86,7 +86,12 @@ function attr(key: string, v: unknown): Attribute | null {
   // The logger's own redaction runs in its writers, not before them, so this
   // writer redacts with the same name set — a nested `{ headers: { authorization } }`
   // must not reach a collector the terminal would have hidden it from.
-  return { key, value: { stringValue: JSON.stringify(v, (k, x) => (k && isSecretKey(k) ? REDACTED : x)) } }
+  return { key, value: { stringValue: JSON.stringify(v, (k, x) => {
+    if (k && isSecretKey(k)) return REDACTED
+    // An Error's message and stack are not enumerable, so it serializes as `{}`.
+    if (x instanceof Error) return { ...x, name: x.name, message: x.message, stack: x.stack }
+    return x
+  }) } }
 }
 
 const attrs = (pairs: Array<[string, unknown]>): Attribute[] =>
@@ -103,7 +108,7 @@ export function otlp(opts: OtlpOptions) {
   let flushTimer:   ReturnType<typeof setInterval> | null = null
   let metricsTimer: ReturnType<typeof setInterval> | null = null
   let exported = 0, dropped = 0, failed = 0
-  let failing  = false
+  const failing = new Set<Signal>()
   let startedAt = Date.now()
   let appRef: App | null = null
 
@@ -246,14 +251,17 @@ export function otlp(opts: OtlpOptions) {
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       exported += items.length
-      failing = false
+      failing.delete(signal)
     } catch (err) {
       failed++
       dropped += items.length
       // Once per streak: a collector that is down for an hour is one fact, and a
       // line every five seconds would bury the log it was meant to be beside.
-      if (!failing) {
-        failing = true
+      // Per signal, since a collector taking traces only answers 404 to the
+      // rest, and each success would end the streak.
+      const warned = failing.size > 0
+      failing.add(signal)
+      if (!warned) {
         app.logger?.warn?.('[otlp] export failed — telemetry is being dropped until the collector answers',
           { endpoint: base, signal, error: (err as Error)?.message })
       }

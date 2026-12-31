@@ -43,6 +43,7 @@ async function mkBackfill(over: Record<string, unknown> = {}, model = order()) {
 
   async function run() {
     await plugin.boot!(app)
+    await plugin.work!(app)
     for (let i = 0; i < 20 && queue.length; i++) {
       const next = queue.shift()!
       await handlers.get(next.name)!({ data: next.data })

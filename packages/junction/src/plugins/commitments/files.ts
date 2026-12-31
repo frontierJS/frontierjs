@@ -6,6 +6,7 @@
 // loaded and nothing says so; `commitments({ hooks })` is the way in for a
 // caller with no app tree.
 
+import { existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import type { CommitmentSpec }    from './index.ts'
 
@@ -15,13 +16,18 @@ export interface FoundHooks {
   origin: Map<string, string>
 }
 
-async function scan(root: string): Promise<string[]> {
+async function scan(root: string, who: string): Promise<string[]> {
+  if (!existsSync(root)) return []
+  const glob = new Bun.Glob('**/*.commitments.{ts,js}')
   try {
-    const glob = new Bun.Glob('**/*.commitments.{ts,js}')
     const files = await Array.fromAsync(glob.scan({ cwd: root }))
     return files.filter(f => !f.split(sep).includes('node_modules')).sort()
-  } catch {
-    return []
+  } catch (cause) {
+    // One unreadable directory ends the whole scan. Read as "no files", the
+    // app would boot and move rows with none of their hooks run.
+    throw new Error(
+      `[Junction] ${who}: the search for *.commitments files under ${root} failed, so no hook would run: ` +
+      `${(cause as Error)?.message ?? String(cause)}`, { cause })
   }
 }
 
@@ -37,7 +43,7 @@ export async function gatherHooks(
   const hooks:  Record<string, CommitmentSpec> = {}
   const origin = new Map<string, string>()
 
-  for (const entry of root ? await scan(root) : []) {
+  for (const entry of root ? await scan(root, who) : []) {
     const file = resolve(root!, entry)
     const mod  = await import(file) as { default?: unknown }
     const map  = mod.default

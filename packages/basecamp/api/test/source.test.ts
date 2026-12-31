@@ -19,7 +19,7 @@ import { buildBasecampApp }        from '../src/app.ts'
 import { startGhSink, NO_HOOKS_TOKEN } from '@frontierjs/conduit-github/sink'
 import { sourceConnectorFor }      from '../src/providers/source/index.ts'
 import { gitCredential }          from '../src/providers/source/index.ts'
-import { anthropicKey }           from '../src/providers/model/anthropic.ts'
+import { anthropicStream }        from '../src/providers/model/anthropic.ts'
 import { connectorFor }            from '../src/providers/compute/index.ts'
 import { edgeConnectorFor }        from '../src/providers/edge/index.ts'
 import { registerAccount, sendVia, accountConnectorFor } from '../src/providers/compute/accounts.ts'
@@ -271,8 +271,8 @@ describe('the schema', () => {
 })
 
 // FJS-D2109: an Anthropic key is a workspace account too. Verify is one GET at
-// /v1/models carrying the key and the version header, and `anthropicKey` is the
-// one reader a run's child gets its key from.
+// /v1/models carrying the key and the version header, and `anthropicStream` is
+// where a run in the workspace is sent.
 describe('Anthropic account', () => {
   const GOOD = 'sk-ant-good'
   const seen: Record<string, string | null>[] = []
@@ -302,12 +302,14 @@ describe('Anthropic account', () => {
     expect(await verify(await account('claude-bad', 'sk-ant-revoked'))).toBe(false)
   })
 
-  test('anthropicKey answers this workspace\'s first key by name, and null for a workspace with none', async () => {
+  test('anthropicStream sends with this workspace\'s first key by name, and null for a workspace with none', async () => {
     const sys  = env.system as any
     const other = await sys.workspace.create({ data: { accountId: ws.accountId, name: 'Elsewhere', slug: `else-${Math.random().toString(36).slice(2, 8)}` } })
-    await account('a-first', 'sk-ant-first', other.id)
     await account('b-second', 'sk-ant-second', other.id)
-    expect(await anthropicKey(app, other.id)).toBe('sk-ant-first')
-    expect(await anthropicKey(app, 'someone-elses')).toBeNull()
+    await registerAccount(app, await account('a-first', 'sk-ant-first', other.id), { address: `http://localhost:${stub.port}` })
+    const stream = (await anthropicStream(app, other.id))!
+    await Array.fromAsync(stream({ method: 'POST', path: '/v1/messages', body: {} })).catch(() => {})
+    expect(seen.at(-1)).toMatchObject({ path: '/v1/messages', key: 'sk-ant-first' })
+    expect(await anthropicStream(app, 'someone-elses')).toBeNull()
   })
 })

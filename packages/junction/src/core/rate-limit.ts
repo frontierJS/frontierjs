@@ -51,7 +51,11 @@ export function createRateLimiter<Ctx>(
   defaultKey: (ctx: Ctx) => string
 ): RateLimiter<Ctx> {
 
-  const windowMs = typeof opts.window === 'number' ? opts.window : parseTtl(opts.window)
+  // NaN and undefined compare false against every count, which admits all.
+  if (!Number.isFinite(opts.max) || opts.max < 0)
+    throw new Error(`rateLimit: 'max' must be a number of requests, 0 or more, got ${String(opts.max)}`)
+
+  const windowMs = typeof opts.window === 'number' ? opts.window : parseTtl(opts.window, 'rate limit window')
   const keyOf    = opts.key ?? defaultKey
   const counters = new Map<string, { count: number; resetAt: number }>()
 
@@ -62,7 +66,8 @@ export function createRateLimiter<Ctx>(
   const gc = setInterval(() => {
     const now = Date.now()
     for (const [k, b] of counters) if (b.resetAt < now) counters.delete(k)
-  }, windowMs)
+  // A timer delay of 0, or over 2^31-1, fires every millisecond.
+  }, Math.min(Math.max(windowMs, 1000), 2 ** 31 - 1))
   if (typeof gc.unref === 'function') gc.unref()
 
   return {

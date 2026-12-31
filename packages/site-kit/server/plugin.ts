@@ -14,6 +14,11 @@ export interface SiteDraftsPlugin extends Plugin {
    * writes from there, so the app's CORS list asks it on every request.
    */
   isPreviewOrigin(origin: string): boolean
+  /**
+   * The site's branch and its head, for an app with a deploy of its own. The
+   * clone is the engine's, and two git calls on one refuse each other.
+   */
+  siteBranch(siteId: string): Promise<{ branch: string, head: string }>
 }
 
 /**
@@ -34,10 +39,14 @@ export function siteDrafts(options: SiteDraftsOptions): SiteDraftsPlugin {
     name: 'site-drafts',
     requires: ['caravan'],
     isPreviewOrigin: (origin) => isPreviewOrigin(engine.dir, origin),
+    async siteBranch(siteId) {
+      const site = await engine.sites.system(siteId)
+      if (!site) throw new Error('this site is no longer here')
+      return engine.core.siteBranch(site)
+    },
 
     register(app: App) {
       engine.log = app.logger.child('site-drafts')
-      answerEditorPath(app)
     },
 
     // In boot() so the app's own services all exist and a collision is seen.
@@ -45,6 +54,7 @@ export function siteDrafts(options: SiteDraftsOptions): SiteDraftsPlugin {
       if (app.services.has('drafts')) throw new Error("[site-kit] this app already has a service named 'drafts', which the site editor calls by that name. Rename the app's.")
       app.services.register(draftsService(engine, jobs))
       for (const job of jobs.definitions) app.jobs.handle(job)
+      answerEditorPath(app)
     },
   }
 }
@@ -56,12 +66,14 @@ export function siteDrafts(options: SiteDraftsOptions): SiteDraftsPlugin {
  */
 function answerEditorPath(app: App) {
   const { router } = app.http
-  // Read at the request: the prefix is settled once the app has booted.
-  const prefixed = () => `${String(app.config.apiPrefix ?? '').replace(/\/+$/, '')}/drafts`
+  const prefixed = `/${String(app.config.apiPrefix ?? '')}/drafts`.replace(/\/{2,}/g, '/')
+  // With no prefix the service's own route is the editor's path.
+  if (prefixed === '/drafts') return
   for (const method of ['GET', 'POST'] as const) {
-    router.add(method, '/drafts', (ctx) => {
-      const hit = prefixed() === '/drafts' ? null : router.lookup(method, prefixed())
-      if (!hit) throw new Error(`no ${method} ${prefixed()} to answer /drafts with`)
+    // `get`/`post` and not `add`: CORS wraps those two, and a preview is another origin.
+    router[method === 'GET' ? 'get' : 'post']('/drafts', (ctx) => {
+      const hit = router.lookup(method, prefixed)
+      if (!hit) throw new Error(`no ${method} ${prefixed} to answer /drafts with`)
       // The service route reads its name off the path it matched.
       ctx.route = { ...ctx.route, ...hit.params }
       return hit.route.handler(ctx)

@@ -17,7 +17,7 @@ title: Site
   //
   // Publish (1.4) is a release of the site: merged, built, deployed, then the
   // site's branch moved. Its refusals are its steps' words, so the card shows
-  // the step that stopped it.
+  // the step that stopped it. The last release may be a developer's deploy, which has no draft.
   //
   // History (1.5) is the site's live releases with the files each shipped.
   // Revert opens a draft undoing one publish; it goes live only when someone
@@ -122,16 +122,17 @@ title: Site
     ready:    ['success', 'Ready'],
     failed:   ['danger',  'Failed'],
   }
-  const onItsWay = (p) => ['queued', 'building', 'pending'].includes(p?.state ?? p?.status)
+  const onItsWay = (p) => ['queued', 'building', 'running'].includes(p?.state ?? p?.outcome)
 
   const RELEASE = {
-    pending:   ['muted',   'Queued'],
-    building:  ['warning', 'Publishing'],
-    success:   ['success', 'Live'],
+    queued:    ['muted',   'Queued'],
+    running:   ['warning', 'Publishing'],
+    succeeded: ['success', 'Live'],
     failed:    ['danger',  'Refused'],
-    cancelled: ['muted',   'Cancelled'],
   }
-  $: stopped = published?.steps.find(s => s.status === 'failed') ?? null
+  // What a release shipped, and who asked for it where that is known: a deploy
+  // from a push or a laptop names nobody here.
+  const shippedBy = (r, at) => [r.draft ? `Published ${r.draft}` : 'Deployed by a developer', r.byName, ago(at)].filter(Boolean).join(' · ')
 
   async function watchPublish() {
     for (let i = 0; i < 300; i++) {
@@ -139,7 +140,7 @@ title: Site
       await refresh()
       if (!onItsWay(published)) {
         loadHistory()
-        if (published?.status === 'success' && draft === published.draft && !list.some(d => d.name === draft)) {
+        if (published?.outcome === 'succeeded' && draft === published.draft && !list.some(d => d.name === draft)) {
           draft = null; files = null; path = null; form = null
         }
         return
@@ -298,13 +299,13 @@ title: Site
           {#if published}
             <div class="stack" id="last-publish">
               <div class="cluster">
-                <Pill tone={RELEASE[published.status]?.[0] ?? 'muted'} id="publish-state">{RELEASE[published.status]?.[1] ?? published.status}</Pill>
-                <span class="text-sm text-muted">last publish: {published.draft} · {published.author} · {ago(published.at)}</span>
+                <Pill tone={RELEASE[published.outcome][0]} id="publish-state">{RELEASE[published.outcome][1]}</Pill>
+                <span class="text-sm text-muted">{shippedBy(published, published.at)}</span>
               </div>
-              {#if stopped}
-                <p class="text-sm" id="publish-error"><strong>{stopped.name}:</strong> {stopped.output}</p>
-              {:else if published.status === 'success'}
-                <p class="text-sm" id="publish-live">{published.steps.find(s => s.name === 'Build and deploy')?.output}</p>
+              {#if published.outcome === 'failed' && published.output}
+                <p class="text-sm" id="publish-error"><strong>{published.step}:</strong> {published.output}</p>
+              {:else if published.outcome === 'succeeded'}
+                <p class="text-sm" id="publish-live">{published.output}</p>
               {/if}
             </div>
           {/if}
@@ -314,8 +315,7 @@ title: Site
               {#each history as r}
                 <li class="stack" style="gap: var(--space-xs)">
                   <div class="text-sm">
-                    <strong>{r.draft ? `Published ${r.draft}` : 'Deployed by a developer'}</strong>
-                    <span class="text-muted"> · {r.by ?? 'someone'} · {ago(r.at)}</span>
+                    <strong>{shippedBy(r, r.at)}</strong>
                   </div>
                   {#if r.files}
                     <div class="text-sm text-muted">

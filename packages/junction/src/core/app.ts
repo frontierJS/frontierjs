@@ -1149,6 +1149,8 @@ export function createApp(opts: AppOptions = {}): App {
   // `Cannot add middleware after the router is built` — an internal sentence
   // about a router for a caller whose mistake was calling start() again.
   let _everStarted = false
+  // The one shutdown under way or done, handed to every later stop().
+  let _stopping: Promise<void> | null = null
   let _signalHandler: (() => void) | null = null
   // Set when a step of stop() gave up on work still running -- a plugin past
   // its budget, a request past the drain. The signal handler exits 1 on it
@@ -1754,11 +1756,20 @@ export function createApp(opts: AppOptions = {}): App {
       // likely to have a request behind it.
       if (tenant != null && tenantConfigStore) await tenantConfigStore.load(String(tenant))
 
+      // Still the same request, so its id, trace and caller's address carry over.
+      // The headers do not: they hold the emitter's bearer token and tenant, and
+      // a claims resolver reading them would grant those to this principal.
+      const outer  = requestMeta()
+      const caller = outer?.caller && { ip: outer.caller.ip, userAgent: outer.caller.userAgent, headers: {} }
+
       return enterRequest(
         // An absent tenant INHERITS the one in scope, on the same rule `auth`
         // follows: saying nothing means say nothing, and `{ tenant: null }`
         // means this work belongs to no tenant deliberately.
-        { origin: 'internal', user: frozen, tenant, tenantStatedIn, attestedBy: attester, operator },
+        {
+          origin: 'internal', user: frozen, tenant, tenantStatedIn, attestedBy: attester, operator, caller,
+          correlationId: outer?.correlationId, traceparent: outer?.traceparent, tracestate: outer?.tracestate,
+        },
         () => Promise.resolve(fn(frozen)),
       )
     },
@@ -1830,6 +1841,7 @@ export function createApp(opts: AppOptions = {}): App {
       }
       rebasePrefix()
       http.reconfigure(httpOptionsFromConfig())
+      cache.reconfigure({ defaultTtl: config.cache.defaultTtl, maxSize: config.cache.maxSize })
       const { misfits } = shutdownBudgets(config)
       const urlMisfit   = publicUrlMisfit(config.publicUrl)
       if (urlMisfit) misfits.push(`${urlMisfit} (FRONTIER_API_URL or app.publicUrl)`)
@@ -1954,12 +1966,12 @@ export function createApp(opts: AppOptions = {}): App {
      *  Never call this in production — use start() instead. */
     async _startForTest(): Promise<void> {
       if (started) return          // idempotent — safe to call multiple times
-      await runStartPhases('test')
+      await startWithoutPort('test')
     },
 
     async _startOnce(): Promise<void> {
       if (started) return
-      await runStartPhases('once')
+      await startWithoutPort('once')
     },
 
     async start(): Promise<void> {
@@ -1979,6 +1991,10 @@ export function createApp(opts: AppOptions = {}): App {
       _shutdownCutShort = false
 
       events.emit('app:shutdown')
+
+      // Before the drain: a job firing from here on would run against a plugin
+      // that has already closed.
+      scheduler.destroy()
 
       // Stop accepting new connections, close the live ones, and give an
       // in-flight request a grace period to finish.
@@ -2004,7 +2020,6 @@ export function createApp(opts: AppOptions = {}): App {
       // silently did not run is the failure this whole change is about.
       await shutdownPlugins(plugins)
 
-      scheduler.destroy()
       cache.destroy()
 
       // Destroy the per-app service cache (entries + GC timer). Created
@@ -2040,6 +2055,11 @@ export function createApp(opts: AppOptions = {}): App {
       // get a clean, non-fatal shutdown.
     }
   }
+  // A second signal lands while the first stop() is still draining. Run again,
+  // it closed every plugin under the requests being drained and exited early.
+  const shutDown = body.stop
+  body.stop = () => _stopping ??= shutDown()
+
   // Every reader — a plugin's register(), ctx.app, the caller — holds this one.
   const app = new Proxy(body, slotGuard) as App
   http.setApp(app)
@@ -2165,6 +2185,13 @@ export function createApp(opts: AppOptions = {}): App {
 
   type StartMode = 'serve' | 'test' | 'once'
 
+  // Two first requests of a test arrive together, and a second run of the phases
+  // is refused as a restart. Cleared once settled, so a later call still asks.
+  let starting: Promise<void> | null = null
+  function startWithoutPort(mode: StartMode): Promise<void> {
+    return starting ??= runStartPhases(mode).finally(() => { starting = null })
+  }
+
   async function runStartPhases(mode: StartMode): Promise<void> {
 
     // A second start() used to reach `security-headers` and die on `Cannot add
@@ -2183,6 +2210,7 @@ export function createApp(opts: AppOptions = {}): App {
       )
     }
     _everStarted = true
+    _stopping = null
 
     // Set by `read-only-copy`, read by `start-work`.
     let copyAsOf: string | null = null
@@ -2414,7 +2442,6 @@ export function createApp(opts: AppOptions = {}): App {
           try {
             await plugin.work?.(app)
           } catch (err) {
-            await shutdownPlugins(plugins)
             throw new Error(`Plugin "${plugin.name}" work failed: ${(err as Error).message}`)
           }
         }
@@ -2598,10 +2625,20 @@ export function createApp(opts: AppOptions = {}): App {
       }},
     ]
 
+    let pluginsBooted = false
     for (const phase of startPhases) {
       if (phase.needsHost && mode !== 'serve') continue
       if (phase.isWork    && mode === 'once')  continue
-      await phase.run()
+      try {
+        await phase.run()
+      } catch (err) {
+        // A port in use would otherwise reject start() with every worker and
+        // pool the plugins opened still running. A failed boot unwinds itself,
+        // since only it knows which plugins got that far.
+        if (pluginsBooted) await app.stop().catch(e => logger.error('[App] shutdown after a failed start failed', e as Error))
+        throw err
+      }
+      if (phase.name === 'boot-plugins') pluginsBooted = true
     }
   }
 
@@ -2692,6 +2729,12 @@ function withDerivedOrigins(config: AppConfig, derived: string[]): AppConfig {
   } as AppConfig
 }
 
+/** A section's declared origins, where one written as a bare string is a list of one. */
+function originsOf(section: unknown): string[] | ((origin: string) => boolean) | undefined {
+  const origins = (section as { origins?: string | string[] | ((origin: string) => boolean) } | undefined)?.origins
+  return typeof origins === 'string' ? [origins] : origins
+}
+
 // ─── Declared middleware ──────────────────────────────────────────────────
 /**
  * Install every middleware `config.http` declares, in the one order that works.
@@ -2732,11 +2775,11 @@ function applyConfiguredMiddleware(app: App, written: AppConfig): void {
   // cors list: they are origins fli NAMED (a deploy's web domain, a desktop
   // shell's scheme), and without them a socket from the shell is a 403 under the
   // scaffold's cors '*' (`FJS-3921`). The Set drops the copies a list already has.
-  const corsList = (http.cors as Record<string, unknown> | undefined)?.origins as string[] | ((o: string) => boolean) | undefined
+  const corsList = originsOf(http.cors)
   const corsOrigins = typeof corsList === 'function'
     ? (derived.length ? (o: string) => originListed(derived, o) || corsList(o) : corsList)
     : corsList || derived.length ? [...new Set([...(corsList ?? []).filter(o => o !== '*'), ...derived])] : undefined
-  const origins = (declared.origins as string[] | undefined) ?? corsOrigins
+  const origins = originsOf(declared) ?? corsOrigins
   const named = typeof origins === 'function' || !!origins?.length
 
   // The upgrade checks Origin with or without csrf installed (`FJS-D1207`), and

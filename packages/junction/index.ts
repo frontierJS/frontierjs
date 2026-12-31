@@ -18,7 +18,7 @@ export type { AppCache, AppScheduler, AppMail, AppAI, AppOutbox, AppCommitments,
 export { CALL_OPTIONS_AT, normalizePrefix } from './src/core/app.ts'
 
 // ─── Config ───────────────────────────────────────────────────────────────
-export { loadConfig, deepMerge, parseTtl, defaultConfig } from './src/config/index.ts'
+export { loadConfig, deepMerge, parseTtl, parseTtlOrNull, defaultConfig } from './src/config/index.ts'
 export type { AppConfig, DeepPartial, JunctionConfig, JunctionMiddlewareConfig,
               JunctionPluginsConfig,
               JunctionCaravanConfig }  from './src/config/index.ts'

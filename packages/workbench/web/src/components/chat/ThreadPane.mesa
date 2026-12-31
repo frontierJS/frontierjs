@@ -21,6 +21,7 @@
   export let people = []
   export let label = ''
   export let onclose = undefined
+  export let onclerk = undefined   // the composer's
 
   const lists = getLists()
 
@@ -143,7 +144,7 @@
 
   {#if root && !missing}
     <TypingLine channelId={channel.externalId} rootExternalId={rootId} {people} />
-    <Composer channelId={channel.externalId} rootExternalId={rootId} placeholder="Reply…" />
+    <Composer channelId={channel.externalId} rootExternalId={rootId} placeholder="Reply…" {onclerk} />
   {/if}
 </aside>
 

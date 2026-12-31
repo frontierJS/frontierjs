@@ -22,6 +22,12 @@ const NEW_MD = readFileSync(join(import.meta.dir, '../commands/project/new.md'),
 const roots = []
 afterAll(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }) })
 
+// `--source local` runs `bun link`, which re-points the machine's global links at
+// the tree under test. Run from a worktree that is later removed, that left no
+// `fli` on the machine, so every `fli new` here links behind a fence (FJS-1364).
+const { dir: fence, env: fenced } = fenceBunGlobal()
+roots.push(fence)
+
 test('the widget `fli new --widgets` names is a tag a browser will register', () => {
   const call = NEW_MD.match(/scaffoldWidgetSurface\(\{[^}]*name:\s*'([^']+)'/)
   expect(call).not.toBeNull()
@@ -82,7 +88,7 @@ test('fli new with no git identity says how to make the first commit, and with o
     const conf = join(dir, 'gitconfig')
     roots.push(dir)
     writeFileSync(conf, `[user]\n\tuseConfigOnly = true\n${who}`)
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: conf, GIT_CONFIG_NOSYSTEM: '1' }
+    const env = { ...fenced, GIT_CONFIG_GLOBAL: conf, GIT_CONFIG_NOSYSTEM: '1' }
     for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) delete env[key]
     const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'new', 'probe',
       '--template', 'web-only', '--yes', '--no-install', '--source', 'local'], { cwd: dir, encoding: 'utf8', env })
@@ -108,7 +114,7 @@ const scaffold = (name, ...flags) => {
   const dir = mkdtempSync(join(tmpdir(), 'fjs-new-retention-'))
   roots.push(dir)
   const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'new', name, ...flags,
-    '--yes', '--no-install', '--no-git', '--source', 'local'], { cwd: dir, encoding: 'utf8' })
+    '--yes', '--no-install', '--no-git', '--source', 'local'], { cwd: dir, encoding: 'utf8', env: fenced })
   expect(r.status).toBe(0)
   return join(dir, name)
 }
@@ -269,7 +275,7 @@ test('the database the scaffold leaves already has its initial migration recorde
   const dir = mkdtempSync(join(tmpdir(), 'fjs-new-history-'))
   roots.push(dir)
   const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'new', 'history', '--full',
-    '--yes', '--no-git', '--no-ci', '--no-deploy', '--source', 'local'], { cwd: dir, encoding: 'utf8' })
+    '--yes', '--no-git', '--no-ci', '--no-deploy', '--source', 'local'], { cwd: dir, encoding: 'utf8', env: fenced })
   expect(r.status).toBe(0)
   const app = join(dir, 'history')
   const files = readdirSync(join(app, 'db/migrations/main'))
@@ -359,9 +365,8 @@ test.each([
 test('a --no-auth scaffold leaves a database that holds its schema', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fjs-new-audit-db-'))
   roots.push(dir)
-  const { env } = fenceBunGlobal()
   const r = spawnSync(process.execPath, [join(import.meta.dir, '../bin/fli.js'), 'new', 'audited',
-    '--yes', '--no-git', '--no-auth', '--source', 'local'], { cwd: dir, encoding: 'utf8', env })
+    '--yes', '--no-git', '--no-auth', '--source', 'local'], { cwd: dir, encoding: 'utf8', env: fenced })
   expect(r.status).toBe(0)
   const audit = new Database(join(dir, 'audited/db/audit.db'), { readonly: true })
   const tables = audit.query("select name from sqlite_master where type = 'table'").all().map(t => t.name)
@@ -507,13 +512,13 @@ test('fli new inside an existing app scaffolds in the working directory', () => 
   const fli = join(import.meta.dir, '../bin/fli.js')
   const flags = ['--template', 'web-only', '--yes', '--no-install', '--no-git', '--source', 'local']
 
-  const named = spawnSync(process.execPath, [fli, 'new', 'probe', ...flags], { cwd: join(host, 'apps'), encoding: 'utf8' })
+  const named = spawnSync(process.execPath, [fli, 'new', 'probe', ...flags], { cwd: join(host, 'apps'), encoding: 'utf8', env: fenced })
   expect(named.status).toBe(0)
   expect(existsSync(join(host, 'apps/probe/package.json'))).toBe(true)
   expect(existsSync(join(host, 'probe'))).toBe(false)
 
   mkdirSync(join(host, 'apps/here'))
-  const here = spawnSync(process.execPath, [fli, 'new', '--here', ...flags], { cwd: join(host, 'apps/here'), encoding: 'utf8' })
+  const here = spawnSync(process.execPath, [fli, 'new', '--here', ...flags], { cwd: join(host, 'apps/here'), encoding: 'utf8', env: fenced })
   expect(here.status).toBe(0)
   expect(existsSync(join(host, 'apps/here/package.json'))).toBe(true)
 }, 60_000)
@@ -528,7 +533,7 @@ test('fli new <name> --here names the app <name>, not the folder', () => {
   const fli = join(import.meta.dir, '../bin/fli.js')
   const flags = ['--template', 'web-only', '--yes', '--no-install', '--no-git', '--source', 'local']
 
-  const run = spawnSync(process.execPath, [fli, 'new', 'transit', '--here', ...flags], { cwd: dir, encoding: 'utf8' })
+  const run = spawnSync(process.execPath, [fli, 'new', 'transit', '--here', ...flags], { cwd: dir, encoding: 'utf8', env: fenced })
   expect(run.status).toBe(0)
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   expect(pkg.name).toMatch(/\/transit$/)

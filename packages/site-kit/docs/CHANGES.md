@@ -1,5 +1,15 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-31 — Basecamp runs on `siteDrafts()`
+
+- **`SystemSite.cloudflare` is a function**, asked once a build. `siteModels()` answers it, so only an app with a `Sites` of its own changes. Its `workerName` may be null, for a builder that reads the site's own wrangler config; `dockerBox` refuses one.
+- **The drafts methods are open to anyone signed in** (`VISITOR`, was `USER`): `Sites.open` decides. `firstRelease` is still an administrator's.
+- **The three jobs run on a `site` queue.** Size it with `caravan({ queues: { site: { concurrency } } })`; unset, two run at once.
+- **`Sites.recordKey(site, key)`**, optional, is handed the key a preview signs in with. A throw revokes the key and refuses the sign-in.
+- **`siteDrafts()` answers `siteBranch(siteId)`**, for an app that deploys a site itself.
+- **A preview whose build died with the app reads as failed**, where it said it was building for good.
+- **An app with no `apiPrefix` can install it.** It refused to start: `/drafts` was registered twice.
+
 ## 2026-12-31 — an ask runs on the Claude API (`FJS-D2657`)
 
 - **`siteDrafts({ ask })` answers a connection**, `bindStream(conduit)` on an Anthropic target, or `{ refused }`. It answered an `AskBox`, which is gone.

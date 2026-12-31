@@ -135,14 +135,14 @@ describe('the site with its credentials', () => {
     expect(site).toMatchObject({
       id: lawn.id, name: 'lawn.example',
       source: { repo: 'https://github.com/kobamisites/lawn.example.git', branch: 'main', path: 'fjs' },
-      cloudflare: { accountId: 'acct', workerName: 'lawn', token: 'cf-secret' },
     })
+    expect(await site?.cloudflare()).toEqual({ accountId: 'acct', workerName: 'lawn', token: 'cf-secret' })
     expect(site?.credential?.FRONTIER_GIT_TOKEN).toBe('org-token')
     expect(await sites.system('nobody')).toBeNull()
   })
 
   test('says what a build is missing, and a site with no repository is refused by name unless the app holds it', async () => {
-    expect((await sites.system(other.id))?.cloudflare).toEqual({ refused: expect.stringMatching(/rival\.example has no Cloudflare account connected/) })
+    expect(await (await sites.system(other.id))?.cloudflare()).toEqual({ refused: expect.stringMatching(/rival\.example has no Cloudflare account connected/) })
     const held = await make('rival', 'held.example', { repository: null })
     expect(await refusal(sites.system(held.id))).toMatchObject({ status: 409, message: expect.stringMatching(/held\.example names no repository/) })
     const holding = siteModels({ db: () => db, caller: () => { throw new Error('not asked') }, githubToken: 'org-token', heldAt: (id) => `/repos/${id}.git` })

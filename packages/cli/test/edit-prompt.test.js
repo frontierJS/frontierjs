@@ -1,4 +1,4 @@
-// ─── edit-prompt.test.js — what the ask panel and a site edit say ───────────
+// ─── edit-prompt.test.js — what the ask panel says ───────────
 //
 // The words are the boundary a prompt owns: a chip is a key and the sentence
 // lives in `edit-prompt.js`, so a request cannot put its own words in through

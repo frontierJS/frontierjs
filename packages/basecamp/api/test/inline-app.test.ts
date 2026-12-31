@@ -272,7 +272,7 @@ describe('the release pipeline an inline app runs', () => {
   })
 
   // A site built from git is built and deployed by the machine in one call
-  // (domain/site/site-publish.ts), and records the commit an owner's publish measures from.
+  // (domain/site/site-release.ts), and records the commit an owner's publish measures from.
   test('a static git app is a site: Validate, then one Build and deploy', async () => {
     const target = await aContainerApp({ kind: 'git', repo: 'git@host:a/site.git' }, 'static')
     const release: any = await deployments().create({ appId: target.id, workspaceId: ws.id })

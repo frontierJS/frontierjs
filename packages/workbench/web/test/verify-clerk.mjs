@@ -170,7 +170,20 @@ if (!process.argv.includes('--permission-prompt-tool')) {
   if (m.type === 'control_request') return out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
   if (m.type === 'control_response') return waiting.get(m.response.request_id)(m.response.response)
   input = m.message.content.map(b => b.text).join('')
+  // STORE <path> <text> writes a page the way the Write tool does; LOOK <folder> lists one.
+  const page = /\n\nSTORE (\S+) (.+)$/.exec(input), look = /\n\nLOOK (.+)$/.exec(input)?.[1]
   const command = /\n\nRUN (.+)$/.exec(input)?.[1]
+  if (page || look) {
+    const file_path = page && process.cwd() + '/' + page[1]
+    out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
+    waiting.set('p1', answer => {
+      if (page && answer.behavior === 'allow') fs.writeFileSync(file_path, '---\ntype: resource\n---\n\n# ' + page[2] + '\n')
+      const text = answer.behavior === 'allow' ? page ? 'Drafted ' + page[1] + '.' : 'I looked.' : answer.message
+      out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+      out({ type: 'result', subtype: 'success', is_error: false, result: text })
+    })
+    return out({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: page ? 'Write' : 'Glob', input: page ? { file_path, content: page[2] } : { pattern: '**/*', path: look }, tool_use_id: 't1' } })
+  }
   if (!command) return run()
   fs.writeFileSync(__DIR__ + '/asks.ndjson', JSON.stringify(process.argv.slice(2)) + '\n', { flag: 'a' })
   out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
@@ -199,7 +212,7 @@ const run = () => {
       { section: 'others', label: 'Vlad', text: 'Fix the XSS thing', when: '' }, { section: 'journal', label: 'SSH keys', text: 'Read the key post', when: '' },
       { section: 'nowhere', label: 'X', text: 'DROPPED', when: '' }] } }), 800)
   }
-  const edit = (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
+  const edit = !argv.includes('--permission-prompt-tool') && (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
   const resumed = argv.includes('--resume')
   if (edit && input.includes('## Asked')) {
     // Keep this: one line under today's ## Asked.
@@ -838,6 +851,49 @@ try {
   await say('RUN tpm todos done 3')
   await settled(5)
   check('a Read only skill\'s change is refused with no card', calls().length === 2 && !(await evaluate(`!!${tid('waiting')}`)), calls().join())
+
+  console.log('\n  asked to store something, the chat drafts it and Save commits it')
+  const beforeStore = commitCount()
+  await say('STORE wiki/this-machine.md This machine')
+  await settled(6)
+  await until(`${tid('draft')}?.dataset.state ?? ''`, v => v === 'done', 'no draft under the answer')
+  await until(`${tid('draft-file')}?.textContent ?? ''`, v => v.includes('wiki/this-machine.md'), 'the draft does not name its file')
+  ok('the draft is under the answer, naming the file')
+  check('nothing is committed yet', commitCount() === beforeStore && porcelain().includes('wiki/this-machine.md'), porcelain())
+  await say('STORE wiki/this-machine.md My laptop')
+  await settled(7)
+  await until(`document.querySelectorAll('[data-testid=turn]')[6]?.querySelectorAll('[data-testid=draft]').length`, v => v === 1, 'the changed draft did not move under the newer answer')
+  check('a second message changes the same draft', await evaluate(`document.querySelectorAll('[data-testid=draft]').length`) === 1 && readFileSync(join(REPO, 'wiki/this-machine.md'), 'utf8').includes('My laptop'))
+  await snap('draft')
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  check('the draft fits a phone', await evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+  await send('Emulation.clearDeviceMetricsOverride')
+  await click('draft-save')
+  await until(`${tid('file')}?.dataset.path ?? ''`, v => v === 'wiki/this-machine.md', 'Save did not open the page')
+  check('Save is one commit and a clean tree', commitCount() === beforeStore + 1 && porcelain() === '', porcelain())
+  check('the notice says so and the draft is gone', await evaluate(`${tid('notice')}?.textContent.includes('Committed') && !${tid('draft')}`))
+  await say('STORE wiki/unwanted.md Unwanted')
+  await settled(8)
+  await until(`!!${tid('draft-discard')}`, v => v, 'no second draft')
+  await click('draft-discard')
+  await until(`!${tid('draft')}`, v => v, 'Discard left the draft')
+  check('Discard leaves no commit and no file', commitCount() === beforeStore + 1 && porcelain() === '', porcelain())
+  await say('STORE CLAUDE.md New rules')
+  await settled(9)
+  check('the rules file cannot be written', porcelain() === '' && !(await evaluate(`!!${tid('draft')}`)), porcelain())
+
+  console.log('\n  a folder it was not given')
+  const project = join(realpathSync(HOME), 'code', 'app')
+  mkdirSync(join(project, '.git'), { recursive: true })
+  await say(`LOOK ${project}`)
+  await until(`${tid('waiting-folder')}?.textContent ?? ''`, v => v === project, 'no card for the folder')
+  await snap('waiting-folder')
+  const foldersBefore = Number(await evaluate(`${tid('folders-count')}.textContent`))
+  await click('allow')
+  await settled(10)
+  await until(`Number(${tid('folders-count')}.textContent)`, v => v === foldersBefore + 1, 'the allowed folder is not on the list')
+  ok('Allow reads it and adds it to Folders')
 
   check('the owner\'s repo was not touched', fingerprint() === realBefore)
   check('no console errors on the screen', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))

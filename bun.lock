@@ -58,8 +58,8 @@
       "dependencies": {
         "@frontierjs/auth": "workspace:*",
         "@frontierjs/caravan": "workspace:*",
-        "@frontierjs/claude": "workspace:*",
         "@frontierjs/conduit": "workspace:*",
+        "@frontierjs/conduit-anthropic": "workspace:*",
         "@frontierjs/conduit-cloudflare": "workspace:*",
         "@frontierjs/conduit-digitalocean": "workspace:*",
         "@frontierjs/conduit-github": "workspace:*",

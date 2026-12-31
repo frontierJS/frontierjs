@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-58 services · 59 routes · 25 plugins · prefix (none)
+58 services · 59 routes · 26 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -655,10 +655,11 @@ name when it declares none.
 
 ### `drafts` · model `drafts`
 
-- **methods** — `sites`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `publish`, `history`, `revert`, `handoff`, `redeem`
-- **custom methods** — `sites`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `publish`, `history`, `revert`, `handoff`, `redeem`
+- **methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
+- **custom methods** — `sites`, `site`, `list`, `files`, `read`, `open`, `save`, `arrange`, `photo`, `preview`, `ask`, `asked`, `discard`, `undo`, `ready`, `publish`, `firstRelease`, `history`, `revert`, `handoff`, `redeem`
 - **who may call** —
   - `sites` — standing 1 or above — declared `gate: 1`
+  - `site` — standing 1 or above — declared `gate: 1`
   - `list` — standing 1 or above — declared `gate: 1`
   - `files` — standing 1 or above — declared `gate: 1`
   - `read` — standing 1 or above — declared `gate: 1`
@@ -671,7 +672,9 @@ name when it declares none.
   - `asked` — standing 1 or above — declared `gate: 1`
   - `discard` — standing 1 or above — declared `gate: 1`
   - `undo` — standing 1 or above — declared `gate: 1`
+  - `ready` — standing 1 or above — declared `gate: 1`
   - `publish` — standing 1 or above — declared `gate: 1`
+  - `firstRelease` — standing 5 or above — declared `gate: 5`
   - `history` — standing 1 or above — declared `gate: 1`
   - `revert` — standing 1 or above — declared `gate: 1`
   - `handoff` — standing 1 or above — declared `gate: 1`
@@ -1609,24 +1612,25 @@ In configure order, which is what `requires:` is checked against.
 2. `caravan`
 3. `orion`
 4. `notifications`
-5. `health`
-6. `metrics-store`
-7. `mcp`
-8. `channels`
-9. `audit`
-10. `@frontierjs/auth`
-11. `setupRoutes`
-12. `enrollmentRoutes`
-13. `installRoute`
-14. `machineStreamRoute`
-15. `appArchiveUploadRoute`
-16. `appCrashRoute`
-17. `appArchivePullRoute`
-18. `studioRelayRoute`
-19. `staticRoutes`
-20. `basecamp-cloud-accounts`
-21. `basecamp-backup-destinations`
-22. `basecamp-push`
-23. `basecamp-dns-follows-fleet`
-24. `basecamp-cleanup`
-25. `corsPlugin`
+5. `site-drafts`
+6. `health`
+7. `metrics-store`
+8. `mcp`
+9. `channels`
+10. `audit`
+11. `@frontierjs/auth`
+12. `setupRoutes`
+13. `enrollmentRoutes`
+14. `installRoute`
+15. `machineStreamRoute`
+16. `appArchiveUploadRoute`
+17. `appCrashRoute`
+18. `appArchivePullRoute`
+19. `studioRelayRoute`
+20. `staticRoutes`
+21. `basecamp-cloud-accounts`
+22. `basecamp-backup-destinations`
+23. `basecamp-push`
+24. `basecamp-dns-follows-fleet`
+25. `basecamp-cleanup`
+26. `corsPlugin`

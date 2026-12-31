@@ -1,0 +1,35 @@
+<script>
+  // components/clerk/Draft.mesa -- what a chat answer wrote into Clerk's repo,
+  // under that answer, waiting for the owner: Save commits it, Discard undoes it.
+  export let run                      // the open proposal: { state, error }
+  export let files = []               // [{ path, status, stray }]
+  export let busy = false
+  export let onsave = () => {}
+  export let ondiscard = () => {}
+  export let onlook = () => {}        // open the changes beside the chat
+
+  $: done = run.state === 'done'
+</script>
+
+<div class="alert" class:info={done} class:danger={!done} role="group" aria-label="A draft waiting for you" data-testid="draft" data-state={run.state}>
+  <div class="alert-content stack tight">
+    <p><strong>{done ? 'Ready to save' : 'This draft was cut off'}</strong>{#if run.error} · {run.error}{/if}</p>
+    <ul>
+      {#each files as f (f.path)}
+        <li data-testid="draft-file"><code>{f.path}</code> <span class="text-sm">{f.status}</span></li>
+      {/each}
+    </ul>
+    <div class="cluster">
+      {#if done}<button type="button" class="btn" disabled={busy} onclick={() => onsave()} data-testid="draft-save">Save</button>{/if}
+      <button type="button" class="btn outlined" onclick={() => onlook()} data-testid="draft-look">See the changes</button>
+      <button type="button" class="btn outlined danger" disabled={busy} onclick={() => ondiscard()} data-testid="draft-discard">Discard</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  p, ul { margin: 0 }
+  ul { padding: 0; list-style: none }
+  code { overflow-wrap: anywhere }
+  .tight { gap: var(--space-xs) }
+</style>

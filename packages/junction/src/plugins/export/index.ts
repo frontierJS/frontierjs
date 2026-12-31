@@ -258,11 +258,6 @@ export function exporter(opts: ExportPluginOptions = {}) {
           where = parseWhere(filter)
         }
 
-        if (inFlight >= maxConcurrent)
-          throw Object.assign(
-            new TooManyRequests(`This app is already streaming ${inFlight} extract(s). Try again shortly.`),
-            { retryable: true })
-
         const { runExport, exportableDatasets, columnPlan } = await import('@frontierjs/litestone/export')
 
         // Decidable before a row is read, so it can ride on the headers: what
@@ -275,9 +270,22 @@ export function exporter(opts: ExportPluginOptions = {}) {
               .map((o: any) => `${o.name} ${o.by}`).join(', ')
           : ''
 
+        // Checked and counted with no await between, or requests that arrive
+        // together all read the count before any of them has raised it.
+        if (inFlight >= maxConcurrent)
+          throw Object.assign(
+            new TooManyRequests(`This app is already streaming ${inFlight} extract(s). Try again shortly.`),
+            { retryable: true })
         inFlight++
-        let released = false
-        const release = () => { if (!released) { released = true; inFlight-- } }
+
+        // Taken off the request, which would release the tenant client's pool
+        // lease when this handler returns. The body is still being read through
+        // that client then, and the pool closes one nothing holds.
+        const held    = ((ctx as any).__releases?.splice(0) ?? []) as Array<() => void>
+        const release = () => {
+          inFlight--
+          for (const end of held) end()
+        }
 
         // ── Why the first row is awaited before the response is built ──────
         //
@@ -311,6 +319,7 @@ export function exporter(opts: ExportPluginOptions = {}) {
         let finished: 'ok' | { error: unknown } | null = null
         let writes  = 0
         let settled = false
+        let left    = false
         let ready: () => void
         let failed: (e: unknown) => void
         const opened = new Promise<void>((res, rej) => { ready = res; failed = rej })
@@ -324,8 +333,14 @@ export function exporter(opts: ExportPluginOptions = {}) {
         // row as fast as the database answers, and a ten-million-row extract is
         // a value in memory again — which is the one thing `runExport`'s
         // streaming sink exists to prevent.
+        const refuseIfLeft = () => {
+          if (left) throw new Error('The caller left before the extract ended.')
+        }
         const drain = async (c: ReadableStreamDefaultController<Uint8Array>) => {
-          while ((c.desiredSize ?? 1) <= 0) await new Promise(r => setTimeout(r, 5))
+          // A cancelled stream's desiredSize is 0 for good, so waiting on it
+          // alone never ends.
+          while (!left && (c.desiredSize ?? 1) <= 0) await new Promise(r => setTimeout(r, 5))
+          refuseIfLeft()
         }
 
         const pump = (async () => {
@@ -340,6 +355,7 @@ export function exporter(opts: ExportPluginOptions = {}) {
               // changes.
               includeProtected: false,
               write: async (line: string) => {
+                refuseIfLeft()
                 const chunk = enc.encode(line + '\n')
                 if (++writes > headerLine) settle()
                 if (controller) { controller.enqueue(chunk); await drain(controller) }
@@ -373,7 +389,8 @@ export function exporter(opts: ExportPluginOptions = {}) {
             if (finished === 'ok')        c.close()
             else if (finished)            c.error(finished.error)
           },
-          cancel() { release() },
+          // The pump unwinds and releases: it may still be reading a page.
+          cancel() { left = true },
         })
 
         return new Response(stream, { headers: {

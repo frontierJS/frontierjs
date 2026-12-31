@@ -50,7 +50,7 @@ import { createConduitMailer, mailProvider, MAIL_TARGET } from './core/mailer.ts
 import { registerPushReceivers } from './plugins/git-push.ts'
 import { dependencyTargets }  from './core/dependencies.ts'
 import { accountMail }         from './core/account-mail.ts'
-import { isPreviewOrigin }      from './domain/site/site-preview.ts'
+import { basecampSiteDrafts }   from './domain/site/site-drafts.ts'
 import { registerAllAccounts, retireUnreachableOutposts } from './providers/compute/accounts.ts'
 import { registerAllDestinations } from './providers/storage/index.ts'
 import { S3_SIGNER, s3Signer }    from '@frontierjs/conduit-s3'
@@ -204,6 +204,7 @@ export async function buildBasecampApp(
     new URL('../config', import.meta.url).pathname
   ).catch(() => defaultConfig)
 
+  const siteEditor  = basecampSiteDrafts(() => built!)
   const corsOrigins = env.CORS_ORIGINS?.split(',').map(o => o.trim()).filter(Boolean)
   const listed = corsOrigins?.length ? corsOrigins : (loadedConfig.http?.cors?.origins as string[] | undefined) ?? []
 
@@ -218,7 +219,7 @@ export async function buildBasecampApp(
       // cookie is SameSite=Lax, so a workers.dev page never sends it.
       cors: { ...loadedConfig.http?.cors,
       // A '*' stays a list, so junction still refuses it beside credentials.
-      origins: listed.includes('*') ? listed : (origin: string) => listed.includes(origin) || isPreviewOrigin(origin) } },
+      origins: listed.includes('*') ? listed : (origin: string) => listed.includes(origin) || siteEditor.isPreviewOrigin(origin) } },
     // env wins over the config file for the host. env.ts declared HOST and
     // nothing read it, so the app silently took junction's default. The port is
     // junction's own read (FRONTIER_PORT_BE, else PORT, else the file's 8120),
@@ -459,6 +460,12 @@ export async function buildBasecampApp(
       push: ntfy({ url: push.url, token: push.token, fallback: push.rung === 2 ? { url: PUBLIC_NTFY } : undefined }),
     },
   }))
+
+  // ── The site editor ───────────────────────────────────────────────────
+  // AFTER caravan, which runs its builds, and notifications, which tell a
+  // workspace how a publish ended.
+  app.own('siteDrafts', siteEditor)
+  app.configure(siteEditor)
 
   // ── Standard middleware ────────────────────────────────────────────────
   // CORS is not configured here. It is DECLARED in api/config/junction.config.js

@@ -19,7 +19,8 @@
       <li><button type="button" class="item" class:mention-call={p.call} data-mention-group={p.group ? 'true' : null} role="option" aria-selected={i === picker.index} data-mention={p.handle} onmousedown|preventDefault={() => onpick?.(p)}>
         {#if p.call}<span class="mention-dot"><Icon name="group" label="Everyone" /></span>{/if}
         {#if p.group}<span class="mention-dot"><Icon name="group" label="Group" /></span>{/if}
-        <span class="item-text"><span class="item-title">{p.name}</span><span class="item-sub">@{p.handle}{#if p.group} · group, {p.count} {p.count === 1 ? 'person' : 'people'}{/if}{#if p.inChannel} · in this channel{/if}</span></span>
+        {#if p.clerk}<span class="mention-dot"><Icon name="workbench" label="Assistant" /></span>{/if}
+        <span class="item-text"><span class="item-title">{p.name}</span><span class="item-sub">@{p.handle}{#if p.group} · group, {p.count} {p.count === 1 ? 'person' : 'people'}{/if}{#if p.inChannel} · in this channel{/if}{#if p.clerk} · only you see it{/if}</span></span>
       </button></li>
     {/each}
   </PickerList>

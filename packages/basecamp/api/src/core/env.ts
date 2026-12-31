@@ -202,7 +202,7 @@ export const spec = {
   ALLOW_CLOUD_SPEND: {},
 
   // Where basecamp keeps its clone of each static site an owner edits
-  // (`domain/site/site-checkout.ts`), default ~/.config/basecamp/sites. A cache: every
+  // (`domain/site/site-drafts.ts`), default ~/.config/basecamp/sites. A cache: every
   // draft save is pushed, so losing it costs a clone and no work.
   SITES_DIR: {},
 
@@ -212,10 +212,6 @@ export const spec = {
   // reading ITS server's files, and dialing with its agent. `bun run api`
   // sets it.
   LOCAL_MACHINE: {},
-
-  // The Claude Code binary `domain/site/site-ask.ts` starts: the one the API image installs at a
-  // pinned version (`FJS-D2110`). The key it runs with is the workspace's (`FJS-D2109`), not env.
-  CLAUDE_BIN: { default: 'claude' },
 } satisfies EnvSpec
 
 export const env = defineEnv(spec)

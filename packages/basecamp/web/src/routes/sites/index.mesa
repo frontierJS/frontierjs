@@ -34,7 +34,6 @@ title: Sites
       <li>
         <a href={`/sites/${s.id}/`}><strong>{s.name}</strong></a>
         <Pill tone={s.role === 'publish' ? 'success' : 'muted'}>{s.role === 'publish' ? 'edit and publish' : 'edit'}</Pill>
-        <div class="text-sm text-muted"><code>{s.repo}</code></div>
       </li>
     {/each}
   </ul>

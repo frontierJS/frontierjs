@@ -1,8 +1,8 @@
 <script>
-  // components/clerk/Waiting.mesa -- one command the chat holds until the owner
-  // allows or denies it. Everything in it was written by a model that reads
+  // components/clerk/Waiting.mesa -- one command, or one folder to read, the chat
+  // holds until the owner allows or denies it. Everything in it was written by a model that reads
   // other people's posts, so it is drawn as text, never as Markdown.
-  export let card                     // { request, command, skill, send? }
+  export let card                     // { request, command, skill, send?, folder? }
   export let onanswer = () => {}      // ('allow' | 'deny')
 
   let busy = false
@@ -19,12 +19,18 @@
 
 <div class="alert warning" role="group" aria-label="A command waiting for you" data-testid="waiting">
   <div class="alert-content stack tight">
+    {#if card.folder}
+    <p><strong>Clerk wants to read a folder</strong></p>
+    <pre class="command" data-testid="waiting-folder">{shown(card.folder)}</pre>
+    <p class="text-sm">Allow adds it to Folders, where you can take it back.</p>
+    {:else}
     <p><strong>{card.skill ? `${card.skill} wants to run a command` : 'A command wants to run'}</strong></p>
     {#if card.send}
       <p data-testid="waiting-to">To <strong>{shown(card.send.to)}</strong></p>
       <p class="message" data-testid="waiting-message">{shown(card.send.message)}</p>
     {/if}
     <pre class="command" data-testid="waiting-command">{shown(card.command)}</pre>
+    {/if}
     <div class="cluster">
       <button type="button" class="btn" disabled={busy} onclick={() => answer('allow')} data-testid="allow">Allow</button>
       <button type="button" class="btn outlined danger" disabled={busy} onclick={() => answer('deny')} data-testid="deny">Deny</button>

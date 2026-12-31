@@ -1,8 +1,5 @@
 // server/ask-prompt.ts — the words an ask says to Claude.
 //
-// Basecamp's own ask still says the words in `packages/cli/core/edit-prompt.js`,
-// for Claude Code's tools, until it moves here (`IDEAS/ask-on-the-api.md` 3.2).
-//
 // A change here has no test of its quality: `IDEAS/ask-on-the-api.md` 2.5 is the
 // asks to run by hand.
 //

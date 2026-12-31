@@ -94,6 +94,28 @@ export function markPreview(dir: string, site: string, draft: string, patch: Par
   return next
 }
 
+/** A preview build whose process died: caravan marks its job dead and runs no more of it. */
+export interface CutOff { draft: string, at: number }
+
+/**
+ * Each draft's last preview, with one whose build was cut off read as failed.
+ * Settled as it is read, since the run that would have written its end is gone.
+ * `cutOff` is asked only while a build is on its way.
+ */
+export function settledPreviews(dir: string, site: string, cutOff: () => CutOff[]): Record<string, PreviewStatus> {
+  const all = previewStatuses(dir, site)
+  const onItsWay = Object.values(all).some((p) => p.state === 'queued' || p.state === 'building')
+  if (!onItsWay) return all
+  for (const { draft, at } of cutOff()) {
+    const p = all[draft]
+    if (p?.state !== 'queued' && p?.state !== 'building') continue
+    // A save since then queued a build of its own, and that one is not dead.
+    if (Date.parse(p.at) > at) continue
+    all[draft] = markPreview(dir, site, draft, { state: 'failed', error: 'interrupted — the app stopped before this build finished. Build it again' })
+  }
+  return all
+}
+
 /** The app's page a preview's Edit button goes back to (`FJS-D1357`): the site, and its draft. */
 export const editorUrl = (publicUrl: string, site: string, draft: string): string =>
   `${publicUrl.replace(/\/+$/, '')}/sites/${site}/?draft=${encodeURIComponent(draft)}`

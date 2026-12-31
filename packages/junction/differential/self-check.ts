@@ -82,7 +82,7 @@ const MUTANTS: Mutant[] = [
   { name: "limit-zero-returns-a-row", file: "src/core/directives.ts", breaks: "$limit=0 answers a row and a limit of 1",
     find: "limit:  Math.max(0, Math.min(", replace: "limit:  Math.max(1, Math.min(" },
   { name: "maximum-page-refused", file: "src/core/service.ts", breaks: "a $limit equal to the service's maximum page is refused",
-    find: "if (Number(stated) > max)", replace: "if (Number(stated) >= max)" },
+    find: "if (Number(stated) <= max) return", replace: "if (Number(stated) < max) return" },
   { name: "over-max-reports-wrong-value", file: "src/core/service.ts", breaks: "the refusal of a $limit above the maximum reports the maximum as the value asked",
     find: "extra: { value: Number(stated), max } })", replace: "extra: { value: max, max } })" },
   { name: "bulk-max-off-by-one", file: "src/core/litestone.ts", breaks: "a filtered write matching one row more than bulkMax is carried out",

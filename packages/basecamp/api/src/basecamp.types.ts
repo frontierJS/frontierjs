@@ -177,5 +177,7 @@ declare module '@frontierjs/junction' {
     providers: BasecampProviders
     /** Which ntfy server a ping leaves through, resolved once at boot by `push.ts`. */
     push:      import('./push.ts').PushServer
+    /** The site editor. A deploy of a static site asks it for the branch, since it owns the clone. */
+    siteDrafts: import('@frontierjs/site-kit/server').SiteDraftsPlugin
   }
 }

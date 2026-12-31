@@ -9,7 +9,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir }                                                                                            from 'node:os'
-import { dirname, isAbsolute, join, sep }                                                                     from 'node:path'
+import { basename, dirname, isAbsolute, join, sep }                                                           from 'node:path'
 import { workbenchDir }                                                                                       from '../../core/env.ts'
 import type { Refused }                                                                                       from './ingest.ts'
 
@@ -20,6 +20,9 @@ export type Options = {
 }
 
 const isDir  = (path: string) => { try { return statSync(path).isDirectory() } catch { return false } }
+/** The system's own folders: one yes to `/usr/lib` or `/etc` would outlast the question that wanted a line of it. */
+const SYSTEM = /^\/(bin|boot|dev|etc|lib|lib64|opt|proc|root|run|sbin|sys|usr|var)(\/|$)/
+
 const within = (path: string, dir: string) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep)
 
 export function createFolders (options: Options = {}) {
@@ -93,10 +96,23 @@ export function createFolders (options: Options = {}) {
     return list()
   }
 
+  /** The folder to ask the owner for when a run wants `path`: the checkout it is in, else the folder holding it. */
+  function offer (path: string): { path: string } | Refused {
+    let real: string
+    try { real = realpathSync(path) } catch { return { refused: `There is nothing at ${path}` } }
+    if (SYSTEM.test(real)) return { refused: 'That is one of the system\'s own folders, which Clerk does not ask for. A command such as `lscpu`, `df -h` or `uname -a` may answer instead' }
+    const near = isDir(real) ? real : dirname(real)
+    if (!isDir(real) && basename(real).startsWith('.')) return { refused: 'Hidden files hold keys and settings, so Clerk cannot read one' }
+    const no = refusal(near)
+    if (no) return { refused: no }
+    for (let dir = near; !refusal(dir); dir = dirname(dir)) if (existsSync(join(dir, '.git'))) return { path: dir }
+    return { path: near }
+  }
+
   function remove (input: unknown) {
     save(saved().filter(p => p !== input))
     return list()
   }
 
-  return { list, readable, browse, add, remove }
+  return { list, readable, browse, add, offer, remove }
 }

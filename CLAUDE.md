@@ -66,6 +66,8 @@ Match the file you are in first. The code rules load from `.claude/rules/code-st
 
 **The realm catalogs are skills** (`.claude/skills/`) — each fires on its own realm; reach for one by name where the trigger has not fired, and add a new hazard to its realm's skill. **`/which-skill` is the order across all of them**, user-invoked. Hazards belonging to no realm are `docs/CI.md` § Repo hazards.
 
+**Write `.mesa` and `.lite` from the guide, not from memory** — the package's `AGENTS.md`, by section. Mesa is its own language: state is a top-level `let`, a prop is `export let`, a derived value is `$:`. A `@@transitions` move is already a service method of its own name. `@guarded` closes a column to every caller in both directions; `@allow(read, …)` on the field is the one that depends on who asks.
+
 | Realm | Skill | Fires on |
 | ----- | ----- | -------- |
 | Data | `data-hazards` | litestone · a `.lite` schema · a gate or row policy · a migration · tenancy · encryption · the audit trail |

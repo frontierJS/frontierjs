@@ -16,11 +16,12 @@
 // model the app left out of its palette would otherwise be one query string
 // away.
 
-import { createService } from '../../core/service.ts'
+import { createService, refusePageOverMax } from '../../core/service.ts'
 import { BadRequest }    from '../../core/errors.ts'
 import type { ServiceDefinition } from '../../core/service.ts'
 import type { ServiceContext } from '../../core/context.ts'
 import { callDb } from '../../core/context.ts'
+import { clampPagination, pageBounds } from '../../core/directives.ts'
 
 /** Options for `searchService()`. */
 export interface SearchServiceOptions {
@@ -90,12 +91,14 @@ export function searchService({ models, name = 'search' }: SearchServiceOptions)
       if (!db || !('$search' in db) || !db.$search) {
         throw new Error(`${name}: the call's client has no $search, so searchService needs a litestone client`)
       }
-      const { limit, offset } = (ctx.directives ?? {}) as { limit?: number; offset?: number }
+      // One ranked list pages by the app's bounds, as a model service does, or
+      // one request reads every hit there is.
+      refusePageOverMax(ctx)
+      const page = pageBounds(undefined, ctx.app?.config?.paginate)
+      const { limit, offset } = clampPagination(ctx.directives, page.default, page.max)
       // A palette searches as the word is typed, so the last word is a prefix.
       const found = await db.$search(q, {
-        models: chosen, prefix: true,
-        ...(limit  != null ? { limit }  : {}),
-        ...(offset != null ? { offset } : {}),
+        models: chosen, prefix: true, limit, offset,
       })
       return found as unknown as SearchHit[]
     },

@@ -14,6 +14,9 @@
   // usernames. `/` as the box's first character offers the slash commands
   // (lib/chat-commands.js): a known one runs instead of posting, anything else posts.
   //
+  // A message that starts with `@clerk` goes to Clerk through `onclerk` and never to the room
+  // (lib/clerk-mention.js), so the picker offers Clerk there and nowhere else.
+  //
   // The box is a draft that follows the person (`drafts`, `chat.saveDraft`): restored when
   // it opens, saved 800 ms after the last key, deleted when it is sent or emptied. `synced`
   // is the text the server is known to hold; a draft pushed from another client replaces the
@@ -28,6 +31,7 @@
   import { posts } from '../../resources/Post.mesa'
   import { applyMention, deleteDraft, draftFor, expandGroups, getLists, laterChoices, mentionAt, pickerKey, saveDraft, scheduleSend, sendingPost, watchMembers } from '../../lib/chat.js'
   import { commandAt, runCommand } from '../../lib/chat-commands.js'
+  import { clerkIsFree, offerClerk, readClerk } from '../../lib/clerk-mention.js'
   import { MAX_FILE_BYTES, MAX_FILES, fileSize, uploadFile } from '../../lib/files.js'
   import { filesOf, pastedFiles } from '@frontierjs/ui/paste'
 
@@ -35,6 +39,7 @@
   export let rootExternalId = null   // a reply: the thread's root
   export let placeholder = 'Message'
   export let onsent = undefined      // () => void
+  export let onclerk = undefined     // async (question) => void, a throw puts the words back; unset, `@clerk` is plain text
 
   const lists = getLists()
   $: people = lists.people.rows
@@ -130,8 +135,17 @@
   $: text, box, () => { requestAnimationFrame(fit) }
 
   // ── @ ──
+  const takesClerk = () => !!onclerk && clerkIsFree(people, lists.groups.rows)
+  /** What the box asks of Clerk, refused by a throw when it could not go only there. */
+  function clerkOf(message) {
+    const asked = takesClerk() ? readClerk(message) : null
+    if (asked?.stray) throw new Error('This would post to the room. Start the message with @clerk to ask Clerk, or write the name without the @.')
+    if (asked && files.length) throw new Error('Clerk cannot read an attached file from here. Remove it to ask.')
+    return asked
+  }
   function watchMention() {
     picker = mentionAt(text, box?.selectionStart ?? text.length, people, memberIds, inChannel, lists.groups.rows)
+    if (takesClerk()) picker = offerClerk(picker, text, box?.selectionStart ?? text.length)
     commands = rootExternalId ? null : commandAt(text)
     answer = null
   }
@@ -198,6 +212,12 @@
     error = null
     answer = null
     try {
+      const asked = clerkOf(message)
+      if (asked) {
+        await onclerk(asked.question)
+        clearBox()
+        return
+      }
       if (!rootExternalId && !ready.length) {
         const ran = await runCommand(message, ctxOf())
         if (ran?.answer !== undefined) {
@@ -240,6 +260,7 @@
     const message = text.trim()
     if ((!message && !ready.length) || !channelId || sending || uploading) throw new Error('Write something first.')
     error = null
+    if (clerkOf(message)) throw new Error('A message to Clerk cannot be scheduled. Send it now.')
     await scheduleSend({ channelExternalId: channelId, rootExternalId, message: expandGroups(message, lists.groups.rows, people), fileExternalIds: ready.map(f => f.id), at })
     clearBox()
     answer = { tone: 'success', text: `Scheduled for ${at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. It is under Scheduled in the sidebar.` }

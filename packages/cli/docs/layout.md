@@ -198,8 +198,7 @@ core/
                 the `:ask` agent's `agentPrompt`, with their rules. This and
                 the two below say WHAT; how `claude -p` is started and read is
                 `@frontierjs/claude`, which imports none of them
-  edit-prompt.js what the Vite ask panel and a site edit say: `editPrompt`,
-                `contentPrompt`, the kind and scope chips (`EDIT_KINDS`,
+  edit-prompt.js what the Vite ask panel says: `editPrompt`, the kind and scope chips (`EDIT_KINDS`,
                 `EDIT_SCOPES`), `PANEL_EFFORTS` and `editEffort`
   plan-prompt.js what a plan run says: `PLAN_SHAPE`, `buildPlanPrompt`,
                 `stepPrompt` and `nextHandoff`, written to the format
@@ -873,7 +872,9 @@ core/
                 hinted in front of a WRITE to `DECISIONS.md`, `IDEAS/` or
                 litestone's parser/catalog. A Bash command counts only where
                 the path is a write target (redirect, `tee`, `sed -i`, mv/rm,
-                a git verb, an inline `writeFile`), never where it is read
+                a git verb, an inline `writeFile`), never where it is read.
+                `realmWrite` names the realm's hazard skill at an agent's first
+                write there, on the globs `.claude/rules/*-hazards.md` declare
   html-page.js  the frame of every static page about a tree — atlas, report,
                 rings, work, registers, vocabulary, codegraph (`FJS-D1582`):
                 head, `esc` and its client twin, `embedJson`, the theme picker,

@@ -85,6 +85,9 @@ export function createStubAuth(opts: { users?: StubUser[] } = {}): IAuth & {
     }
   }
 
+  // Apart from `tokens`, so verifySession does not answer a key as a session.
+  const apiKeys = new Map<string, string>()
+
   const auth = {
     async verifySession(token: string): Promise<SessionContext | null> {
       const userId = tokens.get(token)
@@ -125,14 +128,14 @@ export function createStubAuth(opts: { users?: StubUser[] } = {}): IAuth & {
 
     async createApiKey(userId: string): Promise<{ key: string; id: string }> {
       const key = `test-apikey-${userId}`
-      tokens.set(key, userId)
+      apiKeys.set(key, userId)
       return { key, id: `key-${userId}` }
     },
 
     async revokeApiKey(): Promise<void> {},
 
     async verifyApiKey(key: string): Promise<SessionContext | null> {
-      const userId = tokens.get(key)
+      const userId = apiKeys.get(key)
       if (!userId) return null
       const user = users.get(userId)
       return user ? toSession(user, 'apiKey') : null
@@ -283,7 +286,8 @@ export function request(app: App): Pick<TestRequest, 'get' | 'post' | 'patch' | 
       // The browser client's encoder: URLSearchParams sends '603' bare, which
       // the wire reads as a number.
       const qs = encodeQueryString(_query)
-      const url = `http://localhost${path}${qs}`
+      const joined = path.includes('?') ? qs.replace(/^\?/, '&') : qs
+      const url = `http://localhost${path}${joined}`
 
       // Build the Request
       const reqInit: RequestInit = {
@@ -291,7 +295,7 @@ export function request(app: App): Pick<TestRequest, 'get' | 'post' | 'patch' | 
         headers: new Headers(_headers),
       }
 
-      if (_body !== null && method !== 'GET' && method !== 'DELETE') {
+      if (_body !== null && method !== 'GET') {
         // Bytes go out untouched: a webhook's signature covers them exactly.
         const isBytes = _body instanceof ArrayBuffer || ArrayBuffer.isView(_body)
         reqInit.body = isBytes ? _body as BodyInit : JSON.stringify(_body)

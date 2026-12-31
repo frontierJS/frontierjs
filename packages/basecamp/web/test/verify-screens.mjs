@@ -32,6 +32,7 @@ export const holds = ['ports']
 
 import { spawn, spawnSync } from 'node:child_process'
 import { readdir, rm } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { Database } from 'bun:sqlite'
 import { dirname, join } from 'node:path'
@@ -230,6 +231,12 @@ async function notificationFixture(tag) {
   const code = await new Promise(r => p.on('exit', r))
   if (code !== 0) fail(`notification-fixture.mjs exited ${code}\n${err}`)
   return JSON.parse(out.trim().split('\n').pop())
+}
+
+// FRONTIER_SHOT=<dir> keeps a picture of the screens that ask for one.
+async function shoot(name) {
+  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
+  writeFileSync(join(process.env.FRONTIER_SHOT, `${name}.png`), Buffer.from(data, 'base64'))
 }
 
 const goto = async path => { await send('Page.navigate', { url: BASE + path }); await sleep(1200) }
@@ -1601,8 +1608,15 @@ try {
   await clickText('form.card', 'Set variable')
   await until(`document.getElementById('var-rows')?.textContent.includes('SCREENS_PROBE')`, v => v,
     'the variable never appeared')
+  check('the emptied form is not marked invalid after a variable is added', await evaluate(`
+    ['var-key', 'var-value'].every(id => { const el = document.getElementById(id); return el.value === '' && !el.matches(':user-invalid') })`))
   await clickText('#var-rows tr[data-key=SCREENS_PROBE]', 'Edit')
   await until(`!!document.getElementById('var-edit-SCREENS_PROBE')`, v => v, 'the value never became editable')
+  check('the value, Cancel and Save sit on one line', await evaluate(`(() => {
+    const form = document.getElementById('var-edit-SCREENS_PROBE').closest('form')
+    const mid  = [...form.querySelectorAll('input, button')].map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 })
+    return mid.length === 3 && Math.max(...mid) - Math.min(...mid) < 3 })()`))
+  if (process.env.FRONTIER_SHOT) await shoot('edit')
   await typeIn('#var-edit-SCREENS_PROBE', 'second')
   await clickText('#var-rows tr[data-key=SCREENS_PROBE]', 'Save')
   await until(`document.getElementById('var-rows')?.textContent.includes('second')`, v => v,
@@ -1610,6 +1624,37 @@ try {
   const envVars = (await apiGet(`/variables?environmentId=${envId}&appId=null`)).body
   check('a variable edited in place is the one stored',
     envVars?.data?.find(v => v.key === 'SCREENS_PROBE')?.value === 'second')
+  await clickText('#var-rows tr[data-key=SCREENS_PROBE]', 'Add note')
+  await until(`!!document.getElementById('var-note-SCREENS_PROBE')`, v => v, 'the note never became editable')
+  await typeIn('#var-note-SCREENS_PROBE', 'from the ops account')
+  await clickText('#var-rows tr[data-key=SCREENS_PROBE]', 'Save note')
+  await until(`document.querySelector('#var-rows tr[data-key=SCREENS_PROBE] [data-notes]')?.textContent ?? ''`,
+    t => t.includes('from the ops account'), 'the note never showed under its key')
+  const noted = (await apiGet(`/variables?environmentId=${envId}&appId=null`)).body?.data?.find(v => v.key === 'SCREENS_PROBE')
+  check('a note is stored beside the value and leaves it alone',
+    noted?.notes === 'from the ops account' && noted?.value === 'second', JSON.stringify(noted))
+
+  // The search: fuzzy over keys, plain values and notes, never a secret's value.
+  await typeIn('#var-key', 'SCREENS_TOKEN')
+  await typeIn('#var-value', 'hunter-zebra')
+  await click('#var-secret')
+  await clickText('form.card', 'Set variable')
+  await until(`!!document.querySelector('#var-rows tr[data-key=SCREENS_TOKEN]')`, v => v, 'the secret never appeared')
+  await clickText('#var-rows tr[data-key=SCREENS_TOKEN]', 'Reveal')
+  await until(`document.querySelector('#var-rows [data-revealed]')?.textContent ?? ''`, t => t === 'hunter-zebra', 'the secret never revealed')
+  const found = async q => {
+    await typeIn('#var-search', q)
+    await sleep(150)
+    return (await evaluate(`[...document.querySelectorAll('#var-rows tr[data-key]')].map(tr => tr.dataset.key).join(' ')`))
+  }
+  const hits = {}
+  for (const q of ['scrprobe', 'second', 'ops account', 'token', 'hunter-zebra', '']) hits[q] = await found(q)
+  check('variables are found by a loose key, a plain value and a note',
+    ['scrprobe', 'second', 'ops account'].every(q => hits[q] === 'SCREENS_PROBE'), JSON.stringify(hits))
+  check('a secret is found by its key and never by its value, revealed or not',
+    hits.token === 'SCREENS_TOKEN' && hits['hunter-zebra'] === '', JSON.stringify(hits))
+  check('and an empty search lists them all again', hits[''].split(' ').length >= 2, hits[''])
+  if (process.env.FRONTIER_SHOT) { await found('scr'); await shoot('search'); await found('') }
 
   // Job — the create form may choose what the edit form freezes.
   await goto('/jobs/')

@@ -10,22 +10,21 @@ title: Clerk
   // saved web page), so it is drawn by Markdown, which sends only http(s) out
   // and nothing else anywhere; a relative link opens in this view instead of
   // navigating the browser. Reading writes nothing; the writers are Ingest, which
-  // saves a page, and Keep this, which files a chat answer, and both show what the
-  // run changed before Accept commits it. The chat's runs cannot edit the repo,
-  // and cite files by path from the repo root, where a file's own links are
-  // relative to that file. A command that changes something waits in the thread
+  // saves a page, Keep this, which files a chat answer, and the chat when it is
+  // asked to store something. Each shows what changed before the owner's yes
+  // commits it. The chat cites files by path from the repo root, where a file's
+  // own links are relative to that file. A command that changes something waits in the thread
   // for Allow or Deny, as the Skills pane sets it.
   import { clerk } from '../../resources/Clerk.mesa'
   import Markdown  from '@frontierjs/ui/components/display/Markdown.mesa'
   import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
   import Composer   from '@frontierjs/ui/components/display/Composer.mesa'
-  import Message    from '@frontierjs/ui/components/display/Message.mesa'
   import ConfirmationPopover from '@frontierjs/ui/components/overlay/ConfirmationPopover.mesa'
   import ActionItems from '../../components/clerk/ActionItems.mesa'
   import PastChats   from '../../components/clerk/PastChats.mesa'
   import Folders     from '../../components/clerk/Folders.mesa'
   import Skills      from '../../components/clerk/Skills.mesa'
-  import Waiting     from '../../components/clerk/Waiting.mesa'
+  import Turn        from '../../components/clerk/Turn.mesa'
   import { FORGET }  from '../../components/clerk/forget.js'
   import { resolve } from '../../components/clerk/paths.js'
   import { page }    from '@frontierjs/sierra/router'
@@ -39,7 +38,7 @@ title: Clerk
   let notice   = null
   let busy     = false
   let ingestUrl = ''
-  let run      = null   // ingestStatus while an ingest is open: { state, url, title, source, elapsedMs, error, reply }
+  let run      = null   // ingestStatus while an ingest is open: { state, url, title, source, elapsedMs, error, reply, turn }
   let review   = null   // { files: [{ path, status, diff, content, truncated, stray }], stray }
   let acting   = false
   let chat     = null   // the open thread: { id, running, turns: [{ id, question, computer, state, answer, error, steps, elapsedMs }] }
@@ -112,8 +111,8 @@ title: Clerk
     } catch (err) { error = err.message } finally { busy = false }
   }
 
-  async function open(path) {
-    busy = true; notice = null
+  async function open(path, say = null) {
+    busy = true; notice = say
     try {
       const file = await ask('page', { path })
       current = { path: file.path, kind: file.kind, title: file.title, body: file.body }
@@ -170,6 +169,7 @@ title: Clerk
 
   async function settle(method) {
     acting = true
+    const fromChat = !!run?.turn && view !== 'run'
     try {
       const out = await ask(method)
       error = null
@@ -178,14 +178,20 @@ title: Clerk
         ? `Committed ${out.commit}: ${out.files.length} ${out.files.length === 1 ? 'file' : 'files'}`
         : out.clean ? 'Discarded: the repo is clean' : `Discarded, but these stay in the repo: ${out.left.join(', ')}`
       info = await ask('overview')
-      if (info.days.includes(info.today)) await loadToday(); else show(null)
+      const page = out.files?.find(f => f.startsWith('wiki/'))
+      if (fromChat) { if (page) await open(page, notice) }
+      else if (info.days.includes(info.today)) await loadToday()
+      else show(null)
     } catch (err) { error = err.message } finally { acting = false }
   }
 
   // ─── the chat ───────────────────────────────────────────────────────
 
   async function chatTick() {
-    try { chat = await ask('chat') } catch (err) { error = err.message }
+    const was = chat?.running
+    try { chat = await ask('chat') } catch (err) { error = err.message; return }
+    // An answer that ended may have left a draft to save.
+    if (was && !chat.running) await tick()
   }
   $.every(1000, chatTick, { when: chat?.running })
 
@@ -225,6 +231,8 @@ title: Clerk
   async function answerAsk(request, behavior) {
     try { chat = await ask('answerAsk', { request, behavior }); error = null }
     catch (err) { error = err.message; await chatTick() }
+    // Allowing a folder adds it to the list.
+    loadFolders()
   }
 
   async function openChat(c) {
@@ -308,7 +316,6 @@ title: Clerk
   const accept  = () => settle('accept')
   const discard = () => settle('discard')
   const seconds = (ms) => Math.round(ms / 1000)
-  const OUTCOME = { allowed: 'You allowed', denied: 'Denied', ran: 'Ran without asking' }
   $: openPath = view === 'file' ? current?.path : null
   const runName = (r) => running(r) ? 'Working' : r.state === 'done' ? 'Waiting for review' : 'Failed'
   const failedTitle = (r) => r.kind === 'ask' ? 'Filing the answer failed' : 'The ingest failed'
@@ -410,36 +417,15 @@ title: Clerk
               </div>
             {/if}
             {#each chat?.turns ?? [] as t (t.id)}
-              <div class="turn" data-testid="turn" data-state={t.state}>
-                <Message side="mine" data-testid="turn-question">{t.question}</Message>
-                {#if t.answer}
-                  <div class="turn-answer" data-testid="turn-answer"><Markdown text={t.answer} headingBase={3} onnavigate={followAnswer} /></div>
-                {/if}
-                {#if t.changes?.length}
-                  <ul class="changes" data-testid="turn-changes">
-                    {#each t.changes as c, i (i)}
-                      <li class="text-sm text-muted" data-testid="change" data-outcome={c.outcome}>{OUTCOME[c.outcome]} <code>{c.command}</code></li>
-                    {/each}
-                  </ul>
-                {/if}
-                {#if t.ask}
-                  {#key t.ask.request}
-                    <Waiting card={t.ask} onanswer={(behavior) => answerAsk(t.ask.request, behavior)} />
-                  {/key}
-                {/if}
-                {#if t.state === 'running'}
-                  <p class="text-sm text-muted step" data-testid="chat-running">{t.computer ? 'Searching your computer' : t.ask ? 'Waiting for you' : 'Reading'} · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
-                {/if}
-                {#if t.error}
-                  <div class="alert danger" role="alert" data-testid="turn-error"><div class="alert-content">{t.error}</div></div>
-                {/if}
-                {#if t.state === 'done' && t.answer}
+              <Turn turn={t} placed draft={run?.turn === t.id && !running(run) && !chat.running ? run : null} files={review?.files ?? []} busy={acting}
+                    onnavigate={followAnswer} onanswer={answerAsk} onsave={accept} ondiscard={discard} onlook={() => show('run')}>
+                {#snippet actions()}
                   <div class="cluster">
                     {#if t.computer}<span class="text-sm text-muted" data-testid="turn-computer">Searched your computer</span>{/if}
-                    <button type="button" class="btn dense text-sm ghost" onclick={() => keep(t)} disabled={!!run} title={run ? 'Accept or discard the open review first' : undefined} data-testid="keep">Keep this</button>
+                    {#if run?.turn !== t.id}<button type="button" class="btn dense text-sm ghost" onclick={() => keep(t)} disabled={!!run} title={run ? 'Accept or discard the open review first' : undefined} data-testid="keep">Keep this</button>{/if}
                   </div>
-                {/if}
-              </div>
+                {/snippet}
+              </Turn>
             {/each}
           </div>
         </Transcript>
@@ -584,10 +570,6 @@ title: Clerk
   .chat-empty { display: grid; justify-items: center; gap: var(--space-xs); padding-block: var(--space-2xl); text-align: center }
   .chat-box { padding: var(--space-sm) var(--space-md) var(--space-md); border-block-start: var(--border-width) solid var(--rule) }
   .chat-box .column { display: grid; gap: var(--space-sm) }
-  .turn { display: flex; flex-direction: column; gap: var(--space-md); padding-block-end: var(--space-xl) }
-  .turn-answer, .step { overflow-wrap: anywhere }
-  .changes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs) }
-  .changes code { white-space: pre-wrap; overflow-wrap: anywhere }
 
   .clerk-pane { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-inline-start: var(--border-width) solid var(--rule) }
   .pane-head { flex-wrap: nowrap; padding: var(--space-xs) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }

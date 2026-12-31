@@ -171,7 +171,9 @@ export async function findServiceFiles(dir: string): Promise<string[]> {
   const results: string[] = []
 
   try {
-    for await (const file of glob.scan({ cwd: dir, absolute: false })) {
+    // followSymlinks: a service file or folder linked in is otherwise skipped
+    // with nothing said, and every call to it is a 404.
+    for await (const file of glob.scan({ cwd: dir, absolute: false, followSymlinks: true })) {
       results.push(join(dir, file))
     }
   } catch {
@@ -274,7 +276,7 @@ export async function autoloadRoutes(opts: RouteLoaderOptions): Promise<void> {
 
   const files: string[] = []
   try {
-    for await (const f of new Bun.Glob('**/*.{ts,js,mts,mjs}').scan({ cwd: dir })) {
+    for await (const f of new Bun.Glob('**/*.{ts,js,mts,mjs}').scan({ cwd: dir, followSymlinks: true })) {
       if (/\.(d|test|spec)\.[mc]?[tj]s$/.test(f)) continue
       files.push(f)
     }
@@ -287,6 +289,14 @@ export async function autoloadRoutes(opts: RouteLoaderOptions): Promise<void> {
     const url = routeUrlFor(rel)
     if (!url) continue
     const file = join(dir, rel)
+
+    const literal = url.split('/').find(s => /[[\]]/.test(s))
+    if (literal) {
+      fail(`loader:${file}:segment`,
+        `${join('routes', rel)} names a segment '${literal}', which captures nothing, so ${url} would answer ` +
+        `only that literal path. A capture is a whole segment of letters, digits and underscores in brackets, e.g. [userId].`)
+      continue
+    }
 
     try {
       const shape = urlShape(url)

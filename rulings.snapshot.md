@@ -23,9 +23,9 @@ holds.
 | API design (Junction) | 10 | 0 | 0 | 498 | 1 | 509 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 20 | 0 | 2 | 552 | 3 | 577 |
-| Dependencies & the ecosystem | 24 | 0 | 9 | 206 | 1 | 240 |
-| **All** | 101 | 0 | 14 | 2323 | 8 | 2446 |
+| Repo conventions | 20 | 0 | 2 | 553 | 3 | 578 |
+| Dependencies & the ecosystem | 23 | 0 | 10 | 206 | 1 | 240 |
+| **All** | 100 | 0 | 15 | 2324 | 8 | 2447 |
 
 ## Naming & vocabulary
 
@@ -700,7 +700,7 @@ holds.
 
 **No line**
 
-- 2026-12-31: FJS-D2653 FJS-D2652
+- 2026-12-31: FJS-D2669 FJS-D2653 FJS-D2652
 - 2026-12-30: FJS-D2647 FJS-D2646 FJS-D2644 FJS-D2637 FJS-D2636 FJS-D2635 FJS-D2634 FJS-D2633
 - 2026-12-29: FJS-D2618
 - 2026-12-22: FJS-D2582 FJS-D2581 FJS-D2580 FJS-D2579 FJS-D2578 FJS-D2577 FJS-D2576 FJS-D2575 FJS-D2574
@@ -800,10 +800,9 @@ holds.
 | [FJS-D2595](DECISIONS.md#fjs-d2595) | test | `packages/site-kit/test/content.mjs` § an SVG is a photo too (FJS-D2595) | the owner's path |
 | [FJS-D2595](DECISIONS.md#fjs-d2595) | test | `packages/site-kit/test/content-build.mjs` § dist/_headers sandboxes /media/images/ and keeps the site's own rules | the header |
 | [FJS-D2595](DECISIONS.md#fjs-d2595) | test | `packages/basecamp/api/test/drafts.test.ts` § an SVG is committed byte for byte, and one that could run script is refused by name (FJS-D2595) | the upload |
-| [FJS-D2110](DECISIONS.md#fjs-d2110) | test | `packages/basecamp/api/test/drafts.test.ts` § the runtime stage installs git and an ssh client | the programs a checkout needs in the image, not Claude Code |
 | [FJS-D2109](DECISIONS.md#fjs-d2109) | test | `packages/basecamp/api/test/drafts.test.ts` § with no Anthropic key in this workspace, an ask is refused by name and nothing is queued, whoever else holds one | the key being the workspace's own |
-| [FJS-D2109](DECISIONS.md#fjs-d2109) | test | `packages/basecamp/api/test/drafts.test.ts` § a run edits a copy of the draft's content, and a pass is one commit on the draft by the asker | a run made with it |
-| [FJS-D2109](DECISIONS.md#fjs-d2109) | test | `packages/basecamp/api/test/source.test.ts` § anthropicKey answers this workspace's first key by name, and null for a workspace with none | the one owner that resolves it |
+| [FJS-D2109](DECISIONS.md#fjs-d2109) | test | `packages/basecamp/api/test/drafts.test.ts` § a run spends this workspace's key, and a pass is one commit on the draft by the asker | a run made with it |
+| [FJS-D2109](DECISIONS.md#fjs-d2109) | test | `packages/basecamp/api/test/source.test.ts` § anthropicStream sends with this workspace's first key by name, and null for a workspace with none | the one owner that resolves it |
 | [FJS-D2108](DECISIONS.md#fjs-d2108) | test | `packages/basecamp/api/test/source.test.ts` § a repository the account sees answers env entries carrying the token, scoped to github.com | what git is handed |
 | [FJS-D2108](DECISIONS.md#fjs-d2108) | test | `packages/basecamp/api/test/source.test.ts` § a remote that is not GitHub, or that names no repository an account sees, answers null | GitHub only |
 | [FJS-D2108](DECISIONS.md#fjs-d2108) | test | `packages/basecamp/api/test/source.test.ts` § another workspace's account is not used | whose token it is |
@@ -858,6 +857,7 @@ holds.
 
 **None**
 
+- 2026-11-13: FJS-D2110
 - 2026-10-30: FJS-D1688 FJS-D1687 FJS-D1685 FJS-D1684
 - 2026-10-22: FJS-D1424
 - 2026-10-18: FJS-D1247 FJS-D1223

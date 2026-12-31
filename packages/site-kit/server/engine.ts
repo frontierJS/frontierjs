@@ -9,7 +9,7 @@ import type { Release, Site, SiteCloudflare, Sites, SystemSite } from './sites.t
 
 export interface BuildRequest {
   /** The site with its git and Cloudflare credentials, read as the app and never from a request. */
-  site: SystemSite & { cloudflare: SiteCloudflare }
+  site: Omit<SystemSite, 'cloudflare'> & { cloudflare: SiteCloudflare }
   commit: string
   /** The branch `commit` is on, for a builder that clones the repository itself. */
   branch: string
@@ -130,10 +130,10 @@ export async function observe<K extends keyof NonNullable<SiteDraftsOptions['obs
 
 /** One build of `commit`, answered once its address serves it. A refusal before the builder is a failed result, like the builder's own. */
 export async function buildCommit(engine: Engine, site: SystemSite, build: Pick<BuildRequest, 'commit' | 'branch' | 'preview'>): Promise<BuildResult> {
-  const { cloudflare } = site
-  if ('refused' in cloudflare) return { outcome: 'failed', seconds: 0, log: cloudflare.refused }
   let result: BuildResult
   try {
+    const cloudflare = await site.cloudflare()
+    if ('refused' in cloudflare) return { outcome: 'failed', seconds: 0, log: cloudflare.refused }
     result = await engine.builder({
       ...build,
       site: { ...site, cloudflare },

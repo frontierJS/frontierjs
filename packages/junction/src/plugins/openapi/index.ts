@@ -28,7 +28,7 @@
 //   const spec = generateOpenAPI(app, { title: 'My API', version: '1.0.0' })
 
 import { createHash }            from 'node:crypto'
-import type { App, Plugin }      from '../../core/app.ts'
+import { normalizePrefix, type App, type Plugin } from '../../core/app.ts'
 import type { CompiledSchema, Schema, FieldDef } from '../../core/schema.ts'
 import { isMethodAllowed } from '../../core/service.ts'
 import { appJsonSchema }                  from '../../core/litestone.ts'
@@ -221,7 +221,7 @@ interface OAParameter {
 }
 
 interface OASchema {
-  type?:       string
+  type?:       string | string[]
   format?:     string
   properties?: Record<string, OASchema>
   required?:   string[]
@@ -230,10 +230,13 @@ interface OASchema {
   default?:    unknown
   minimum?:    number
   maximum?:    number
+  exclusiveMinimum?: number
+  exclusiveMaximum?: number
   minLength?:  number
   maxLength?:  number
+  minItems?:   number
+  maxItems?:   number
   pattern?:    string
-  nullable?:   boolean
   description?: string
   '$ref'?:     string
   allOf?:      OASchema[]
@@ -244,7 +247,6 @@ interface OASchema {
 function fieldToSchema(field: FieldDef, schemaName?: string): OASchema {
   const base: OASchema = {}
 
-  if (field.nullable) base.nullable = true
   if (field.default !== undefined && typeof field.default !== 'function') {
     base.default = field.default
   }
@@ -272,6 +274,8 @@ function fieldToSchema(field: FieldDef, schemaName?: string): OASchema {
       base.type = field.integer ? 'integer' : 'number'
       if (field.min !== undefined) base.minimum = field.min
       if (field.max !== undefined) base.maximum = field.max
+      if (field.exclusiveMin !== undefined) base.exclusiveMinimum = field.exclusiveMin
+      if (field.exclusiveMax !== undefined) base.exclusiveMaximum = field.exclusiveMax
       if (field.enum) base.enum = field.enum
       break
 
@@ -291,6 +295,8 @@ function fieldToSchema(field: FieldDef, schemaName?: string): OASchema {
 
     case 'array':
       base.type = 'array'
+      if (field.minItems !== undefined) base.minItems = field.minItems
+      if (field.maxItems !== undefined) base.maxItems = field.maxItems
       if (field.items) base.items = fieldToSchema(field.items)
       break
 
@@ -306,6 +312,14 @@ function fieldToSchema(field: FieldDef, schemaName?: string): OASchema {
     case 'any':
     default:
       break   // no type constraint
+  }
+
+  // 3.1 is JSON Schema, which has no `nullable` keyword: a client generator
+  // ignores it and types the field non-null. `enum` has to admit null as well,
+  // or it refuses what the type allows.
+  if (field.nullable && typeof base.type === 'string') {
+    base.type = [base.type, 'null']
+    if (base.enum) base.enum = [...base.enum, null]
   }
 
   return base
@@ -464,7 +478,7 @@ function buildOperation(
               total:  { type: 'integer' },
               limit:  { type: 'integer' },
               offset: { type: 'integer' },
-              data:   schema?.response ? compiledToOA(schema.response) : { type: 'array', items: { type: 'object' } },
+              data:   { type: 'array', items: schema?.response ? compiledToOA(schema.response) : { type: 'object' } },
             },
           }
         }
@@ -525,6 +539,27 @@ export function generateOpenAPI(app: App, opts: OpenAPIOptions, seed?: { $defs?:
     bearerAuth: { type: 'http', scheme: 'bearer' }
   }
 
+  // A def names its enums and other types as `#/$defs/<name>`, which points at
+  // nothing in this document: each one named is carried over beside it.
+  const addDef = (name: string): void => {
+    const def = defs?.[name]
+    if (!def) return
+    // Held before the walk, so a type that names itself ends.
+    if (spec.components.schemas[name]) return
+    spec.components.schemas[name] = def as OASchema
+    spec.components.schemas[name] = rehome(def) as OASchema
+  }
+
+  const rehome = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rehome)
+    if (!node || typeof node !== 'object') return node
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => {
+      if (key !== '$ref' || typeof value !== 'string' || !value.startsWith('#/$defs/')) return [key, rehome(value)]
+      addDef(value.split('/')[2]!)
+      return [key, value.replace('#/$defs/', '#/components/schemas/')]
+    }))
+  }
+
   const serviceNames = app.services.list()
   const schemas = opts.schemas ?? {}
 
@@ -560,7 +595,7 @@ export function generateOpenAPI(app: App, opts: OpenAPIOptions, seed?: { $defs?:
     const inputs: Record<string, string> = service.describe().inputs ?? {}
     for (const [method, typeName] of Object.entries(inputs)) {
       const def = defs?.[typeName] as OASchema | undefined
-      if (def) spec.components.schemas[typeName] = def
+      addDef(typeName)
       declaredInput[method] = {
         name: typeName,
         // A `$ref` where the type is resolvable; otherwise the operation still
@@ -614,7 +649,7 @@ export function generateOpenAPI(app: App, opts: OpenAPIOptions, seed?: { $defs?:
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }]
     }
     if (answers.has('get'))    resource.get    = buildOperation(serviceName, 'get',    svcSchemas.get)
-    if (answers.has('patch'))  resource.patch  = buildOperation(serviceName, 'patch',  svcSchemas.patch)
+    if (answers.has('patch'))  resource.patch  = buildOperation(serviceName, 'patch',  svcSchemas.patch, declaredInput['patch'])
     if (answers.has('remove')) resource.delete = buildOperation(serviceName, 'remove', svcSchemas.remove, declaredInput['remove'])
 
     // ── Custom methods, at the address the wire actually serves ────
@@ -646,7 +681,7 @@ export function generateOpenAPI(app: App, opts: OpenAPIOptions, seed?: { $defs?:
       const answered = customMethods.filter(m => outputs[m]).map(m => {
         const typeName = outputs[m]!
         const def      = defs?.[typeName] as OASchema | undefined
-        if (def) spec.components.schemas[typeName] = def
+        addDef(typeName)
         const schema = def
           ? { $ref: `#/components/schemas/${typeName}` } as unknown as OASchema
           : { type: 'object', description: `Declared output type \`${typeName}\` (not resolved — pass the seed's $defs to generateOpenAPI)` } as OASchema
@@ -782,7 +817,8 @@ export function openapi(opts: OpenAPIOptions): Plugin {
               ...(SCALAR_DEFAULTS.hiddenClients as Record<string, unknown>),
               ...(opts.scalar?.hiddenClients !== true ? opts.scalar?.hiddenClients : {}),
             },
-            url: endpoint,
+            // The browser fetches this, so it carries the prefix `app.get` added.
+            url: `${normalizePrefix((app.config as { apiPrefix?: string }).apiPrefix)}${endpoint}`,
           })
           const boot = `Scalar.createApiReference('#scalar-app', ${escapeForScript(scalarConfig)})`
           const html = `<!DOCTYPE html>

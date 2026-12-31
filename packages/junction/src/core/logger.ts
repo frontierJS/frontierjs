@@ -65,6 +65,12 @@ const LEVEL_ORDER: Record<LogLevel, number> = {
   debug: 0, info: 1, warn: 2, error: 3, silent: 99
 }
 
+function assertLevel(level: LogLevel): void {
+  if (!Object.hasOwn(LEVEL_ORDER, level))
+    throw new TypeError(
+      `[Logger] '${level}' is not a level — one of ${Object.keys(LEVEL_ORDER).join(', ')}`)
+}
+
 // ─── ANSI colors ─────────────────────────────────────────────────────────
 // Color when stdout is a terminal, honouring NO_COLOR and FORCE_COLOR. The
 // pretty writer emitted escape codes unconditionally, so `bun run api > log`
@@ -104,8 +110,21 @@ const BOLD  = paint('\x1b[1m')
 // protected set. Same walk, different predicate — this one answers for names
 // that are on no row.
 
-const secretReplacer = (key: string, value: unknown) =>
-  key && isSecretKey(key) ? REDACTED : value
+// One per stringify call, because it holds the chain of objects being walked.
+// A BigInt or a cycle makes stringify throw, the writer loop swallows the
+// throw, and the line is never printed.
+function secretReplacer() {
+  const ancestors: unknown[] = []
+  return function (this: unknown, key: string, value: unknown) {
+    if (key && isSecretKey(key)) return REDACTED
+    if (typeof value === 'bigint') return value.toString()
+    if (typeof value !== 'object' || value === null) return value
+    while (ancestors.length && ancestors.at(-1) !== this) ancestors.pop()
+    if (ancestors.includes(value)) return '[circular]'
+    ancestors.push(value)
+    return value
+  }
+}
 
 // ─── Structured data → key=value ──────────────────────────────────────────
 // `JSON.stringify(data)` put the whole object on the line as one dim blob, so
@@ -117,10 +136,11 @@ const secretReplacer = (key: string, value: unknown) =>
 function formatValue(v: unknown, inline = true): string {
   if (v === null || v === undefined)                     return String(v)
   if (typeof v === 'number' || typeof v === 'boolean')   return String(v)
+  if (typeof v === 'bigint')                             return String(v)
   if (typeof v === 'string')                             return (inline ? /[\s"=]/ : /[\r\n]/).test(v) ? JSON.stringify(v) : v
   // The replacer, because a nested `{ headers: { authorization } }` reaches the
   // line through here and the top-level key check above cannot see it.
-  return JSON.stringify(v, secretReplacer)
+  return JSON.stringify(v, secretReplacer())
 }
 
 // A line carrying this many fields or more prints them one per row under the
@@ -173,6 +193,8 @@ export function createLogger(opts: LoggerOptions = {}): ILogger {
     defaults = {},
     levelRef,
   } = opts
+  // An unknown level has no order, and every line compares as above it.
+  assertLevel(minLevel)
   // A root copies what it was handed, so addWriter never mutates the caller's
   // array; a child is handed its parent's list and shares it.
   const writers = levelRef ? given : [...given]
@@ -191,9 +213,12 @@ export function createLogger(opts: LoggerOptions = {}): ILogger {
     if (errOrData instanceof Error) {
       error = { name: errOrData.name, message: errOrData.message, stack: errOrData.stack }
       if (extra) data = { ...defaults, ...extra }
-      else if (Object.keys(defaults).length) data = { ...defaults }
     } else if (errOrData && typeof errOrData === 'object') {
-      data = { ...defaults, ...(errOrData as Record<string, unknown>) }
+      data = { ...defaults, ...(errOrData as Record<string, unknown>), ...extra }
+    } else {
+      // A thrown string or number is still the reason the line was written.
+      if (errOrData !== undefined && errOrData !== null) error = { name: 'Error', message: String(errOrData) }
+      if (extra) data = { ...defaults, ...extra }
     }
 
     const entry: LogEntry = {
@@ -237,9 +262,7 @@ export function createLogger(opts: LoggerOptions = {}): ILogger {
     },
 
     setLevel(next: LogLevel) {
-      if (!(next in LEVEL_ORDER))
-        throw new TypeError(
-          `[Logger] '${next}' is not a level — one of ${Object.keys(LEVEL_ORDER).join(', ')}`)
+      assertLevel(next)
       levelCell.current = next
     }
   }
@@ -252,7 +275,7 @@ export function createLogger(opts: LoggerOptions = {}): ILogger {
 export function consoleWriter(format: 'pretty' | 'json' = 'pretty'): LogWriter {
   return (entry) => {
     if (format === 'json') {
-      process.stdout.write(JSON.stringify(entry, secretReplacer) + '\n')
+      process.stdout.write(JSON.stringify(entry, secretReplacer()) + '\n')
       return
     }
 

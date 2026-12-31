@@ -107,6 +107,7 @@ export function outbox(opts: OutboxPluginOptions = {}): Plugin {
   let dead       = 0
   let held       = 0
   let lastPassAt: string | null = null
+  let startedAt:  number | null = null
 
   return {
     name:     'outbox',
@@ -177,17 +178,19 @@ export function outbox(opts: OutboxPluginOptions = {}): Plugin {
       // request and quietly owes an unbounded number of effects, which is
       // exactly what a readiness probe is for. Graded against the interval the
       // app configured rather than a number chosen here — three missed passes,
-      // so a slow pass is not an outage. Silent until the first pass runs,
-      // because *not started yet* is not *stuck*.
+      // so a slow pass is not an outage. Counted from the relay's start until
+      // one succeeds, or a relay whose every pass throws reads as healthy.
+      // Silent before that: *not started yet* is not *stuck*.
       //
       // A DEAD row fails it too, and that is the only thing here that reports a
       // problem with the work rather than with the relay: an effect that has
       // been given up on is owed and is never going to happen, which nothing
       // else in this process will ever say out loud.
       if (typeof app.registerReadiness === 'function')
-        app.registerReadiness('outbox', () =>
-          dead === 0 &&
-          (lastPassAt === null || Date.now() - Date.parse(lastPassAt) < intervalMs * 3))
+        app.registerReadiness('outbox', () => {
+          const since = lastPassAt === null ? startedAt : Date.parse(lastPassAt)
+          return dead === 0 && (since === null || Date.now() - since < intervalMs * 3)
+        })
     },
 
     async boot(app: App): Promise<void> {
@@ -217,6 +220,7 @@ export function outbox(opts: OutboxPluginOptions = {}): Plugin {
     // the row for the serving process, whose relay owns delivery; the
     // post-commit kick still sends what this process's own call wrote.
     async work(app: App): Promise<void> {
+      startedAt = Date.now()
       // One pass before the first tick: whatever the last process left behind
       // is owed now, not in intervalMs.
       await pass(app)

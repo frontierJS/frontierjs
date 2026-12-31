@@ -91,9 +91,6 @@ describe('an interval that is not one is refused', () => {
   })
 
   test("every('nonsense') no longer becomes five minutes", () => {
-    // `parseTtl` answers 300_000 for anything it cannot read — the right
-    // default for a cache TTL and a job on a schedule nobody wrote here. The
-    // parse and the opinion about it are now separate entry points.
     const s: any = createScheduler()
     expect(() => s.every('nonsense', () => {})).toThrow(/not an interval/)
     s.destroy?.()

@@ -65,7 +65,7 @@
 //
 // History is derived: the site's successful releases, and git's diff between
 // each and the one before it. Revert takes the `edit` role, since it only opens
-// a draft; it undoes a publish and never a first release.
+// a draft; it undoes a publish and never a developer's deploy.
 
 import { $, BadRequest, Conflict, createService, Forbidden, LEVELS, NotFound, refuseDelegated, Unauthorized, type IAuth } from '@frontierjs/junction'
 import { parseFrontmatter, splitFrontmatter } from '@frontierjs/toolbelt/frontmatter'
@@ -77,7 +77,7 @@ import { CheckoutError, StaleDraft, type Author, type FileChange } from './check
 import type { Engine } from './engine.ts'
 import type { SiteJobs } from './jobs.ts'
 import { checkedSvg, isSvg, PhotoRefused, reencodePhoto } from './photo.ts'
-import { isSitePreviewOrigin, previewStatuses } from './previews.ts'
+import { isSitePreviewOrigin, settledPreviews } from './previews.ts'
 import { releasedCommit, releaseInFlight } from './publish.ts'
 import type { Caller, SiteRole, SystemSite } from './sites.ts'
 
@@ -121,7 +121,7 @@ const ASK_STATE: Record<AskStatus['state'], string> = {
   undone: 'was kept and undone',
 }
 
-type Handoffs = Required<Pick<IAuth, 'issueHandoff' | 'redeemHandoff' | 'createApiKey'>>
+type Handoffs = Required<Pick<IAuth, 'issueHandoff' | 'redeemHandoff' | 'createApiKey' | 'revokeApiKey'>>
 
 function handoffs(): Handoffs {
   const auth = $.app.auth
@@ -220,6 +220,8 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
 
   const queuePreview = (site: string, draft: string, head: string) => jobs.queuePreview($.app, { site, draft, by: caller().id }, head)
 
+  const previewsOf = (site: string) => settledPreviews(dir, site, () => jobs.cutOffPreviews($.app, site))
+
   /** Each person's name by id. Never an email: a history is read by people who may not see one. */
   async function namesOf(ids: (string | null)[]): Promise<Map<string, string | null>> {
     const want = [...new Set(ids.filter((id): id is string => !!id))]
@@ -278,30 +280,31 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
     name: 'drafts',
     scope: SCOPE,
     reservedQuery: [...ARGS],
-    // USER, a signed-in person: `Sites.open` is what refuses, and a level cannot
-    // say which site. A first release ships the developer's branch as it stands,
+    // VISITOR, anyone signed in: `Sites.open` is what refuses, and a level cannot
+    // say which site. An editor may hold a grant on one site and no standing in
+    // the app at all. A first release ships the developer's branch as it stands,
     // so it is an administrator's.
     methods: [
-      { method: 'sites', read: true, gate: LEVELS.USER },
-      { method: 'site', read: true, gate: LEVELS.USER },
-      { method: 'list', read: true, gate: LEVELS.USER },
-      { method: 'files', read: true, gate: LEVELS.USER },
-      { method: 'read', read: true, gate: LEVELS.USER },
-      { method: 'open', gate: LEVELS.USER },
-      { method: 'save', gate: LEVELS.USER },
-      { method: 'arrange', gate: LEVELS.USER },
-      { method: 'photo', gate: LEVELS.USER },
-      { method: 'preview', gate: LEVELS.USER },
-      { method: 'ask', gate: LEVELS.USER },
-      { method: 'asked', read: true, gate: LEVELS.USER },
-      { method: 'discard', gate: LEVELS.USER },
-      { method: 'undo', gate: LEVELS.USER },
-      { method: 'ready', gate: LEVELS.USER },
-      { method: 'publish', gate: LEVELS.USER },
+      { method: 'sites', read: true, gate: LEVELS.VISITOR },
+      { method: 'site', read: true, gate: LEVELS.VISITOR },
+      { method: 'list', read: true, gate: LEVELS.VISITOR },
+      { method: 'files', read: true, gate: LEVELS.VISITOR },
+      { method: 'read', read: true, gate: LEVELS.VISITOR },
+      { method: 'open', gate: LEVELS.VISITOR },
+      { method: 'save', gate: LEVELS.VISITOR },
+      { method: 'arrange', gate: LEVELS.VISITOR },
+      { method: 'photo', gate: LEVELS.VISITOR },
+      { method: 'preview', gate: LEVELS.VISITOR },
+      { method: 'ask', gate: LEVELS.VISITOR },
+      { method: 'asked', read: true, gate: LEVELS.VISITOR },
+      { method: 'discard', gate: LEVELS.VISITOR },
+      { method: 'undo', gate: LEVELS.VISITOR },
+      { method: 'ready', gate: LEVELS.VISITOR },
+      { method: 'publish', gate: LEVELS.VISITOR },
       { method: 'firstRelease', gate: LEVELS.ADMINISTRATOR },
-      { method: 'history', read: true, gate: LEVELS.USER },
-      { method: 'revert', gate: LEVELS.USER },
-      { method: 'handoff', gate: LEVELS.USER },
+      { method: 'history', read: true, gate: LEVELS.VISITOR },
+      { method: 'revert', gate: LEVELS.VISITOR },
+      { method: 'handoff', gate: LEVELS.VISITOR },
       { method: 'redeem', gate: LEVELS.STRANGER },
     ],
 
@@ -324,7 +327,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
 
     async list() {
       const site = await grantedSite()
-      const previews = previewStatuses(dir, site.id)
+      const previews = previewsOf(site.id)
       const asks = askStatuses(dir, site.id)
       const drafts = await checkout(() => core.listDrafts(site, { maxAgeMs: LIST_FETCH_MS }))
       return {
@@ -388,7 +391,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       const id = arg('release')
       const row = await sites.releases(site.id).get(id)
       if (!row || row.outcome !== 'succeeded' || !row.commit) throw new NotFound(`no release '${id}' of this site went live`)
-      if (!row.draft) throw new BadRequest("that release was the site's first, and its files are the developer's — Revert undoes a publish")
+      if (!row.draft) throw new BadRequest("that release was a developer's deploy, and its files are theirs — Revert undoes a publish")
       const draft = row.draft
       const commit = row.commit
       const by = await author()
@@ -437,7 +440,14 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       const expiresAt = new Date(Date.now() + EDIT_KEY_MS).toISOString()
       // Named for where it was made, so a list of the person's keys says what it is.
       const name = `Editing ${site.name} on ${new URL(held.audience).host} · ${crypto.randomUUID().slice(0, 8)}`
-      const { key } = await handoffs().createApiKey(held.userId, { name, scopes: held.scopes, expiresAt: new Date(expiresAt) })
+      const { key, id } = await handoffs().createApiKey(held.userId, { name, scopes: held.scopes, expiresAt: new Date(expiresAt) })
+      try {
+        await sites.recordKey?.(site, { id, key, name, userId: held.userId, scopes: held.scopes, expiresAt })
+      } catch (err) {
+        // Unrecorded, it would work for hours with nobody able to find it.
+        await handoffs().revokeApiKey(id, { userId: held.userId })
+        throw err
+      }
       return { key, expiresAt, editor: { name: person?.name || person?.email }, site: { id: site.id, name: site.name }, role }
     },
 
@@ -452,7 +462,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       const site = await grantedSite()
       const found = await draftOf(site)
       await queuePreview(site.id, found.name, found.head)
-      return { draft: found.name, preview: previewStatuses(dir, site.id)[found.name] ?? null }
+      return { draft: found.name, preview: previewsOf(site.id)[found.name] ?? null }
     },
 
     async ask() {
@@ -476,7 +486,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       const draft = arg('draft')
       // The editor polls this from the moment it opens, so "never asked" is an answer, not a 404.
       const ask = askStatuses(dir, site.id)[draft] ?? null
-      const preview = previewStatuses(dir, site.id)[draft] ?? null
+      const preview = previewsOf(site.id)[draft] ?? null
       if (ask?.state !== 'kept') return { draft, ask, diff: null, preview }
       return { draft, ask, diff: await checkout(() => core.diffTree(site, ask.commit!, ask.tree!)), preview }
     },

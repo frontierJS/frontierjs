@@ -8,7 +8,7 @@ import { callerKey } from '../auth/delegation.ts'
 import type { ServiceContext } from './context.ts'
 import type { TransportContext } from '../transport/types.ts'
 import type { AroundHook } from './hooks.ts'
-import { Unavailable } from './errors.ts'
+import { Unavailable, toFrameworkError } from './errors.ts'
 import type { RateLimitHookOptions } from '../auth/types.ts'
 import { createRateLimiter, refuseLegacyRateLimitOptions, type RateLimitOptions } from './rate-limit.ts'
 import { clientIp } from './context.ts'
@@ -20,6 +20,8 @@ export type { RateLimitHookOptions }
 // Transitions: CLOSED → OPEN after `threshold` consecutive failures.
 //              OPEN   → HALF_OPEN after `timeout` ms.
 //              HALF_OPEN → CLOSED on success, back to OPEN on failure.
+// One probe runs at a time in HALF_OPEN, and a failure is a 5xx: a caller's
+// own 4xx says nothing about the dependency.
 //
 // Usage — protect a service that calls an external API:
 //
@@ -54,44 +56,55 @@ export function circuitBreaker(opts: CircuitBreakerOptions = {}): AroundHook {
   let state:      CircuitState = 'CLOSED'
   let failures    = 0
   let openedAt    = 0
+  let probing     = false
 
   return async (ctx: ServiceContext, next: () => Promise<void>): Promise<void> => {
 
-    // ── OPEN — fail fast unless timeout has elapsed ──────────────
-    if (state === 'OPEN') {
-      if (Date.now() - openedAt < timeout) {
-        throw Object.assign(new Unavailable(
-          `Circuit open for ${ctx.service}.${ctx.method} — too many recent failures`
-        ), { kind: 'circuit_open' as const })
-      }
-      // Timeout elapsed — allow one probe through
-      state = 'HALF_OPEN'
-      opts.onHalfOpen?.(ctx)
+    // ── OPEN, or a probe already out — fail fast ─────────────────
+    const waiting = state === 'OPEN' && Date.now() - openedAt < timeout
+    if (waiting || probing) {
+      throw Object.assign(new Unavailable(
+        `Circuit open for ${ctx.service}.${ctx.method} — too many recent failures`
+      ), { kind: 'circuit_open' as const })
     }
+
+    // Only the call admitted here as the probe may close the circuit. One
+    // admitted before it opened says nothing about the dependency now.
+    const probe = state !== 'CLOSED'
+    if (probe) probing = true
 
     // ── CLOSED / HALF_OPEN — attempt the call ────────────────────
     try {
+      if (probe) {
+        state = 'HALF_OPEN'
+        opts.onHalfOpen?.(ctx)
+      }
+
       await next()
 
-      // Success — reset regardless of which state we were in
-      if (state !== 'CLOSED') {
+      if (probe) {
         state    = 'CLOSED'
         failures = 0
         opts.onClose?.(ctx)
-      } else {
+      } else if (state === 'CLOSED') {
         failures = 0
       }
 
     } catch (err) {
-      failures++
+      const counts = toFrameworkError(err, ctx.app).status >= 500
+      if (counts && (probe || state === 'CLOSED')) {
+        failures++
 
-      if (state === 'HALF_OPEN' || failures >= threshold) {
-        state    = 'OPEN'
-        openedAt = Date.now()
-        opts.onOpen?.(ctx)
+        if (probe || failures >= threshold) {
+          state    = 'OPEN'
+          openedAt = Date.now()
+          opts.onOpen?.(ctx)
+        }
       }
 
       throw err
+    } finally {
+      if (probe) probing = false
     }
   }
 }

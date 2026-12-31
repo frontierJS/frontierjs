@@ -324,6 +324,14 @@ describe('which variables a deploy now would change (variables.changedSinceRelea
     expect(JSON.stringify(said)).not.toMatch(/tok-|plain-now/)
   })
 
+  test('a note is no change to the app', async () => {
+    const { app, vars, level, token, release } = await released()
+    await release('success')
+    await vars.patch(level.id, { notes: 'noisy on debug', version: level.version })
+    await vars.patch(token.id, { notes: 'the ops account', version: token.version })
+    expect((await since(app.id)).changes).toEqual([])
+  })
+
   test('an environment change the app overrides is no change to the app', async () => {
     const { app, vars, shared, release } = await released()
     await vars.create({ appId: app.id, key: 'SHARED', value: 'mine' })

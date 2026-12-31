@@ -60,8 +60,8 @@ it re-resolved when it runs. Survives a restart.
 | `server:patch` | `fleet` | on dispatch | — | 1 | default | **none** |
 | `server:provision` | `fleet` | on dispatch | — | 1 | default | **none** |
 | `site:ask` | `site` | on dispatch | — | 1 | default | 720000ms |
-| `site:preview` | `site` | on dispatch | — | 1 | default | 5490000ms |
-| `site:publish` | `deployments` | on dispatch | — | 1 | default | 2130000ms |
+| `site:preview` | `site` | on dispatch | — | 1 | default | 5400000ms |
+| `site:publish` | `site` | on dispatch | — | 1 | default | 2100000ms |
 | `weekly-digest` | `default` | `0 9 * * 1` | — | 3 | default | **none** |
 
 39 handler(s), 14 of them on a clock.

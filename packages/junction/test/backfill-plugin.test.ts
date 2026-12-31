@@ -135,6 +135,7 @@ describe('boot', () => {
   test('registers one handler for every backfill, not one each', async () => {
     const { app, rec, plugin } = await mkApp([ship(), ship({ name: 'other', field: 'reference' })])
     await plugin.boot!(app)
+    await plugin.work!(app)
     expect(rec.hasHandler(BACKFILL_JOB)).toBe(true)
     await plugin.shutdown!(app)
   })
@@ -145,6 +146,7 @@ describe('boot', () => {
     const { app, db, rec, plugin } = await mkApp([ship()])
     await seed(db, 3)
     await plugin.boot!(app)
+    await plugin.work!(app)
     expect(rec.sent.map(s => s.data.name)).toEqual(['ship'])
     await plugin.shutdown!(app)
   })
@@ -153,6 +155,7 @@ describe('boot', () => {
     const { app, db, rec, plugin, api } = await mkApp([ship()], { autoStart: false })
     await seed(db, 3)
     await plugin.boot!(app)
+    await plugin.work!(app)
     expect(rec.sent).toHaveLength(0)
     expect((await api().status()).map((r: any) => r.name)).toEqual(['ship'])
     await plugin.shutdown!(app)
@@ -166,6 +169,7 @@ describe('the chain', () => {
     const { app, db, rec, plugin, api } = await mkApp([ship()])
     await seed(db, 12)
     await plugin.boot!(app)
+    await plugin.work!(app)
     await rec.drain()
 
     expect(await db.asSystem().order.count({ where: { shippedAt: null } })).toBe(0)
@@ -182,6 +186,7 @@ describe('the chain', () => {
     const { app, db, rec, plugin } = await mkApp([ship()])
     await seed(db, 12)
     await plugin.boot!(app)
+    await plugin.work!(app)
 
     const first = rec.sent[0]
     expect(first.opts.delay).toBe(0)          // boot does not wait
@@ -197,6 +202,7 @@ describe('the chain', () => {
     const { app, db, rec, plugin, api } = await mkApp([ship()])
     await seed(db, 12)
     await plugin.boot!(app)
+    await plugin.work!(app)
     const firstId = rec.sent[0].opts.id
 
     await api().start('ship')      // the same position, asked for again
@@ -211,6 +217,7 @@ describe('the chain', () => {
     const { app, db, rec, plugin } = await mkApp([ship()])
     await seed(db, 3)
     await plugin.boot!(app)
+    await plugin.work!(app)
     rec.sent[0].data.name = 'gone'
     await expect(rec.drain()).rejects.toThrow('not declared by this replica')
     await plugin.shutdown!(app)
@@ -222,6 +229,7 @@ describe('the chain', () => {
     ])
     await seed(db, 3)
     await plugin.boot!(app)
+    await plugin.work!(app)
     await expect(rec.drain()).rejects.toThrow(/the fill blew up/)
 
     const [row] = await api().status()
@@ -239,6 +247,7 @@ describe('pause and resume', () => {
     const { app, db, rec, plugin, api } = await mkApp([ship()])
     await seed(db, 12)
     await plugin.boot!(app)
+    await plugin.work!(app)
     await rec.drain(1)                       // one chunk, five rows
 
     await api().pause('ship')
@@ -263,6 +272,7 @@ describe('metrics', () => {
     const { app, db, plugin, metrics } = await mkApp([ship()])
     await seed(db, 3)
     await plugin.boot!(app)
+    await plugin.work!(app)
 
     const value = metrics.backfills()
     expect(value).not.toHaveProperty('then')

@@ -2281,7 +2281,7 @@ const subs = await app.webhooks.subscriptions()         // what this app receive
 await app.webhooks.unsubscribe(subId)
 ```
 
-**HTTP management routes** (auto-registered; a caller needs gate level `manage`, default 5 — 401 for a stranger, 403 below it):
+**HTTP management routes** (auto-registered; a caller needs gate level `manage`, default 5 — 401 for a stranger, 403 below it, or for an API key issued with scopes):
 
 | Route | Description |
 |---|---|
@@ -2629,7 +2629,7 @@ holder.on('event', (event, data) => port.send('frame', { type: 'event', event, d
 const found = await page.service('posts').findData()   // carried by the holder
 ```
 
-Every `connected` after the first emits `reconnected`, as a socket's reconnect does. `connect()` opens nothing. A call only HTTP can carry is refused by name, because there is no origin to send it to: a file upload, a filtered bulk write, a findFirst, an `/auth` route, or `client.fetch()`. `@frontierjs/jetty`'s `harborApp()` is the one in use.
+Every `connected` after the first emits `reconnected`, as a socket's reconnect does. `connect()` opens nothing. A call only HTTP can carry is refused by name, because there is no origin to send it to: a file upload, a filtered bulk write, a findFirst, an `/auth` route, or `client.fetch()`. A streamed method answers its result, and its frames are dropped with a warning. `@frontierjs/jetty`'s `harborApp()` is the one in use.
 
 ---
 

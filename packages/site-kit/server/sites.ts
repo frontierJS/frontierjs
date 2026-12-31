@@ -17,15 +17,19 @@ export interface Site {
   name: string
 }
 
-/** The Cloudflare account and Worker a build uploads to. */
-export interface SiteCloudflare { accountId: string, workerName: string, token: string }
+/** The Cloudflare account and Worker a build uploads to. A null `workerName` leaves the Worker to the site's own wrangler config, which `dockerBox` refuses. */
+export interface SiteCloudflare { accountId: string, workerName: string | null, token: string }
 
 /** The site with its credentials, for a job. It never leaves the server. */
 export interface SystemSite extends Site, GitSite {
   /** The address its visitors use, which a screen links to; null when it has none. */
   domain: string | null
-  /** `refused` is why a build cannot upload, in words for whoever asked. */
-  cloudflare: SiteCloudflare | { refused: string }
+  /**
+   * Asked once a build, and by nothing else: every call an editor makes reads
+   * the site, and an app may have to ask Cloudflare for the account. `refused`
+   * is why a build cannot upload, in words for whoever asked.
+   */
+  cloudflare(): SiteCloudflare | { refused: string } | Promise<SiteCloudflare | { refused: string }>
   /** Whether a production deploy serves the site's own domain. False leaves the domain where it is. */
   isDomainAttached: boolean
 }
@@ -85,6 +89,9 @@ export interface Caller { id: string, [claim: string]: unknown }
 /** A user as a commit and a history name them. */
 export interface Person { id: string, name: string | null, email: string | null }
 
+/** The key a preview signed in with: its row's id in auth, and the key itself, which is shown nowhere again. */
+export interface EditorKey { id: string, key: string, name: string, userId: string, scopes: string[], expiresAt: string }
+
 export interface Sites {
   /**
    * The site and what `me` may do to it, or null. Null is answered as a 404
@@ -99,4 +106,9 @@ export interface Sites {
   /** The same site for the engine's own work. It checks nobody: `open` answered first, or a job runs on what it queued. */
   system(id: string): Promise<SystemSite | null>
   releases(id: string): Releases
+  /**
+   * Record the key a preview is about to be handed, for an app that lists and
+   * revokes its keys. A throw revokes the key and refuses the sign-in.
+   */
+  recordKey?(site: Site, key: EditorKey): Promise<void>
 }

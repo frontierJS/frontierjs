@@ -43,68 +43,31 @@ api/src/  app.ts (builds the app, never starts it) · services/ ·
           Dockerfile starts from (`FJS-D1555`): the FrontierJS template that
           clones the framework and links its packages, and the repository's
           file read raw off a public GitHub or Bitbucket
-          domain/site/site-checkout.ts is basecamp's bare clone of each static site an
-          owner edits, under SITES_DIR: a draft is `draft/<slug>` ON THE REMOTE,
-          and a save is a commit built through a temporary index and pushed, so
-          the push is the lock (`FJS-D1246`). services/drafts/ is its surface and
-          takes no workspace: the caller's own `AppEditor` row is read first and
-          the App through asSystem() after it; what may be written is
-          site-kit's `editable` (`formOf`, `applyEdit`), never a list here.
-          A save's `text` edit (a click on the preview) carries no blob: the
-          words are found in the stamped block by toolbelt's `locateText`,
-          and the result still goes through `applyEdit`. `drafts.arrange` is
-          the lists (`FJS-D1403`–`FJS-D1405`): a `line` names a menu entry,
-          written by `applyEdit`'s `entry`; no line is the file as a
-          collection item, whose `arrangeCollection` writes may touch every
-          item, so `saveDraftFiles` commits them as ONE commit.
-          `drafts.photo` is a front-matter photo (`FJS-D1406`–`FJS-D1408`):
-          the upload is DECODED AND RE-ENCODED by domain/site/site-photo.ts (what
-          does not decode is refused, EXIF is dropped) and committed beside
-          the old one with the key's line; `http.maxBodySize` is 10 MB in
-          app.ts for it, since the config file has no key for the bound.
-          `drafts.ask` is an owner's request to a model (`FJS-D1242`): the
-          `site:ask` job runs domain/site/site-ask.ts, which writes the draft's
-          `content/**.md` to a temp folder, runs the cli's `runAsk` in EDIT
-          mode scoped to it, grades every file it added, changed or removed
-          with site-kit's `changeRefusal` (`gradeAsk`; one refusal drops the
-          run whole), and hashes what passed into a TREE on the head it read.
-          A pass commits that tree to the draft at once as the asker (one
-          commit on the head the run read, refused if the draft moved) and
-          the job queues the preview; a run that changed nothing is
-          `answered`. `drafts.asked` carries a kept ask's diff and the draft's
-          preview status; `undo` reverts the kept commit and `discard`
-          dismisses an answered, failed or undone ask.
-          The key is the workspace's Anthropic `providerKey` Secret
-          (`FJS-D2109`, `anthropicKey` in providers/model/anthropic.ts), handed
-          to that child only as `ANTHROPIC_API_KEY`; the limit is the
-          argv's $2 a run (`FJS-D1425`). Each draft's last ask is a file beside
-          the clone, on `list` as its preview is.
-          domain/site/site-preview.ts is a draft's preview: it BUILDS NOTHING — the
-          `site:preview` job sends `/site/preview` to the App's placement,
-          where Outpost builds in throwaway containers (`FJS-D1251`), with
-          the workspace's Cloudflare account and the account id off its zone
-          (`FJS-D1252`); each draft's last preview is a file beside the clone,
-          and a save during a build is the same run's next round
-          domain/site/site-publish.ts is a site's LIVE release: `releaseSite` sends
-          `/site/publish` for a developer's Deploy of a static git App and for
-          an owner's Publish alike, and the commit it answers is recorded on the
-          release. A publish (`drafts.publish`, the `site:publish` job, as the
-          app) is a `Deployment` whose refusals are its steps — no release
-          recorded (`FJS-D1339`), undeployed commits named by author
-          (`FJS-D1229`), a both-sides line — and the site's branch moves only
-          after the deploy, so a failed build never strands the owner's merge.
+          domain/site/ is the site editor's Basecamp half. The editor itself
+          (the `drafts` service, its three jobs, git, the ask) is
+          `@frontierjs/site-kit/server` (`FJS-D2597`), installed by
+          domain/site/site-drafts.ts as `app.siteDrafts`; a change to what an
+          owner may do, or to a draft, a merge or an ask, is made there.
+          domain/site/sites.ts is its `Sites`: a site is a static git `App`,
+          who may edit it is an `AppEditor` row and no workspace
+          (`FJS-D1230`), a publish is a `Deployment` whose refusals are its
+          steps, and `recordKey` writes the `ApiKey` row of a preview's sign-in.
+          domain/site/site-release.ts is the builder: it BUILDS NOTHING, and
+          sends `/site/preview` or `/site/publish` to the App's placement,
+          where Outpost builds in throwaway containers (`FJS-D1251`).
+          `releaseSite` there is a developer's Deploy of a static git App too,
+          whose branch comes from `app.siteDrafts.siteBranch`: the editor owns
+          the clone.
+          domain/site/cloudflare.ts is the workspace's upload account, its id
+          read off the zone (`FJS-D1252`), asked once a build.
+          An ask runs on the workspace's Anthropic `providerKey` (`FJS-D2109`,
+          `anthropicStream` in providers/model/anthropic.ts), as a stream
+          conduit sends: no code here holds the key.
+          `http.maxBodySize` is 10 MB in app.ts for an owner's photo.
           An API App's `site/` is not a static App: a git container release
           with a volume ends with `SITE_STEP` (`release-record.ts`), sent by
           `deployment-run`'s `runAppSiteStep`, whose failure leaves the release
           a success (`FJS-D1690`).
-          `drafts.history` is DERIVED (releases + git diff, nothing stored);
-          `drafts.revert` is that merge run backwards into a new draft at the
-          `edit` grant, and refuses a developer's deploy.
-          A preview SIGNS IN through `drafts.handoff` → `drafts.redeem`
-          (`FJS-D1357`): a one-time code to a recorded preview origin only,
-          redeemed for an 8-hour `drafts`-scoped key with an `ApiKey` row.
-          CORS admits that origin because app.ts asks `isPreviewOrigin`, the
-          set `markPreview` keeps; a preview recorded nowhere is refused.
           domain/release/release-record.ts is the ONE writer of a release's run (start,
           step, finish), called by `deployments` at the caller's standing and
           by a publish as the app

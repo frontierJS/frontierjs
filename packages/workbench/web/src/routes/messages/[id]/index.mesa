@@ -12,6 +12,8 @@ remount: false
   //
   // `?thread=<rootExternalId>` opens that thread beside the room: a query, so the
   // URL is one and Back closes the pane. Under 1024px the pane covers the room.
+  // `?clerk=room` or `?clerk=thread` puts Clerk there instead, about the room or the open
+  // thread; closing it goes back to the thread. A message that starts with `@clerk` opens it.
   import { page, goto } from '@frontierjs/sierra/router'
   import { channelMembers } from '../../../resources/ChannelMember.mesa'
   import { chat, getLists, countsOf, channelLabel, openChannel, markRead, release, me, landingChannel, leaveChannel } from '../../../lib/chat.js'
@@ -20,6 +22,8 @@ remount: false
   import Composer from '../../../components/chat/Composer.mesa'
   import TypingLine from '../../../components/chat/TypingLine.mesa'
   import ThreadPane from '../../../components/chat/ThreadPane.mesa'
+  import RoomPane from '../../../components/clerk/RoomPane.mesa'
+  import { clerk } from '../../../resources/Clerk.mesa'
   import Alert from '@frontierjs/ui/components/feedback/Alert.mesa'
   import { keptWidth, keepWidth } from '../../../lib/resize.js'
   import { resizeHandle } from '@frontierjs/ui/resize'
@@ -33,6 +37,8 @@ remount: false
   $: page.query
   $: page.params, () => { if (page.params.id && page.params.id !== id) enter(page.params.id) }
   $: threadId = page.query.thread ? String(page.query.thread) : null
+  $: clerkAt = page.query.clerk ? String(page.query.clerk) : null
+  $: clerkRoot = clerkAt === 'thread' ? threadId : null
   $: people = lists.people.rows
   $: channel = lists.channels.rows.find(c => c.externalId === id) ?? null
   $: counts = countsOf(lists.channels.rows, lists.mine.rows)
@@ -84,6 +90,18 @@ remount: false
   }
   const closeThread = () => goto(`/messages/${id}/`)
 
+  // `@clerk` alone only opens the pane, so a closed one can be had back.
+  let asked = 0
+  async function askClerk(question, root) {
+    if (question) await clerk.service.invoke('ask', null, { question, channelExternalId: id, rootExternalId: root })
+    asked++
+    const thread = threadId ? `thread=${threadId}&` : ''
+    goto(`/messages/${id}/?${thread}clerk=${root ? 'thread' : 'room'}`)
+  }
+  const askInRoom = (question) => askClerk(question, null)
+  const askInThread = (question) => askClerk(question, threadId)
+  const closeClerk = () => goto(`/messages/${id}/${threadId ? `?thread=${threadId}` : ''}`)
+
   // The thread pane's width, dragged from its left edge and kept per browser.
   // Its handle is on the pane's left edge, so a drag left widens it.
   const PANE = { key: 'workbench.messages.threadWidth', initial: 400, min: 280, max: 760 }
@@ -92,7 +110,7 @@ remount: false
   let room
   // A narrow window shows the pane slimmer than the kept width, and a drag that
   // started from the kept one would not move the edge until it caught up.
-  const shownWidth = () => Math.min(threadWidth, Math.round(room?.querySelector('[data-thread-pane]')?.getBoundingClientRect().width || threadWidth))
+  const shownWidth = () => Math.min(threadWidth, Math.round(room?.querySelector('[data-thread-pane], [data-clerk-pane]')?.getBoundingClientRect().width || threadWidth))
   const paneEdge = () => ({
     size: shownWidth(), set: (w) => { threadWidth = w }, min: PANE.min, max: PANE.max, step: 10, grows: -1,
     start: () => { resizing = true },
@@ -117,7 +135,7 @@ remount: false
 {#if missing}
   <div class="room-missing"><Alert tone="danger">No such channel, or not one you can read.</Alert></div>
 {:else if channel}
-  <div class="room" bind:this={room} class:has-thread={!!threadId} class:resizing={resizing} style:--thread-side={threadWidth + 'px'} data-channel-page={id}>
+  <div class="room" bind:this={room} class:has-thread={!!(threadId || clerkAt)} class:resizing={resizing} style:--thread-side={threadWidth + 'px'} data-channel-page={id}>
     <div class="room-col">
       <!-- In an element of its own: a node added or removed beside the rooms makes WebKit
            restyle every sibling after it, which is every post in every kept room. -->
@@ -128,13 +146,17 @@ remount: false
       <PostList channelId={id} {people} {threadId} {markId} />
       {#key id}
       <TypingLine channelId={id} {people} />
-      <Composer channelId={id} placeholder={`Message ${channelLabel(channel, people, self).slice(2)}`} onsent={sent} />
+      <Composer channelId={id} placeholder={`Message ${channelLabel(channel, people, self).slice(2)}`} onsent={sent} onclerk={askInRoom} />
       {/key}
     </div>
-    {#if threadId}
-      <div class="thread-resize" aria-label="Resize the thread" title="Drag to resize, double-click to reset"
+    {#if threadId || clerkAt}
+      <div class="thread-resize" aria-label="Resize the side pane" title="Drag to resize, double-click to reset"
            data-thread-resize {@attach resizeHandle(paneEdge)}></div>
-      {#key id}<ThreadPane {channel} rootId={threadId} {people} label={channelLabel(channel, people, self)} onclose={closeThread} />{/key}
+      {#if clerkAt}
+        {#key `${id}:${clerkRoot}`}<RoomPane channelId={id} rootExternalId={clerkRoot} label={channelLabel(channel, people, self)} {asked} onclose={closeClerk} />{/key}
+      {:else}
+        {#key id}<ThreadPane {channel} rootId={threadId} {people} label={channelLabel(channel, people, self)} onclose={closeThread} onclerk={askInThread} />{/key}
+      {/if}
     {/if}
   </div>
 {:else}

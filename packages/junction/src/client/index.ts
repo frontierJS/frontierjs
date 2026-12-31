@@ -438,6 +438,11 @@ const _envelope = (
   opts?: CallOptions,
 ): { body: unknown, extra: Record<string, unknown> } => {
   const call = _callHeader(opts)
+  // The envelope is JSON, where a File is written as {}.
+  if (opts?.base && _hasFiles(data)) throw Object.assign(
+    new TypeError('junction client: a patch cannot carry both a base and a file; send the file in a patch of its own'),
+    { status: 400 }
+  )
   return opts?.base
     ? { body:  { data, base: opts.base },
         extra: { ...call, header: { ...call.header, 'X-Frontier-Write': 'enveloped' } } }
@@ -543,6 +548,16 @@ export class ServiceProxy<
     )
   }
 
+  // `typeof null` is 'object', so a missing id reads as a query with no filter:
+  // get answers whichever row comes first and a write reaches every row.
+  private _checkRow(method: string, idOrQuery: unknown): void {
+    if (idOrQuery != null) return
+    throw Object.assign(
+      new TypeError(`${this.name}.${method}: id must be a string, a number or a query object, got ${idOrQuery}`),
+      { status: 400 }
+    )
+  }
+
   // ── CRUD ────────────────────────────────────────────────────────────
   // Prefer WS when connected. Files always use HTTP.
 
@@ -558,7 +573,11 @@ export class ServiceProxy<
    *
    * Throws `ResultShapeError` if the server answered anything that is not a list.
    */
-  async find(query?: Record<string, unknown>, directives?: QueryDirectives): Promise<ListResult<T>> {
+  async find(
+    query?: Record<string, unknown>,
+    directives?: QueryDirectives,
+    opts?: CallOptions
+  ): Promise<ListResult<T>> {
     // Normalize whatever arrived into one shape, so callers see one shape:
     // an envelope passes through, and everything else goes to the SAME
     // wrapResult the service layer uses, asked as `find`. This used to be a
@@ -577,12 +596,12 @@ export class ServiceProxy<
       // DATA field, not the query), so pagination, ordering and select were
       // silently dropped over WebSocket.
       return asEnvelope(await this._client._wsCall(
-        this.name, 'find', null, null, buildWsQuery(query, directives)
+        this.name, 'find', null, null, buildWsQuery(query, directives), opts
       ))
     }
 
     const qs = buildQueryString(query, directives)
-    return asEnvelope(await this._client._request('GET', `${this._base}${qs}`))
+    return asEnvelope(await this._client._request('GET', `${this._base}${qs}`, undefined, _callHeader(opts)))
   }
 
   /** find() but just the rows — for callers that don't need total/limit/offset. */
@@ -607,12 +626,7 @@ export class ServiceProxy<
     // A replayed read states the workspace its write was made in (`FJS-1372`).
     opts?: CallOptions
   ): Promise<T> {
-    // `typeof null` is 'object', so without this a missing id is a findFirst
-    // with no filter and answers whichever row comes first.
-    if (idOrQuery == null) throw Object.assign(
-      new TypeError(`${this.name}.get: id must be a string, a number or a query object, got ${idOrQuery}`),
-      { status: 400 }
-    )
+    this._checkRow('get', idOrQuery)
     if (typeof idOrQuery === 'object') {
       // findFirst — pass $first=true
       const qs = buildQueryString(idOrQuery, params, { $first: true })
@@ -634,12 +648,18 @@ export class ServiceProxy<
   async create(
     data: Partial<T> & Record<string, unknown>,
     params?: QueryDirectives,
-    opts?: CallOptions
+    opts?: CallOptions,
+    /** Wire-spelled parameters from the WebSocket→HTTP fallback, as on `get`. */
+    _wire?: Record<string, unknown>
   ): Promise<T> {
     if (this._client._wsReady && !_hasFiles(data)) {
-      return this._client._wsCall(this.name, 'create', null, data, null, opts) as Promise<T>
+      return this._client._wsCall(
+        this.name, 'create', null, data, params ? buildWsQuery(null, params) : null, opts
+      ) as Promise<T>
     }
-    return this._client._request('POST', this._base, data, _callHeader(opts)) as Promise<T>
+    return this._client._request(
+      'POST', `${this._base}${buildQueryString(_wire, params)}`, data, _callHeader(opts)
+    ) as Promise<T>
   }
 
   // patch(id, data, params?)    → T
@@ -654,7 +674,8 @@ export class ServiceProxy<
     id: string | number,
     data: Partial<T> & Record<string, unknown>,
     params?: QueryDirectives,
-    opts?: CallOptions
+    opts?: CallOptions,
+    _wire?: Record<string, unknown>
   ): Promise<T>
   async patch(
     query: Record<string, unknown>,
@@ -666,9 +687,17 @@ export class ServiceProxy<
     idOrQuery: string | number | Record<string, unknown>,
     data: Partial<T> & Record<string, unknown>,
     params?: QueryDirectives,
-    opts?: CallOptions
+    opts?: CallOptions,
+    _wire?: Record<string, unknown>
   ): Promise<T | ListResult<T>> {
+    this._checkRow('patch', idOrQuery)
     if (typeof idOrQuery === 'object') {
+      // A base is one row. Sent without it, the write would overwrite what the
+      // caller asked to have merged.
+      if (opts?.base) throw Object.assign(
+        new TypeError(`${this.name}.patch: a base names one row, so a filtered patch cannot carry one`),
+        { status: 400 }
+      )
       const qs = buildQueryString(idOrQuery, params)
       return this._client._request(
         'PATCH', `${this._base}${qs}`, data, _callHeader(opts)
@@ -684,7 +713,7 @@ export class ServiceProxy<
     const { body, extra } = _envelope(data, opts)
     return this._client._request(
       'PATCH',
-      `${this._at(idOrQuery)}${params ? buildQueryString(undefined, params) : ''}`,
+      `${this._at(idOrQuery)}${buildQueryString(_wire, params)}`,
       body,
       extra
     ) as Promise<T>
@@ -696,15 +725,19 @@ export class ServiceProxy<
   // Rows, not ids: a filtered remove deletes one row at a time and each one
   // answers itself, so a subscriber has the record it lost rather than a key to
   // go and look one up that is no longer there.
-  async remove(id: string | number, params?: QueryDirectives, opts?: CallOptions): Promise<T>
+  async remove(
+    id: string | number, params?: QueryDirectives, opts?: CallOptions, _wire?: Record<string, unknown>
+  ): Promise<T>
   async remove(
     query: Record<string, unknown>, params?: QueryDirectives, opts?: CallOptions
   ): Promise<ListResult<T>>
   async remove(
     idOrQuery: string | number | Record<string, unknown>,
     params?: QueryDirectives,
-    opts?: CallOptions
+    opts?: CallOptions,
+    _wire?: Record<string, unknown>
   ): Promise<T | ListResult<T>> {
+    this._checkRow('remove', idOrQuery)
     if (typeof idOrQuery === 'object') {
       const qs = buildQueryString(idOrQuery, params)
       return this._client._request(
@@ -717,21 +750,25 @@ export class ServiceProxy<
       ) as Promise<T>
     }
     return this._client._request(
-      'DELETE', `${this._at(idOrQuery)}${params ? buildQueryString(undefined, params) : ''}`, undefined, _callHeader(opts)
+      'DELETE', `${this._at(idOrQuery)}${buildQueryString(_wire, params)}`, undefined, _callHeader(opts)
     ) as Promise<T>
   }
 
   // restore(id, params?) → T
   // restore(query, params?) → T[]
-  async restore(id: string | number, params?: QueryDirectives, opts?: CallOptions): Promise<T>
+  async restore(
+    id: string | number, params?: QueryDirectives, opts?: CallOptions, _wire?: Record<string, unknown>
+  ): Promise<T>
   async restore(
     query: Record<string, unknown>, params?: QueryDirectives, opts?: CallOptions
   ): Promise<T[]>
   async restore(
     idOrQuery: string | number | Record<string, unknown>,
     params?: QueryDirectives,
-    opts?: CallOptions
+    opts?: CallOptions,
+    _wire?: Record<string, unknown>
   ): Promise<T | T[]> {
+    this._checkRow('restore', idOrQuery)
     if (typeof idOrQuery === 'object') {
       const qs = buildQueryString(idOrQuery, params)
       return this._client._request('PUT', `${this._base}${qs}`, undefined,
@@ -743,9 +780,11 @@ export class ServiceProxy<
     // automatically" (README). The bulk form above stays HTTP: a query-shaped
     // restore travels in the URL.
     if (this._client._wsReady) {
-      return this._client._wsCall(this.name, 'restore', idOrQuery, null, null, opts) as Promise<T>
+      return this._client._wsCall(
+        this.name, 'restore', idOrQuery, null, params ? buildWsQuery(null, params) : null, opts
+      ) as Promise<T>
     }
-    return this._client._request('PUT', this._at(idOrQuery), undefined,
+    return this._client._request('PUT', `${this._at(idOrQuery)}${buildQueryString(_wire, params)}`, undefined,
       _methodCall('restore', opts)) as Promise<T>
   }
 
@@ -794,7 +833,7 @@ export class ServiceProxy<
     return _framed((onFrame) => this._invoke(name, id, data, query, opts, onFrame))
   }
 
-  private async _invoke(
+  async _invoke(
     name: string,
     id: string | number | null | undefined,
     data: Record<string, unknown> | null | undefined,
@@ -1960,7 +1999,10 @@ export class JunctionClient extends EventEmitter {
     // carries no id — correctly, because a `select` that omitted the key is a
     // row it cannot place — so a projection went in as three rows and came out
     // as none, with `load()` answering 3 (`FJS-998`).
-    if (idField !== null) tether.bind({ registry, model, idField, onGone: (id) => drop(null, id) })
+    if (idField !== null) tether.bind({ registry, model, idField, onGone: (id) => {
+      note({ [idField]: id } as T, true)
+      drop(null, id)
+    } })
 
     // Open the socket. Everything below wires push events into the tether, and
     // none of it fires unless the socket exists — resource() promised "the
@@ -2127,9 +2169,28 @@ export class JunctionClient extends EventEmitter {
     const holdsEnd = (): boolean =>
       total !== null ? total <= offset + tether.members().length : ended
 
-    const insert = (record: T): void => {
+    // Every id `total` already includes. A row off the page is announced again
+    // on each write to it, and was one more row every time.
+    const counted = new Set<string>()
+
+    // Would this row fall past the window rather than into it?
+    const pastWindow = (record: T): boolean => {
+      if (offset > 0) return true
+      const held = tether.members()
+      if (limit === null || held.length < limit) return false
+      const cmp  = orderOf()
+      const last = held[held.length - 1]
+      return !cmp || !last || cmp(record, last) >= 0
+    }
+
+    // `replayed` is a push that arrived while the answer now held was in flight.
+    // The answer counted it or not, and only a row it had room to show says
+    // which: past a window with more rows behind it, it is taken as counted.
+    const insert = (record: T, replayed = false): void => {
       const atEnd = holdsEnd()
-      if (total !== null) total++
+      const known = counted.has(entryKey(record[key])) || (replayed && !atEnd && pastWindow(record))
+      if (total !== null && !known) total++
+      counted.add(entryKey(record[key]))
 
       // Not the first page: this row may belong before it, and putting it here
       // would push a row off the end that belongs here.
@@ -2173,6 +2234,7 @@ export class JunctionClient extends EventEmitter {
         if (offset > 0 && keyOnly) { stale.bump(); return }
         if (offset > 0 && record && verdict(record) === true) {
           if (total !== null) total--
+          counted.delete(entryKey(id))
           stale.bump()
         }
         return
@@ -2181,10 +2243,42 @@ export class JunctionClient extends EventEmitter {
       // Before the remove: the tether's subscribers read total as it notifies,
       // so a count moved after it reads one too high (FJS-4412).
       if (total !== null) total--
+      counted.delete(entryKey(id))
       tether.remove(id, key)
       // A row left a page with rows behind it, so one should slide up and only
       // the server knows which.
       if (hasMore()) stale.bump()
+    }
+
+    // ── What moved while an answer was in flight ────────────────────────────
+    // The server read the rows at some moment before the answer arrives, so a
+    // push landing in between may be newer than what it says: a patch was undone
+    // by it, a removed row came back and a created one was lost. The last thing
+    // announced about each row is kept until nothing is in flight, and put back
+    // over the answer. Not a re-ask, since a busy list has a push inside every
+    // read and would never stop asking.
+    let inFlight = 0
+    const moves = new Map<string, { at: number; record: T; removed: boolean }>()
+    const note = (record: T, removed: boolean): void => {
+      if (inFlight === 0 || !_hasId(record, key)) return
+      const id = entryKey(record[key])
+      // Deleted first, so the map stays in the order the last moves happened.
+      moves.delete(id)
+      moves.set(id, { at: registry.tick(), record, removed })
+    }
+    const landed = (): void => {
+      inFlight--
+      if (inFlight === 0) moves.clear()
+    }
+    const replay = (asked: number): void => {
+      for (const { at, record, removed } of [...moves.values()]) {
+        if (at < asked) continue
+        if (removed) { drop(record, record[key], true); continue }
+        // The entry's row, which a later answer may have moved past the push.
+        const entry = registry.peek(model, record[key])
+        if (entry && entry.committed() === null) continue
+        settle((entry?.committed() ?? record) as T, true)
+      }
     }
 
     const apply = (raw: unknown): void => {
@@ -2196,8 +2290,13 @@ export class JunctionClient extends EventEmitter {
       // thing that will ever tell them. Doing this inside the membership
       // branches below would update exactly the views that already knew.
       registry.write(model, record, key)
+      note(record, false)
       if (opts.match && asked() === null) return
+      settle(record)
+    }
 
+    // A row the entry already holds, against this list's own question.
+    const settle = (record: T, replayed = false): void => {
       const answer = verdict(record)
       if (answer === false) {
         // Out of the filter: not "do not add it" but "take it out" — a patch is
@@ -2216,7 +2315,7 @@ export class JunctionClient extends EventEmitter {
         else tether.upsert(record, key)
         return
       }
-      insert(record)
+      insert(record, replayed)
     }
 
     // Server auto-events use past-tense names: created / patched / removed
@@ -2227,6 +2326,8 @@ export class JunctionClient extends EventEmitter {
       offs.push(svc.on('patched',  apply))
       offs.push(svc.on('removed',  (raw: unknown) => {
         const record = unwrap(raw)
+        registry.markRemoved(model, record?.[key])
+        note(record, true)
         drop(record, record?.[key], true)
       }))
     }
@@ -2282,12 +2383,32 @@ export class JunctionClient extends EventEmitter {
     // the server clamps a limit to its `paginate.max` and a window past it
     // would come back one page long. The tether is set once, at the end, so a
     // screen never reads the first page of a window it is re-asking.
-    const answer = async (
+    //
+    // `loading` is the newest answer still out, settled either way.
+    let loading: Promise<void> | null = null
+    const answer = (
       query: Record<string, unknown>,
       params: QueryDirectives,
       extent: number
     ): Promise<T[]> => {
-      const stamp = ++issued
+      const rows = ask(query, params, extent)
+      const done = (): void => { if (loading === mine) loading = null }
+      const mine: Promise<void> = rows.then(done, done)
+      loading = mine
+      return rows
+    }
+    const ask = async (
+      query: Record<string, unknown>,
+      params: QueryDirectives,
+      extent: number
+    ): Promise<T[]> => {
+      const stamp  = ++issued
+      const asked  = registry.tick()
+      const caller = this._identity
+      // The newest question, and asked as whoever this client still is: rows
+      // read for the previous caller are not the next one's (`FJS-3388`).
+      const current = (): boolean => stamp === issued && caller === this._identity
+      inFlight++
       issuedQuery  = query
       issuedParams = params
       let first: Awaited<ReturnType<typeof svc.find>>
@@ -2297,7 +2418,7 @@ export class JunctionClient extends EventEmitter {
         first = await svc.find(query, params)
         res   = first
         rows  = first.data
-        while (stamp === issued && rows.length < extent && res.hasMore === true && typeof res.endCursor === 'string') {
+        while (current() && rows.length < extent && res.hasMore === true && typeof res.endCursor === 'string') {
           res = await svc.find(query, { ...params, after: res.endCursor })
           if (!res.data.length) break
           rows = [...rows, ...res.data]
@@ -2311,9 +2432,10 @@ export class JunctionClient extends EventEmitter {
           }, Math.min(this._reconnectDelay * Math.pow(1.5, retries), this._reconnectMax))
           retries++
         }
+        landed()
         throw e
       }
-      if (stamp === issued) {
+      if (current()) {
         retries = 0
         lastQuery  = query
         lastParams = params
@@ -2329,11 +2451,15 @@ export class JunctionClient extends EventEmitter {
         endCursor = typeof res.endCursor === 'string' ? res.endCursor : null
         more      = res.hasMore === true
         ended     = res.hasMore === false
-        tether.set(rows)
+        counted.clear()
+        for (const row of rows) counted.add(entryKey(row[key]))
+        tether.set(rows, asked)
         // This answer is current by definition; whatever the list could not
         // account for before it has just been accounted for.
         stale.reset()
+        replay(asked)
       }
+      landed()
       return rows
     }
     const load = (
@@ -2406,7 +2532,13 @@ export class JunctionClient extends EventEmitter {
       // share a proxy, so the handlers run in registration order and whichever
       // is second reads a list the first has already changed. A list owns its
       // membership; this owns whether the row it is showing still exists.
-      let gone = false
+      //
+      // A row already announced removed is gone from the start: the entry may
+      // still hold it for a list, and a fresh view answered the deleted row.
+      let gone = entry._removed
+      // The registry's clock at the newest answer or removal this view heard. A
+      // read asked for before it is older news and changes nothing.
+      let heard = 0
       const subs = new Set<(v: T | null) => void>()
       const emit = (v: T | null): void => { for (const fn of subs) fn(v) }
 
@@ -2447,25 +2579,38 @@ export class JunctionClient extends EventEmitter {
       const readComposed = async (): Promise<T | null> => {
         if (running) { dirty = true; return running }
         const wasGone = gone
+        let caller = this._identity
+        let asked  = 0
         running = (async () => {
           try {
             do {
-              dirty = false
-              const row = ropts.load
-                ? await ropts.load()
-                : await svc.get(id as string | number)
-              own = row ?? null
-              failure = null
+              dirty  = false
+              caller = this._identity
+              asked  = registry.tick()
+              try {
+                const row = ropts.load
+                  ? await ropts.load()
+                  : await svc.get(id as string | number)
+                // Read for the previous caller, or before the row was removed.
+                if (caller !== this._identity || asked < heard) continue
+                heard = asked
+                own = row ?? null
+                if (own != null) gone = false
+                failure = null
+              } catch (e) {
+                if (caller !== this._identity || asked < heard) continue
+                // A refused or missing row is not a crash: this answers whatever
+                // it last knew, exactly as the entry-backed path does, and says
+                // why. A row that moved meanwhile is still read again.
+                heard = asked
+                fail(e)
+                refusedAsGone(e, own != null)
+              }
             } while (dirty)
-          } catch (e) {
-            // A refused or missing row is not a crash: this answers whatever it
-            // last knew, exactly as the entry-backed path does, and says why.
-            fail(e)
-            refusedAsGone(e, own != null)
           } finally {
             running = null
           }
-          if (!wasGone) emit(value())
+          if (!wasGone || !gone) emit(value())
           return value()
         })()
         return running
@@ -2473,12 +2618,18 @@ export class JunctionClient extends EventEmitter {
 
       const removed = (): void => {
         gone = true
+        heard = registry.tick()
         failure = { status: 404, kind: 'not_found' }
         emit(null)
       }
 
       const offEntry = entry.watch((v) => {
-        if (gone) return
+        if (gone) {
+          // Restored: a row written since the removal this view heard. An
+          // overlay or an older answer moves the entry too, and is not one.
+          if (v == null || entry._removed || entry._syncedAt <= heard) return
+          if (!composed) { gone = false; failure = null }
+        }
         // The row moved. In composed mode the pushed row is the row and not the
         // shape this screen is showing, so it is a signal to read again; a
         // removal is the `removed` handler's, below.
@@ -2525,19 +2676,28 @@ export class JunctionClient extends EventEmitter {
       const read = async (shared: boolean): Promise<T | null> => {
         if (composed) return readComposed()
         const wasGone = gone
-        const asked = this._identity
+        const caller  = this._identity
+        const asked   = registry.tick()
         try {
           const row = ropts.load
             ? await ropts.load()
-            : shared
-            ? await coldRead(entry, asked, () => svc.get(id as string | number))
+            // One in flight for a removed row was sent before the removal.
+            : shared && !entry._removed
+            ? await coldRead(entry, caller, () => svc.get(id as string | number))
             : await svc.get(id as string | number)
-          if (asked !== this._identity) return value()
-          if (row != null) registry.write(model, row, key)
+          // Asked as somebody else, or before something this view already heard.
+          if (caller !== this._identity || asked < heard) return value()
+          heard = asked
           failure = null
-          return row ?? null
+          if (row == null) return null
+          // Before the write, which is what tells this view's subscribers.
+          gone = false
+          if (registry.write(model, row, key, asked)) return row
+          if (wasGone) emit(value())
+          return value()
         } catch (e) {
-          if (asked !== this._identity) return value()
+          if (caller !== this._identity || asked < heard) return value()
+          heard = asked
           // A refused or missing row is not a crash here: the view answers
           // whatever it last knew, and the caller awaiting `ready` sees null
           // with `error()` saying why. Subscribers hear it too, since a push
@@ -2554,7 +2714,7 @@ export class JunctionClient extends EventEmitter {
         id,
         // A composed read always runs: an entry another view filled holds the row
         // alone, which is not what this view answers.
-        ready:     !composed && entry.get() != null ? Promise.resolve(entry.get()) : read(true),
+        ready:     !composed && !gone && entry.get() != null ? Promise.resolve(entry.get()) : read(true),
         get:       value,
         error:     () => failure,
         subscribe: (fn) => {
@@ -2623,15 +2783,34 @@ export class JunctionClient extends EventEmitter {
     const more_ = async (): Promise<T[]> => {
       if (lastQuery === null) throw new Error(
         `[Junction] ${name}.more() before load() — a window has to be opened before it can grow.`)
+      // A re-ask of this same window may be out. Its rows are this window's, so
+      // the slice waits and grows what it answers.
+      const samePage = (): boolean => issuedQuery === lastQuery && issuedParams === lastParams
+      while (loading !== null && samePage()) await loading
       if (!endCursor || !more) return []
 
       // The same stamp a load() takes, so a load() during a more() — or a
       // second more() — supersedes this slice: it belongs to a window that is
       // gone, and appending it would put rows from one question into the
       // answer to another.
-      const stamp = ++issued
-      const res = await svc.find(lastQuery, { ...lastParams, after: endCursor })
-      if (stamp !== issued) return res.data
+      //
+      // A load() already out for a DIFFERENT question supersedes this slice from
+      // the start. A stamp taken here would discard that load instead, and the
+      // list kept the old query's rows. The slice is still asked for, so a loop
+      // on `hasMore()` waits on the network rather than spinning.
+      const superseded = loading !== null
+      const stamp  = superseded ? issued : ++issued
+      const asked  = registry.tick()
+      const caller = this._identity
+      inFlight++
+      let res: Awaited<ReturnType<typeof svc.find>>
+      try {
+        res = await svc.find(lastQuery, { ...lastParams, after: endCursor })
+      } catch (e) {
+        landed()
+        throw e
+      }
+      if (superseded || stamp !== issued || caller !== this._identity) { landed(); return res.data }
 
       const rows = res.data
       endCursor  = typeof res.endCursor === 'string' ? res.endCursor : null
@@ -2643,8 +2822,11 @@ export class JunctionClient extends EventEmitter {
       // guards page 1 does not now cut off what was just fetched.
       if (rows.length) {
         if (limit !== null) limit += rows.length
-        tether.set([...tether.members(), ...rows])
+        for (const row of rows) counted.add(entryKey(row[key]))
+        tether.set([...tether.members(), ...rows], asked)
+        replay(asked)
       }
+      landed()
       return rows
     }
 
@@ -2653,6 +2835,7 @@ export class JunctionClient extends EventEmitter {
       for (const off of offs.splice(0)) off()
       if (tick !== null) { clearTimeout(tick); tick = null }
       if (retry !== null) { clearTimeout(retry); retry = null }
+      tether.release()
     }
 
     return { service: svc, tether, load, stale, record, mutate, more: more_, hasMore, total: () => total, dispose }
@@ -2706,6 +2889,8 @@ export class JunctionClient extends EventEmitter {
 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this._timeout)
+    // A 401 for a token since replaced says nothing about the session held now.
+    const sentToken = this.token
 
     try {
       const res = await fetch(url, {
@@ -2738,7 +2923,7 @@ export class JunctionClient extends EventEmitter {
         // request presented no credential — it is a sign-in, a code, a register —
         // so its 401 is about what was typed, and emitting would close a code box
         // whose ticket is still good (FJS-1088).
-        if (!opts.skipAuth) this.emit('unauthorized')
+        if (!opts.skipAuth && this.token === sentToken) this.emit('unauthorized')
         // The server's own sentence, so a sign-in page can say "wrong email or
         // password" without re-mapping the status.
         throw refusal(data, 401, 'Unauthorized')
@@ -2776,7 +2961,8 @@ export class JunctionClient extends EventEmitter {
       throw new Error(`${path} cannot be relayed — a raw route is HTTP, and this client's connection is held elsewhere. Fetch it where the connection is.`)
     }
     const headers = new Headers(init.headers)
-    if (this.token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${this.token}`)
+    const sentToken = this.token
+    if (sentToken && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${sentToken}`)
     for (const [k, v] of Object.entries(this.callHeaders())) if (!headers.has(k)) headers.set(k, v)
 
     const res = await fetch(this._url + this._apiPrefix + path, { ...this._credentialsInit(), ...init, headers })
@@ -2787,7 +2973,7 @@ export class JunctionClient extends EventEmitter {
     const text = await res.text()
     let data: unknown
     try { data = text ? JSON.parse(text) : null } catch { data = text }
-    if (res.status === 401) this.emit('unauthorized')
+    if (res.status === 401 && this.token === sentToken) this.emit('unauthorized')
     throw refusal(data, res.status, `HTTP ${res.status}`)
   }
 
@@ -2831,7 +3017,19 @@ export class JunctionClient extends EventEmitter {
    * has — the socket when it is up, HTTP when it is not.
    */
   forward(call: RelayedCall): Promise<unknown> {
-    return this._wsCall(call.service, call.method, call.id ?? null, call.data ?? null, call.query ?? null, call.opts)
+    // The page is answered once, so a stream's frames have nowhere to go. The
+    // method has already run by the first one, and refusing then would throw its
+    // answer away and invite a second run.
+    let warned = false
+    return this._wsCall(
+      call.service, call.method, call.id ?? null, call.data ?? null, call.query ?? null, call.opts,
+      () => {
+        if (warned) return
+        warned = true
+        console.warn(`[junction client] ${call.service}.${call.method} streams, and a relayed call carries only its ` +
+          'answer: the frames are dropped. Call it where the connection is to read them.')
+      }
+    )
   }
 
   disconnect(): void {
@@ -2844,8 +3042,13 @@ export class JunctionClient extends EventEmitter {
     clearTimeout(this._reconnectTimer ?? undefined)
     this._reconnectTimer = null
     this._intentionalClose = false
-    const proto = this._url.startsWith('https') ? 'wss' : 'ws'
-    const host = this._url.replace(/^https?/, '')
+    // `new WebSocket` resolves a relative address against the page's path, not
+    // its origin as fetch does with a leading slash.
+    const absolute = /^https?:/.test(this._url) || typeof location === 'undefined'
+      ? this._url
+      : new URL(this._url || '/', location.origin).href.replace(/\/$/, '')
+    const proto = absolute.startsWith('https') ? 'wss' : 'ws'
+    const host = absolute.replace(/^https?/, '')
     // The token rides the subprotocol list, never the URL a log records (`FJS-D486`).
     const token = this.token
     if (token && !WS_TOKEN_SAFE.test(token)) {
@@ -3014,11 +3217,15 @@ export class JunctionClient extends EventEmitter {
     onFrame?: (frame: unknown) => void
   ): Promise<unknown> {
     if (this._relay) {
-      return this._relay({ service, method, id, data, query: query ?? null, ...(opts ? { opts } : {}) })
+      // The holder sends its own call headers unless the call states them, so
+      // this client's travel in the options as they would have in the frame.
+      const callHeaders = opts?.callHeaders ?? this.callHeaders()
+      const carried = Object.keys(callHeaders).length ? { ...opts, callHeaders } : opts
+      return this._relay({ service, method, id, data, query: query ?? null, ...(carried ? { opts: carried } : {}) })
     }
     // Fall back to HTTP if WS is not ready
     if (!this._wsReady || !this._ws) {
-      return this._httpFallback(service, method, id, data, query ?? null, opts)
+      return this._httpFallback(service, method, id, data, query ?? null, opts, onFrame)
     }
 
     return new Promise((resolve, reject) => {
@@ -3099,34 +3306,35 @@ export class JunctionClient extends EventEmitter {
     id: string | number | null,
     data: Record<string, unknown> | null,
     query: Record<string, unknown> | null = null,
-    opts?: CallOptions
+    opts?: CallOptions,
+    onFrame?: (frame: unknown) => void
   ): Promise<unknown> {
     const svc = this.service(service)
     switch (method) {
       case 'find':
         // Thread the caller's query through — previously the fallback
         // fetched the entire unfiltered collection.
-        return svc.find(query ?? undefined)
+        return svc.find(query ?? undefined, undefined, opts)
       case 'get':
         // Same thread-through as find above. The frame's query holds the
         // directives ($populate, $select) already in WIRE spelling, so it is
         // forwarded verbatim rather than parsed back and re-emitted.
-        return svc.get(id!, undefined, query ?? undefined)
+        return svc.get(id!, undefined, query ?? undefined, opts)
       case 'create':
-        return svc.create(data ?? {}, undefined, opts)
+        return svc.create(data ?? {}, undefined, opts, query ?? undefined)
       case 'patch':
-        return svc.patch(id!, data ?? {}, undefined, opts)
+        return svc.patch(id!, data ?? {}, undefined, opts, query ?? undefined)
       case 'remove':
-        return svc.remove(id!, undefined, opts)
+        return svc.remove(id!, undefined, opts, query ?? undefined)
       case 'restore':
-        return svc.restore(id!, undefined, opts)
+        return svc.restore(id!, undefined, opts, query ?? undefined)
       default:
         // Anything else is a custom method, and invoke() is the HTTP form of
         // one. This used to call svc.call(), which is _wsCall() — and _wsCall
         // routes here when the socket is down, so a custom method with no
         // connection recursed between the two forever. Async recursion, so no
         // stack overflow to tell you: the call simply never settled.
-        return svc.invoke(method, id!, data, undefined, opts)
+        return svc._invoke(method, id!, data, query ?? undefined, opts, onFrame ?? (() => {}))
     }
   }
 
@@ -3350,9 +3558,27 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
     return () => this._subs.delete(fn)
   }
 
-  /** Replace the entire list. */
-  set(data: T[]): void {
-    this._replace(data)
+  /**
+   * Let go of the registry and keep the rows as they are now. A list still
+   * watching its entries after its view is gone moves on every push and holds
+   * each row past the TTL.
+   */
+  release(): void {
+    if (!this._bind) return
+    this._rows = this.get()
+    this._bind = null
+    this._ids  = []
+    this._cache = null
+    for (const off of this._watches.values()) off()
+    this._watches.clear()
+  }
+
+  /**
+   * Replace the entire list. `asked` is the registry's `tick()` from when a read
+   * was sent, so a row already held newer than the answer keeps its value.
+   */
+  set(data: T[], asked?: number): void {
+    this._replace(data, true, asked)
   }
 
   /**
@@ -3408,7 +3634,7 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
   // Every mutator above works on a materialized array and hands the result
   // here, so the membership and placement rules are the same lines they were
   // before entries existed and only the ends changed.
-  private _replace(rows: T[], notify = true): void {
+  private _replace(rows: T[], notify = true, asked?: number): void {
     if (!this._bind) {
       this._rows = rows
       if (notify) this._notify()
@@ -3440,7 +3666,7 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
         // if the server had sent it. Reference is the test: an entry answers the
         // same folded object until something changes it.
         const entry = registry.entry(model, row[idField])
-        if (entry.get() !== row) entry._write(row)
+        if (entry.get() !== row) entry._write(row, asked)
         ids.push(row[idField])
         keep.add(row[idField])
       }
@@ -3778,7 +4004,9 @@ function _toFormData(body: Record<string, unknown>): FormData {
       fd.append(key, val, val.name)
     } else if (val instanceof Blob) {
       fd.append(key, val)
-    } else if (typeof val === 'string') {
+    } else if (typeof val === 'string' && !/[\r\n]/.test(val)) {
+      // Multipart encoding rewrites every newline to CRLF, so a multiline
+      // string travels in `$json` with the typed values.
       fd.append(key, val)
     } else if (Array.isArray(val) && val.some(_isFile)) {
       // Each file of a list is its own part named `key[i]`, which the bridge

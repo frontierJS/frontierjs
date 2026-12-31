@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { verdict, words, type Mode } from '../src/domain/clerk/verdict.ts'
+import { roomSend, verdict, words, type Mode } from '../src/domain/clerk/verdict.ts'
 
 const ALL = (mode: Mode) => ({ basecamp: mode, tpm: mode, bcamp: mode, workbench: mode })
 const on = (command: string, modes: Record<string, Mode> = ALL('ask')) =>
@@ -13,6 +13,17 @@ describe('words', () => {
     test(`not simple: ${JSON.stringify(c)}`, () => expect(words(c)).toBeNull())
 })
 
+describe('a send into the room the chat came from', () => {
+  const place = { channelExternalId: 'c1', rootExternalId: 'p1', label: '# general' }
+  test('is named on the card, with its thread', () => {
+    expect(roomSend('workbench chat send c1 --message "hi" --yes', place)).toEqual({ to: '# general', message: 'hi' })
+    expect(roomSend('workbench chat send c1 --thread p1 --message "hi" --yes', place)).toEqual({ to: '# general, in this thread', message: 'hi' })
+  })
+  for (const c of ['workbench chat send c2 --message a --yes', 'workbench chat send c1 --thread p2 --message a --yes', 'workbench chat send c1 --id c2 --message a --yes',
+    'workbench chat send c1 --thread p1 --thread p2 --message a --yes', 'workbench chat send c1 --message a --message b --yes', 'workbench chat send c1 --message --thread p1 --yes'])
+    test(`${c} is not`, () => expect(roomSend(c, place)).toBeNull())
+})
+
 describe('reads run under ask', () => {
   for (const c of [
     'basecamp show https://3.basecamp.com/1/buckets/2/todos/3 --json', 'basecamp todos list --in 5 --json', 'basecamp search "a b" --limit 3',
@@ -21,11 +32,13 @@ describe('reads run under ask', () => {
     'bcamp apps logs web --tail 50', 'bcamp apps deploy web', 'bcamp variables set web --key K --value V', 'bcamp fleet health --all-profiles',
     'workbench chat read general', 'workbench chat send ana --message "hi"',
     'git status', 'git log --oneline -5', 'git diff HEAD~1 -- wiki/a.md', 'rg -n "a|b" wiki', 'rg --files /code', "rg -g '*.md' x", 'ls -la /code',
+    'lscpu', 'lsblk -o NAME,SIZE,TYPE', 'free -h', 'df -h', 'hostnamectl', 'uname -a', 'date +%F',
   ]) test(c, () => expect(on(c)).toBe('run'))
 })
 
 describe('everything else asks', () => {
   for (const c of [
+    'hostnamectl set-hostname x', 'date -s 2020-01-01', 'date 01010000', 'lspci -A x', 'df > x',
     'basecamp todos create "x" --in 1', 'basecamp todos complete 1', 'basecamp api get /x', 'basecamp files download 1', 'basecamp show 1 --download-attachments',
     'basecamp todos list --out x', 'basecamp todos list --cache-dir /tmp', 'basecamp auth token', 'basecamp events ticket', 'basecamp --json todos list',
     'basecamp chat post -- --help', 'basecamp todos create --content --help',

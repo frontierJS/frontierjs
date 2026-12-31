@@ -44,7 +44,10 @@
     <Table id="app-inherited-rows" columns={COLUMNS} rows={shared.rows} striped hover={false}>
       {#snippet row(v)}
         <tr data-key={v.key}>
-          <td><code>{v.key}</code></td>
+          <td>
+            <code>{v.key}</code>
+            {#if v.notes}<p class="text-sm text-muted" data-notes style="white-space: pre-line">{v.notes}</p>{/if}
+          </td>
           <td>
             {#if v.isSecret}
               <span class="text-muted">secret · set</span>

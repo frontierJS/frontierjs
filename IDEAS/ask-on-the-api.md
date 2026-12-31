@@ -7,7 +7,7 @@ dated: 2026-12-28
 # Idea — Ask on the Claude API, in place of Claude Code
 
 **Status: PROPOSED.** Dated 2026-12-28. Phases 0 to 2 are
-built, and Mojo's code is on them (3.3), undeployed. ELA and Basecamp are not. Do not cite this
+built, and Mojo's and Basecamp's code is on them (3.2, 3.3), undeployed. ELA is not. Do not cite this
 file as describing behavior — see `VERIFYING.md`.
 
 **The ask** (owner, 2026-12-28): the website editor's Ask and the dev Ask panel
@@ -245,7 +245,7 @@ Done when: a drive in each asks for a change on a preview, sees it, and undoes i
       own limit, as `FJS-D2601` ruled; spending the customer's is new, and waits on
       `customer-keys.md` Phase 3. The queued job must run in the asker's
       account, or no key is found.
-- [ ] 3.2 **Basecamp**, with `site-kit-server.md` 3.1, which already has Ask in
+- [x] 3.2 **Basecamp**, with `site-kit-server.md` 3.1, which already has Ask in
       its own process on the workspace's key. Its `site-ask.ts` is deleted, and the
       cli's `contentPrompt` with it.
 - [x] 3.3 **Mojo**, when the owner picks it up: an API key in place of the login,

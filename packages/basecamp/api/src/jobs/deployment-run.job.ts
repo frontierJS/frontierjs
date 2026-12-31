@@ -62,11 +62,9 @@ import ingressDns, { ownRecordHolders } from './ingress-dns.job.ts'
 import { syncReplicasOn }       from './replicate-sync.job.ts'
 import releaseImageExport   from './release-image-export.job.ts'
 import { isInline, isGit, inlineFilesFor } from '../domain/release/app-source.ts'
-import { siteBranch } from '../domain/site/site-checkout.ts'
-import { gitCredential } from '../providers/source/index.ts'
 import { healthBudgetS, HEALTH_INTERVAL_S, HEALTH_CHECK_TIMEOUT_S } from '@frontierjs/outpost/swap'
-import { releaseSite } from '../domain/site/site-publish.ts'
-import { cloudflareFor } from '../domain/site/site-preview.ts'
+import { releaseSite } from '../domain/site/site-release.ts'
+import { cloudflareFor } from '../domain/site/cloudflare.ts'
 import { SITE_STEP, WEB_BUILD_STEP, WEB_RELEASE_STEP, INTERRUPTED, releaseStatus, pushRow } from '../domain/release/release-record.ts'
 import { frontsOf, type Front } from '../domain/release/fronting.ts'
 import { publishStatic, overPublishLimit, type PublishFile } from '../domain/release/static-publish.ts'
@@ -876,7 +874,7 @@ function runner(app: App) {
     return { output: `step '${step.name}' needs no work for an inline app`, digest }
   }
 
-  // A static site built from git (`domain/site/site-publish.ts`): the site's branch
+  // A static site built from git (`domain/site/site-release.ts`): the site's branch
   // at its head, built and deployed by the machine in one call, and the
   // commit it built recorded — what an owner's next publish measures from.
   async function runSiteStep(
@@ -885,15 +883,16 @@ function runner(app: App) {
   ): Promise<{ output?: string; digest: string | null; commit?: string }> {
     const { deploy, digest, source } = ctx
     const name = step.name.toLowerCase()
-    const site = { id: deploy.appId, source, credential: await gitCredential(app, { workspaceId: deploy.workspaceId, repo: source.repo }) }
 
     if (name.includes('validate')) {
-      const at = await siteBranch(site)
+      const at = await app.siteDrafts.siteBranch(deploy.appId)
       return { output: `${at.branch} at ${at.head.slice(0, 7)}`, digest }
     }
     if (name.includes('build and deploy')) {
-      const at   = await siteBranch(site)
-      const live = await releaseSite(app, deploy.appId, deploy.workspaceId, source, at.branch, at.head)
+      const at      = await app.siteDrafts.siteBranch(deploy.appId)
+      const account = await cloudflareFor(app, deploy.workspaceId)
+      if ('refused' in account) throw new Error(account.refused)
+      const live = await releaseSite(app, deploy.appId, account, source, at.branch, at.head)
       return { output: live.note ?? `live at ${live.url ?? 'the site\'s own domain'} (${live.commit.slice(0, 7)})`,
         digest, commit: live.note ? undefined : live.commit }
     }

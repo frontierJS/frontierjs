@@ -69,10 +69,17 @@ const sysOf = (app: App): any => app.db!.asSystem()
 
 export interface Scope { id: string; group: string; label: string }
 
+/**
+ * Offered to nobody: the site editor answers a scoped key only for the one site
+ * its scope names, which only a preview's sign-in mints. A key issued here with
+ * `drafts:read` would reach nothing.
+ */
+const MINTED_ELSEWHERE = new Set(['drafts'])
+
 export function scopeVocabulary(app: App): Scope[] {
   const declared = new Map<string, string>()
   for (const name of app.services.list()) {
-    if (OFF_LIMITS.has(name)) continue
+    if (OFF_LIMITS.has(name) || MINTED_ELSEWHERE.has(name)) continue
     const scopes = (app.services.get(name) as { describe?(): { scopes: Record<string, string | false> } } | undefined)
       ?.describe?.().scopes ?? {}
     for (const id of Object.values(scopes)) if (id) declared.set(id, name)

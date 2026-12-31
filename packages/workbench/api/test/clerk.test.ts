@@ -446,18 +446,24 @@ if (!live) {
 })
 // Each of FAKE_COMMANDS is put to the host in turn, and what it answered is logged.
 async function prompts (out) {
-  for (const [n, command] of JSON.parse(process.env.FAKE_COMMANDS || '[]').entries()) {
+  for (const [n, given] of JSON.parse(process.env.FAKE_COMMANDS || '[]').entries()) {
+    const [tool_name, input] = typeof given === 'string' ? ['Bash', { command: given }] : given
+    const command = input.command
     const answer = await new Promise(done => {
       waiting.set('p' + n, done)
-      out({ type: 'control_request', request_id: 'p' + n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: 't' + n } })
+      out({ type: 'control_request', request_id: 'p' + n, request: { subtype: 'can_use_tool', tool_name, input, tool_use_id: 't' + n } })
     })
+    if (tool_name === 'Write' && answer.behavior === 'allow') {
+      fs.mkdirSync(require('path').dirname(input.file_path), { recursive: true })
+      fs.writeFileSync(input.file_path, input.content)
+    }
     fs.appendFileSync(process.env.FAKE_ANSWERS, JSON.stringify({ command, behavior: answer.behavior, message: answer.message }) + '\n')
   }
 }
 const run = () => {
   const argv = process.argv.slice(2)
   fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, cwd: process.cwd(), input }) + '\n')
-  const edit = (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
+  const edit = !live && (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
   const out = o => console.log(JSON.stringify(o))
   const finish = () => {
     if (edit) {
@@ -605,7 +611,7 @@ describe('searching the computer', () => {
 })
 
 describe('the chat', () => {
-  test('a question starts a run in the repo that cannot edit it and allows no program by rule; a follow-up resumes the session the answer ended in', async () => {
+  test('a question starts a run in the repo that allows no program and no write by rule; a follow-up resumes the session the answer ended in', async () => {
     const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
     const c = chatOver(repo, file, log)
     expect((await c.ask('where are the keys?') as any).running).toBe(true)
@@ -617,8 +623,7 @@ describe('the chat', () => {
     const [one, two] = runsOf(log)
     expect(realpathSync(one.cwd)).toBe(realpathSync(repo))
     expect(resumeOf(one.argv)).toBeNull()
-    expect(one.argv[one.argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash')
-    expect(one.argv.some(a => a.includes('Edit'))).toBe(false)
+    expect(one.argv[one.argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash,Write,Edit,WebSearch')
     expect(one.argv).not.toContain('--allowedTools')
     expect(one.argv[one.argv.indexOf('--permission-mode') + 1]).toBe('default')
     expect(one.argv[one.argv.indexOf('--setting-sources') + 1]).toBe('')
@@ -735,7 +740,7 @@ describe('the chat', () => {
     for (let n = 0; n < 200 && !readFileSync(file, 'utf8').includes('"session"'); n++) await new Promise(r => setTimeout(r, 20))
     const session = /"session":"([^"]+)"/.exec(readFileSync(file, 'utf8'))![1]
     expect((await c.forget(c.status().id) as any).chats).toEqual([])
-    expect(c.status()).toEqual({ id: null, running: false, turns: [] })
+    expect(c.status()).toEqual({ id: null, running: false, place: null, turns: [] })
     await new Promise(r => setTimeout(r, 200))
     expect(readFileSync(file, 'utf8')).not.toContain('heron')
     expect(readFileSync(file, 'utf8')).not.toContain(session)
@@ -771,7 +776,7 @@ describe('the chat', () => {
     const allowed = keep.argv.slice(keep.argv.indexOf('--allowedTools') + 1)
     for (const p of ['journal', 'wiki', 'index.md']) expect(allowed).toContain(`Edit(/${join(repo, p)})`)
     expect(keep.input).toContain('## Asked')
-    expect(ask.argv.includes('--tools') && !ask.argv[ask.argv.indexOf('--tools') + 1].includes('Edit')).toBe(true)
+    expect(ask.argv).not.toContain('--allowedTools')
     const r = await i.review() as any
     expect(r.stray).toEqual([])
     expect(r.files.map((f: any) => f.path)).toEqual([expect.stringMatching(/^journal\/\d{4}-\d\d-\d\d\.md$/)])
@@ -1364,6 +1369,23 @@ describe('a command in the chat', () => {
     expect((await answered(free.c, 1)).turns[0].changes).toEqual([{ command: 'tpm todos done 2', outcome: 'ran' }])
   })
 
+  test('a chat asked from a room holds a Don\'t ask skill to a card, follow-ups and restarts included', async () => {
+    const room = { channelExternalId: 'c1', rootExternalId: null, label: '# general', posts: '<posts>\nx\n</posts>\n' }
+    const { c, again, log } = setup('free', ['tpm todos done 2'])
+    await c.ask('unrelated')
+    const first = (await answered(c, 1)).id
+    await c.ask('tick it', false, room)
+    c.answerAsk((await carded(c)).request, 'deny')
+    const done = await answered(c, 1)
+    expect(done.id).not.toBe(first)
+    expect(done.place).toMatchObject({ channelExternalId: 'c1', label: '# general' })
+    expect(runsOf(log).at(-1)!.input).toMatch(/<posts>[\s\S]*The owner's message:\n\ntick it$/)
+    const back = again()
+    await back.ask('and again')
+    expect(await carded(back)).toMatchObject({ command: 'tpm todos done 2' })
+    back.reset()
+  })
+
   test('the time limit stands still while a card waits, and an unanswered card is denied', async () => {
     const { c, answers } = setup('ask', ['tpm todos done 2'], { limitMs: 1500, askMs: 2500 })
     await c.ask('tick it')
@@ -1385,6 +1407,114 @@ describe('a command in the chat', () => {
     const past = again()
     past.open(past.list().chats[0].id)
     expect(past.status().turns[0]).toMatchObject({ state: 'failed', ask: null, changes: [{ outcome: 'denied' }] })
+  })
+})
+
+describe('what the chat writes', () => {
+  const over = (calls: (repo: string) => unknown[], extra: Record<string, unknown> = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), 'wb-clerk-draft-'))
+    const repo = scratchRepo(), log = join(dir, 'argv'), said = join(dir, 'answers')
+    let commands = calls(repo)
+    const environ = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log, FAKE_ANSWERS: said, FAKE_COMMANDS: JSON.stringify(commands) })
+    const i = createIngest({ root: () => repo, file: () => `${repo}.proposal.json`, bin: () => chatBin, environ })
+    const c = createChat({ root: () => repo, bin: () => chatBin, file: chatLogOnce(), basecamp: () => 'basecamp', environ, draft: x => i.draft(x), keep: x => i.keep(x), filing: () => i.status().state !== 'idle', ...extra })
+    const answers = () => readFileSync(said, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    return { repo, c, i, log, answers, next: (list: unknown[]) => { commands = list } }
+  }
+  const pageOf = (repo: string, name: string, content = '# This machine\n') => ['Write', { file_path: join(repo, name), content }]
+
+  test('store that: the page is a draft under its turn, a second message goes on with it, and Accept is one commit', async () => {
+    const { repo, c, i, log, next } = over(repo => [pageOf(repo, 'wiki/this-machine.md')])
+    const before = commits(repo)
+    await c.ask('yes store that as this-machine file')
+    const first = await answered(c, 1)
+    expect(first.turns[0].state).toBe('done')
+    expect(i.status()).toMatchObject({ kind: 'ask', state: 'done', turn: first.turns[0].id })
+    expect(commits(repo)).toBe(before)
+    next([pageOf(repo, 'wiki/this-machine.md', '# My laptop\n')])
+    await c.ask('call it My laptop')
+    const second = await answered(c, 2)
+    expect(i.status()).toMatchObject({ state: 'done', turn: second.turns[1].id })
+    const r = await i.review() as any
+    expect(r.files).toMatchObject([{ path: 'wiki/this-machine.md', content: '# My laptop\n', stray: false }])
+    expect(await i.accept()).toMatchObject({ files: ['wiki/this-machine.md'] })
+    expect(commits(repo)).toBe(before + 1)
+    expect(git(repo, 'log', '-1', '--format=%s').trim()).toBe('ask: yes store that as this-machine file')
+    const [one, two] = runsOf(log)
+    expect(one.input).toContain('No draft is waiting now')
+    expect(two.input).toContain('A draft is waiting for the owner now')
+  })
+
+  test('outside its pages nothing is written, not through a link either, and no proposal is left', async () => {
+    const names = ['CLAUDE.md', 'hooks/pre-commit', 'sources/x.md', 'wiki/run.sh', 'wiki/.git/x.md', '../out.md', 'wiki/out/x.md', 'wiki/dangling.md']
+    const { repo, c, i, answers } = over(repo => [...names.map(n => pageOf(repo, n)), ['Write', { file_path: `${repo}/wiki/../CLAUDE.md`, content: '' }]])
+    const elsewhere = mkdtempSync(join(tmpdir(), 'wb-clerk-out-'))
+    symlinkSync(elsewhere, join(repo, 'wiki/out'))
+    symlinkSync(join(elsewhere, 'new.md'), join(repo, 'wiki/dangling.md'))
+    await c.ask('store that')
+    await answered(c, 1)
+    expect(answers().map(a => a.behavior)).toEqual(Array(9).fill('deny'))
+    expect(readdirSync(elsewhere)).toEqual([])
+    expect(i.status()).toEqual({ state: 'idle' })
+  })
+
+  test('an uncommitted edit, or another chat\'s draft, is never written over: the run is told why', async () => {
+    const { repo, c, i, answers, next } = over(repo => [pageOf(repo, 'wiki/a.md')])
+    writeFileSync(join(repo, 'wiki/mine.md'), 'mine')
+    await c.ask('store that')
+    await answered(c, 1)
+    expect(answers()[0]).toMatchObject({ behavior: 'deny', message: expect.stringContaining('wiki/mine.md') })
+    expect(existsSync(join(repo, 'wiki/a.md'))).toBe(false)
+    rmSync(join(repo, 'wiki/mine.md'))
+    await c.ask('again')
+    await answered(c, 2)
+    expect(i.status()).toMatchObject({ state: 'done' })
+    c.reset()
+    next([pageOf(repo, 'wiki/b.md')])
+    await c.ask('store this other thing')
+    await answered(c, 1)
+    expect(answers()[2]).toMatchObject({ behavior: 'deny', message: expect.stringContaining('waiting') })
+  })
+
+  test('a folder outside is asked for once, kept when allowed, and its key files stay shut', async () => {
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'wb-clerk-code-')))
+    const granted: string[] = []
+    const { c, answers } = over(() => [['Glob', { pattern: '**/*.md', path: outside }], ['Read', { file_path: join(outside, 'a.md') }], ['Read', { file_path: join(outside, '.env') }], ['Bash', { command: `ls ${outside}` }], ['WebSearch', { query: 'x' }], ['Read', { file_path: '/etc/os-release' }]],
+      { offer: () => ({ path: outside }), grant: (p: string) => granted.push(p) })
+    await c.ask('what is in my code?')
+    let card = null
+    for (let n = 0; n < 200 && !card; n++) { card = c.status().turns[0].ask; await new Promise(r => setTimeout(r, 25)) }
+    expect(card).toMatchObject({ folder: outside })
+    c.answerAsk(card!.request, 'allow')
+    await answered(c, 1)
+    expect(answers().map(a => a.behavior)).toEqual(['allow', 'allow', 'deny', 'allow', 'allow', 'allow'])
+    expect(granted).toEqual([outside])
+  })
+
+  test('the folder offered is the checkout, and never home or a hidden one', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'wb-clerk-home-')))
+    mkdirSync(join(home, 'code/app/.git'), { recursive: true })
+    mkdirSync(join(home, 'code/app/src'))
+    mkdirSync(join(home, '.ssh'))
+    for (const f of ['note.md', '.ssh/id_rsa', 'code/app/.env', 'code/app/src/a.ts']) writeFileSync(join(home, f), '')
+    const f = createFolders({ home: () => home, file: () => join(home, 'folders.json') })
+    expect(f.offer(join(home, 'code/app/src/a.ts'))).toEqual({ path: join(home, 'code/app') })
+    expect(f.offer(join(home, 'code'))).toEqual({ path: join(home, 'code') })
+    for (const p of ['note.md', '', '.ssh/id_rsa', '.ssh', 'code/app/.env', 'gone']) expect(f.offer(join(home, p))).toHaveProperty('refused')
+    for (const p of ['/etc/hosts', '/usr/lib', '/proc/self/environ']) expect(f.offer(p)).toHaveProperty('refused')
+  })
+
+  test('a link in the message is opened for the run; Basecamp\'s is left to its program and a private one is refused', async () => {
+    const asked: string[] = []
+    const net = { resolve: async () => ['93.184.216.34'], fetcher: async (url: string) => { asked.push(url); return new Response(`<html><head><title>Q</title></head><body><main><p>${'qutebrowser is a keyboard browser. '.repeat(60)}</p></main></body></html>`, { headers: { 'content-type': 'text/html' } }) } }
+    const { c, log } = over(() => [], { net })
+    await c.ask('what about https://qutebrowser.org/, http://127.0.0.1:1/x and https://3.basecamp.com/1/buckets/2/todos/3 ?')
+    expect((await answered(c, 1)).turns[0].state).toBe('done')
+    expect(asked).toEqual(['https://qutebrowser.org/'])
+    const { input } = runsOf(log)[0]
+    expect(input).toContain('keyboard browser')
+    expect(input).toContain('could not be read: Could not fetch 127.0.0.1:1')
+    expect(input).not.toContain('<page url="https://3.basecamp.com')
   })
 })
 

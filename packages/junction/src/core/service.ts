@@ -803,23 +803,26 @@ function admitCall(service: Service, ctx: ServiceContext, method: string, isCust
     if (refused) throw new Forbidden(refused)
   }
 
-  // ── A page past the max ─────────────────────────────────────────────
-  // A `$limit` over `paginate.max` was clamped with a 200, so a caller that
-  // asked for a day's 260 rows read 100 and a correct-looking day
-  // (`FJS-1972`). Refused for a caller that STATED it over a wire; an internal
-  // call still clamps (`clampPagination`), since its limit is code rather than a
-  // request. `paginate()`'s own max is a hook's and stays a clamp.
+  if (method === 'find' && service.model !== null) refusePageOverMax(ctx, service.paginate)
+}
+
+/**
+ * A `$limit` over `paginate.max` was clamped with a 200, so a caller that asked
+ * for a day's 260 rows read 100 and a correct-looking day (`FJS-1972`). Refused
+ * for a caller that STATED it over a wire; an internal call still clamps
+ * (`clampPagination`), since its limit is code rather than a request.
+ * `paginate()`'s own max is a hook's and stays a clamp.
+ */
+export function refusePageOverMax(ctx: ServiceContext, declared?: PageBounds): void {
   const stated = ctx.directives?.limit
-  if (method === 'find' && service.model !== null && ctx.transport && ctx.transport !== 'internal'
-      && stated != null) {
-    const { max } = pageBounds(service.paginate, ctx.app?.config?.paginate)
-    if (Number(stated) > max)
-      throw Object.assign(fieldError(
-        [{ parameter: '$limit', message: `is above the maximum page of ${max}` }],
-        `$limit ${Number(stated)} is above this service's maximum page of ${max}. ` +
-        `Ask for ${max} or fewer and follow $offset (or hasMore) for the rest.`,
-      ), { extra: { value: Number(stated), max } })
-  }
+  if (!ctx.transport || ctx.transport === 'internal' || stated == null) return
+  const { max } = pageBounds(declared, ctx.app?.config?.paginate)
+  if (Number(stated) <= max) return
+  throw Object.assign(fieldError(
+    [{ parameter: '$limit', message: `is above the maximum page of ${max}` }],
+    `$limit ${Number(stated)} is above this service's maximum page of ${max}. ` +
+    `Ask for ${max} or fewer and follow $offset (or hasMore) for the rest.`,
+  ), { extra: { value: Number(stated), max } })
 }
 
 function emitCallStart(t: EventEmitter, service: Service, ctx: ServiceContext): void {

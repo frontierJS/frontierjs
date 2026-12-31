@@ -206,6 +206,8 @@ export function checkEnvField(key: string, field: EnvFieldSpec, raw: string | un
     }
 
     case 'json': {
+      // A default written as a value is already parsed; as text it reads "[object Object]".
+      if (!present && typeof value !== 'string') break
       try { value = JSON.parse(strValue) }
       catch { return fail(`${key}: expected valid JSON, got "${quote(strValue).slice(0, 40)}..."`) }
       break
@@ -342,6 +344,11 @@ export function childEnv(
 // Produces the contents of a .env.example file from a spec.
 // Generates once during init or by running `node -e "require('./env').printEnvExample()"`
 
+function defaultText({ type, default: value }: EnvFieldSpec): string {
+  if (value === undefined) return ''
+  return type === 'json' && typeof value !== 'string' ? JSON.stringify(value) : String(value)
+}
+
 export function generateEnvExample(spec: EnvSpec): string {
   const lines: string[] = [
     '# Environment variables',
@@ -361,10 +368,12 @@ export function generateEnvExample(spec: EnvSpec): string {
     if (meta) lines.push(`# ${meta}`)
 
     const exampleVal  = field.example
-      ?? (field.default !== undefined ? String(field.default) : '')
+      ?? defaultText(field)
     const placeholder = field.required && !exampleVal ? 'your_value_here' : exampleVal
 
-    lines.push(`${key}="${placeholder}"`)
+    // JSON holds double quotes, which end a double-quoted value early.
+    const mark = placeholder.includes('"') ? "'" : '"'
+    lines.push(`${key}=${mark}${placeholder}${mark}`)
     lines.push('')
   }
 

@@ -177,7 +177,7 @@ function systemSite(row: SiteRow, { githubToken, heldAt }: SiteModelsOptions): S
       ...(row.sitePath ? { path: row.sitePath } : {}),
     },
     credential:       siteCredential(row, githubToken),
-    cloudflare:       cloudflareOf(row),
+    cloudflare:       () => cloudflareOf(row),
     isDomainAttached: row.isDomainAttached === true,
   }
 }

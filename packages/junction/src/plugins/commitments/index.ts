@@ -256,6 +256,8 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
   // The files' hooks and the option's, one registry; read at boot.
   let hooks: Record<string, CommitmentSpec> = opts.hooks ?? {}
   const untap: Array<() => void> = []
+  // This boot's taps, and whether they still kick. See `kickOnWrites`.
+  let taps = { live: false }
 
   return {
     name:     'commitments',
@@ -292,12 +294,14 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
       jobs.handle(COMMITMENT_SWEEP_JOB, async () => { await sweep(app) }, { queue, cron })
 
       // Under `tenants` there is no one client to tap: each is tapped as it opens.
+      taps = { live: true }
       kickOnWrites(app, app.db, null)
       if (typeof app.onTenantClient === 'function')
         untap.push(app.onTenantClient((client, id) => kickOnWrites(app, client, id)))
     },
 
     async shutdown(): Promise<void> {
+      taps.live = false
       for (const off of untap.splice(0)) off()
     },
   }
@@ -335,15 +339,26 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
     const by   = new Date(now + lookaheadMs)
     let count = 0
 
-    const due = await dueInZones(db.asSystem()[accessor], { by, where }, opts.timeZone, tenant)
+    const table = db.asSystem()[accessor]
+    const due   = await dueInZones(table, { by, where }, opts.timeZone, tenant)
+    // A day read in the row's own `@zoned` column may start hours from the same
+    // day in `timeZone`. `due()` knows that zone and does not answer it, so such
+    // a row, placed past the time it was asked for, is asked about again: due
+    // now, or left to the sweep that finds it so.
+    const misplaced = ({ row, timeZone }: { row: DueRow; timeZone: string }) => dueTime(row, timeZone) > by.getTime()
+    const fireKey   = (row: DueRow) => `${row.transition}:${String(row.id)}`
+    const dueNow    = due.some(misplaced)
+      ? new Set((await dueInZones(table, { by: new Date(now), where }, opts.timeZone, tenant)).map(d => fireKey(d.row)))
+      : new Set<string>()
+
     for (const { row, timeZone } of due) {
+      const inOwnZone = misplaced({ row, timeZone })
+      if (inOwnZone && !dueNow.has(fireKey(row))) continue
       count++
       // Under row tenancy the database is every tenant's and names none;
       // the row's own tenant is what the fire's principal holds as its claim.
       const rowTenant = row.tenant !== undefined ? row.tenant : tenant
-      // A day kind answers `YYYY-MM-DD`, which Date.parse reads as UTC
-      // midnight — the fire would run hours early or late anywhere else.
-      const at = row.dueAt.length === 10 ? startOfDay(row.dueAt, timeZone) : Date.parse(row.dueAt)
+      const at = inOwnZone ? now : dueTime(row, timeZone)
       await jobs.dispatch(COMMITMENT_FIRE_JOB,
         { accessor, transition: row.transition, id: row.id, dueAt: row.dueAt, timeZone } satisfies FirePayload, {
           queue,
@@ -362,6 +377,10 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
    * post-commit kick, for the commonest commitment: one due at its own write.
    * A tap's callback runs after the commit, so the row it reads is there. The
    * sweep stays the backstop for a write this process did not see.
+   *
+   * A tenant client's release is not kept: it holds the client, and a pool opens
+   * and evicts them for as long as the process runs. Shutdown silences those
+   * taps through `boot.live` instead.
    */
   function kickOnWrites(app: App, raw: unknown, tenant: string | null): void {
     if (!declares(raw)) return
@@ -369,7 +388,9 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
     const tap = (db as { $tapEvents?: (fn: (e: LitestoneWriteEvent) => void) => () => void }).$tapEvents
     if (typeof tap !== 'function') return
     const accessors = new Map(db.$commitments.map(d => [d.model, d.accessor]))
-    untap.push(tap.call(db, (e) => {
+    const boot = taps
+    const release = tap.call(db, (e) => {
+      if (!boot.live) return
       const accessor = accessors.get(e.model)
       if (!accessor || e.event === 'remove') return
       const row = (e.event === 'transition' ? e.record : e.result) as Record<string, unknown> | null | undefined
@@ -380,7 +401,8 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
       void dispatchDue(app, db, tenant, accessor, where).catch((err: unknown) =>
         (err as { name?: string })?.name === 'ClientClosedError' ||
         console.warn(`[Junction] commitments(): the kick after a ${e.model} write failed:`, err))
-    }))
+    })
+    if (tenant === null) untap.push(release)
   }
 
   /** One fire as Caravan runs it — the tenant and principal re-bound by the queue. */
@@ -447,6 +469,14 @@ async function dueInZones(
     }
   }
   return out
+}
+
+/**
+ * A day kind answers `YYYY-MM-DD`, which Date.parse reads as UTC midnight — the
+ * fire would run hours early or late anywhere else.
+ */
+function dueTime(row: DueRow, timeZone: string): number {
+  return row.dueAt.length === 10 ? startOfDay(row.dueAt, timeZone) : Date.parse(row.dueAt)
 }
 
 function warnZone(tenant: string | null, err: unknown): void {
@@ -668,22 +698,25 @@ export async function fireCommitment(
           return id
         },
       }
-      let moved = false
+      let called = false
+      let moved  = false
       const next = async (): Promise<void> => {
-        if (moved) throw new Error(`[Junction] commitments(): ${model}.${job.transition}'s around called next() twice.`)
-        moved = true
+        if (called) throw new Error(`[Junction] commitments(): ${model}.${job.transition}'s around called next() twice.`)
+        called = true
         await spec.before?.(ctx)
         const record = await tx[row.target.accessor].transition(row.target.id, row.target.transition, { system: true })
         if (!record) throw unseen()
         ctx.record = record
         await spec.after?.(ctx)
+        moved = true
       }
       if (!spec.around) return next()
       await spec.around(ctx, next)
       // A fire that answered without the move would count as made with the row
       // still owed, and the next sweep would run every tier again.
+      const why = called ? 'after next() failed or before it finished' : 'without calling next()'
       if (!moved) throw new Error(
-        `[Junction] commitments(): ${model}.${job.transition}'s around returned without calling next() — the move was not made.`)
+        `[Junction] commitments(): ${model}.${job.transition}'s around returned ${why} — the move was not made.`)
     })
   } catch (err) {
     // A concurrent write moved the row between the re-derivation and the

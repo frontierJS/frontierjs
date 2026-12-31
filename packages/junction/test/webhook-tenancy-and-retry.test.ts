@@ -83,7 +83,7 @@ async function makeApp(data: Record<string, unknown>, opts: Record<string, unkno
   const rx    = receiver()
   const store = createSqliteWebhookStore(new Database(':memory:'))
   const app: any = createApp({ auth: stubAuth(USERS), logLevel: 'silent', config: { port: 0 }, ...data } as any)
-  for (const [name, model] of [['docs', 'Doc'], ['vaults', 'Vault'], ['notes', 'Note'], ['lines', 'Line'], ['cities', 'City']])
+  for (const [name, model] of [['docs', 'Doc'], ['vaults', 'Vault'], ['notes', 'Note'], ['lines', 'Line'], ['cities', 'City'], ['items', 'Item']])
     app.services.register(createService({ name, model } as any))
   app.configure(webhooks({ events: ['*'], store, retryInterval: 3_600_000, targets: { allowHttp: true, allowPrivate: true }, ...opts } as any))
   await app._startForTest()
@@ -215,7 +215,7 @@ for (const s of STRATEGIES) describe(`management under ${s.name}`, () => {
 // ─── a tenant named per request ───────────────────────────────────────────
 
 /** Shops by header, membership a row: `amy` is in shop 1, and `ops` is an operator in shop 2. */
-async function shopApp() {
+async function shopApp(over: Record<string, unknown> = {}) {
   const db: any = await createClient({ databases: ':memory:', schema: `
     tenancy { strategy row  column shopId  claim shopId }
     model Item { id Int @id  shopId Int  title String  @@allow(all, true) }
@@ -227,10 +227,10 @@ async function shopApp() {
     model: 'member', subject: 'userId', tenant: 'shopId', namedBy: 'the X-Shop-Id header',
     tenantFrom: ctx => ctx.caller.headers['x-shop-id'] ?? null,
   })
-  const t = await makeApp({ db, auth, principal })
+  const t = await makeApp({ db, auth, principal, ...over })
   const shop = (id: number) => ({ 'x-shop-id': String(id) })
   const ids  = await twoTenants(t, ['amy', shop(1)], ['ops', shop(2)])
-  return { ...t, ...ids, shop }
+  return { ...t, ...ids, shop, db }
 }
 
 for (const [name, method, path] of ALL_ROUTES) test(`${name}: a shop admin who leaves the header out, or names a shop they are not in, is refused`, async () => {
@@ -257,6 +257,52 @@ test('an operator manages every shop until they name one, and one they are not i
   expect(await list(t.shop(1))).toBe(403)
   const made = await t.as('ops', 'post', '/webhooks', { url: t.rx.url('/ops'), events: ['x:y'] })
   expect([made.status, made.body.tenant]).toEqual([201, null])
+})
+
+/** Every path a shop's item reached, announced from `scope`. */
+const sendItem = async (t: Awaited<ReturnType<typeof shopApp>>, shopId: number, scope: string | null = null) => {
+  t.rx.bodies.length = 0
+  await t.app.runAs(null, { tenant: scope }, () =>
+    t.app.webhooks.deliver('items:created', { id: 1, shopId, title: 'x' }))
+  return t.rx.bodies.map(b => b.path).sort()
+}
+
+test('a subscriber whose tenant is a membership row is sent that shop\'s rows, whoever announced them', async () => {
+  const t = await shopApp()
+  await t.store.register(t.rx.url('/amy'), ['items:created'], 's', 'amy', '1')
+  await t.store.register(t.rx.url('/amy-anywhere'), ['items:created'], 's', 'amy', null)
+  for (const scope of [null, '1', '2']) expect(await sendItem(t, 1, scope)).toEqual(['/amy', '/amy-anywhere'])
+  expect(await sendItem(t, 2)).toEqual([])
+})
+
+test('a subscriber who has left the shop is sent nothing more, a pending retry included', async () => {
+  const t = await shopApp()
+  const hook = await t.store.register(t.rx.url('/amy'), ['items:created'], 's', 'amy', '1')
+  t.rx.status.code = 500
+  expect(await sendItem(t, 1)).toEqual(['/amy'])
+  const [pending] = await t.store.getDeliveries({ webhookId: hook.id })
+  t.rx.status.code = 200
+  await t.db.asSystem().member.delete({ where: { id: 1 } })
+  expect(await sendItem(t, 1)).toEqual([])
+  const again = await t.as('ops', 'post', `/webhook-deliveries/${pending!.id}/retry`)
+  expect(again.body.ok).toBe(false)
+  expect(t.rx.bodies).toEqual([])
+})
+
+test('a retry reaches a subscriber who still belongs to the shop', async () => {
+  const t = await shopApp()
+  const hook = await t.store.register(t.rx.url('/amy'), ['items:created'], 's', 'amy', '1')
+  t.rx.status.code = 500
+  await sendItem(t, 1)
+  const [pending] = await t.store.getDeliveries({ webhookId: hook.id })
+  t.rx.status.code = 200
+  expect((await t.as('ops', 'post', `/webhook-deliveries/${pending!.id}/retry`)).body.ok).toBe(true)
+})
+
+test('a registration that speaks for nobody is not handed the tenant by the app\'s own principal', async () => {
+  const t = await shopApp({ system: { id: 'app', isSystem: true } })
+  await t.store.register(t.rx.url('/nobody'), ['items:created'], 's', null, '1')
+  expect(await sendItem(t, 1)).toEqual([])
 })
 
 test('an operator whose session holds a tenant is limited to it', async () => {

@@ -1,6 +1,6 @@
 <script module>
   // src/resources/Draft.mesa — the Resource layer for an owner's drafts of a
-  // static site (api services/drafts/).
+  // static site (the service is `siteDrafts()`, from site-kit).
   //
   // No model, like Git: a draft is a branch on the site's repository, and this
   // app keeps no copy of one.

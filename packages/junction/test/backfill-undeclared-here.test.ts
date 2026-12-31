@@ -35,6 +35,7 @@ async function replica(db: unknown, defs: unknown[], sent: Array<{ id: string }>
   const plugin = backfill(defs as never, { intervalMs: 100_000 })
   plugin.register!(app)
   await plugin.boot!(app)
+  await plugin.work!(app)
   await plugin.shutdown!(app)
   return { run: (name: string) => handler({ data: { name } }) }
 }

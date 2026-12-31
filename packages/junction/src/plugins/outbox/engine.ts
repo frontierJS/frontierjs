@@ -260,13 +260,14 @@ export interface EnqueueOnOptions extends EnqueueOptions {
  * db.$transaction(…))` was `afterCommit` — the effect a crash loses. The rule
  * is the call's, unchanged: `db` must be the TRANSACTION's client, because a
  * row written outside it is an intent recorded for a write that may roll back.
- * The actor defaults to `null`, since this is the app's own work. No kick
+ * The actor defaults to `null`, since this is the app's own work. An actor who
+ * is the principal in scope brings the bot or operator acting for them. No kick
  * follows: nothing here knows when the transaction commits, so the caller
  * runs `app.outbox.deliver({ db, tenant })` after it for the latency, and the
  * relay's timer finds the row regardless.
  */
 export function enqueueOutboxOn(
-  app:  { outbox?: unknown; tenant?: () => string | null },
+  app:  { outbox?: unknown; tenant?: () => string | null; principal?: App['principal'] },
   db:   unknown,
   job:  EnqueueRef,
   data: unknown,
@@ -274,7 +275,7 @@ export function enqueueOutboxOn(
 ): Promise<string> {
   const call = {
     locals: { tenantId: opts.tenant }, service: 'outbox', method: 'enqueueOn',
-    ...opts.at, app, auth: undefined,
+    ...opts.at, app, auth: undefined, user: app.principal?.() ?? undefined,
   } as unknown as ServiceContext
   setCallDb(call, db)
   const { tenant: _t, at: _a, ...row } = opts
@@ -558,9 +559,10 @@ async function deliverFrom(
   for (const row of owed) {
     // Compare-and-set on the claim we read. Two relays over one database — two
     // app processes, or a sweep overlapping a post-commit kick — both see the
-    // row, and only the one whose UPDATE matches takes it.
+    // row, and only the one whose UPDATE matches takes it. `attempts` is half of
+    // it: a relay that took the row and failed has put `claimedAt` back to null.
     const claimed = await table.updateMany({
-      where: { id: row.id, deliveredAt: null, claimedAt: row.claimedAt },
+      where: { id: row.id, deliveredAt: null, claimedAt: row.claimedAt, attempts: row.attempts },
       data:  { claimedAt: now, attempts: row.attempts + 1 },
     })
     if (claimed.count !== 1) continue

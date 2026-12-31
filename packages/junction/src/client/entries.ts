@@ -58,6 +58,21 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
   private _view: T | null = null
   private _viewFresh = false
 
+  /**
+   * The registry's clock at this row's newest truth: a read counts from when it
+   * was asked, a push or a write's answer from when it arrived. An answer asked
+   * for before this is older than what is held, and is refused.
+   */
+  _syncedAt = 0
+  /**
+   * The server said the row is gone. The value stays, because a list still
+   * holding it does its own accounting first, but no new view may answer it.
+   */
+  _removed = false
+  // The newest mutation that has answered with a row. One submitted before it
+  // and answered after it carries an older row.
+  private _settledBy = 0
+
   /** When the last hold went away — the clock the TTL is read against. */
   _releasedAt: number | null = null
 
@@ -104,6 +119,7 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
    */
   overlay(intent: Partial<T> | null): { settle: (row?: T | null) => void; gone: () => void } {
     const key = ++this._overlaySeq
+    const submitted = this._registry.tick()
     this._overlays.set(key, intent)
     this._invalidate()
     return {
@@ -112,7 +128,13 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
         // A row came back: it is the truth, and writing it here rather than
         // waiting for the announcement is what closes the gap where the
         // overlay is gone and the push has not landed.
-        if (row != null) { this._value = row }
+        const removedSince = this._removed && this._syncedAt > submitted
+        if (row != null && key > this._settledBy && !removedSince) {
+          this._settledBy = key
+          this._value     = row
+          this._syncedAt  = this._registry.tick()
+          this._removed   = false
+        }
         this._invalidate()
       },
       // A removal answers the row it removed, so settling with that answer
@@ -133,7 +155,14 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
     this._overlays.clear()
     this._value = null
     this._viewFresh = false
+    this._markRemoved()
     for (const fn of this._subs) fn(null)
+  }
+
+  /** Every read already in flight was asked before the removal, and is refused. */
+  _markRemoved(): void {
+    this._syncedAt = this._registry.tick()
+    this._removed  = true
   }
 
   private _invalidate(): void {
@@ -145,7 +174,7 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
   subscribe(fn: (value: T | null) => void): () => void {
     const release = this.hold()
     this._subs.add(fn)
-    fn(this._value)
+    fn(this.get())
     return () => {
       this._subs.delete(fn)
       release()
@@ -194,13 +223,21 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
    * so a view of the row hears about it whether or not any list holds it — and
    * the list it lands in then writes it back through as part of assembling
    * itself. Without this a watcher heard every push twice.
+   *
+   * `asked` is `registry.tick()` from when a read was sent; left out, the value
+   * is as new as its arrival. Answers whether the value stands: false says a
+   * newer one is already held.
    */
-  _write(value: T): void {
-    if (this._value === value) return
+  _write(value: T, asked: number = this._registry.tick()): boolean {
+    if (this._value === value) return true
+    if (asked < this._syncedAt) return false
     this._value = value
+    this._syncedAt = asked
+    this._removed = false
     this._viewFresh = false
     const v = this.get()
     for (const fn of this._subs) fn(v)
+    return true
   }
 
   /**
@@ -208,6 +245,7 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
    * caller submitted cannot settle its row in here when it comes back.
    */
   _forget(): void {
+    this._removed = false
     if (this._value === null && this._overlays.size === 0) return
     this._value = null
     this._overlays.clear()
@@ -254,10 +292,17 @@ export class EntryRegistry {
   private _models: Map<string, Map<string, Entry>> = new Map()
   private _ttl:    number
   private _timer:  ReturnType<typeof setInterval> | null = null
+  private _clock = 0
 
   constructor(opts: EntryRegistryOptions = {}) {
     this._ttl = opts.ttlMs ?? 30_000
   }
+
+  /**
+   * The next moment on the one clock every read, push and write is ordered by.
+   * Answers arrive in any order, so arrival alone cannot say which is newer.
+   */
+  tick(): number { return ++this._clock }
 
   /** Get the entry for this row, creating it if this is the first view to ask. */
   entry<T extends Record<string, unknown> = Record<string, unknown>>(
@@ -282,17 +327,24 @@ export class EntryRegistry {
    *
    * A record with no id cannot be an entry: `findIndex` on `undefined` matches
    * nothing, which is how an id-less payload used to be appended as a phantom
-   * row (`FJS-020`). Answers the entry it wrote, or `null` if it refused.
+   * row (`FJS-020`). `asked` is the `tick()` a read was sent at, and an answer
+   * older than the row held is refused. Answers the entry it wrote, or `null`
+   * if it refused.
    */
   write<T extends Record<string, unknown> = Record<string, unknown>>(
     model: string,
     record: T,
-    idField = 'id'
+    idField = 'id',
+    asked?: number
   ): Entry<T> | null {
     if (record == null || (record as Record<string, unknown>)[idField] == null) return null
     const n = this.entry<T>(model, record[idField])
-    n._write(record)
-    return n
+    return n._write(record, asked) ? n : null
+  }
+
+  /** The server announced the row's removal. */
+  markRemoved(model: string, id: unknown): void {
+    this.peek(model, id)?._markRemoved()
   }
 
   /** How many entries exist right now. For tests and for the devtools panel. */

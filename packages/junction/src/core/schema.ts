@@ -203,7 +203,7 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
           if (def.default !== undefined) {
             value = typeof def.default === 'function'
               ? (def.default as () => unknown)()
-              : def.default
+              : ownCopy(def.default)
           }
         }
 
@@ -247,23 +247,7 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
           continue
         }
 
-        value = result.value
-
-        // Custom validator
-        if (def.validate) {
-          const msg = def.validate(value)
-          if (msg) {
-            errors.push({ path: [field], message: msg })
-            continue
-          }
-        }
-
-        // Custom transform
-        if (def.transform) {
-          value = def.transform(value)
-        }
-
-        data[field] = value
+        data[field] = result.value
       }
 
       // passthrough: copy unknown keys from input that weren't in the schema
@@ -410,7 +394,9 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
         errors.push({ path: [field], message: _say(def, 'maxLength', `${_label(field, def)} must be at most ${def.maxLength} characters`) })
 
       if (def.pattern) {
-        // def.pattern is always a RegExp — pre-compiled in buildCompiledSchema
+        // def.pattern is always a RegExp — pre-compiled in buildCompiledSchema.
+        // With g or y, test() resumes where the last value matched.
+        ;(def.pattern as RegExp).lastIndex = 0
         if (!(def.pattern as RegExp).test(v as string))
           errors.push({ path: [field], message: _say(def, 'pattern', `${_label(field, def)} format is invalid`) })
       }
@@ -424,8 +410,10 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
     }
 
     case 'url': {
+      // new URL() and UUID_RE both stringify, so ['http://a.com'] would pass.
       try {
-        new URL(v as string)
+        if (typeof v !== 'string') throw new TypeError('not a string')
+        new URL(v)
       } catch {
         errors.push({ path: [field], message: _say(def, 'format', `${_label(field, def)} must be a valid URL`) })
       }
@@ -433,13 +421,13 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
     }
 
     case 'uuid': {
-      if (!UUID_RE.test(v as string))
+      if (typeof v !== 'string' || !UUID_RE.test(v))
         errors.push({ path: [field], message: `${field} must be a valid UUID` })
       break
     }
 
     case 'number': {
-      if (typeof v !== 'number' || Number.isNaN(v as number))
+      if (typeof v !== 'number' || !Number.isFinite(v))
         errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a number`) })
       else {
         if (def.integer && !Number.isInteger(v))
@@ -460,7 +448,7 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
 
     case 'instant': {
       if (def.text) {
-        if (typeof v !== 'string' || Number.isNaN(new Date(v).getTime()))
+        if (typeof v !== 'string' || Number.isNaN(new Date(v).getTime()) || namesNoDay(v))
           errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a valid date and time`) })
         break
       }
@@ -473,7 +461,7 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
       // A DAY, so it stays the string it arrived as. Parsing it into a `Date`
       // and formatting it back is how `2025-08-15` reaches a column as an
       // instant at UTC midnight, which is a different day west of Greenwich.
-      if (typeof v !== 'string' || !PLAIN_DATE_RE.test(v))
+      if (typeof v !== 'string' || !PLAIN_DATE_RE.test(v) || namesNoDay(v))
         errors.push({ path: [field], message: _say(def, 'type', `${_label(field, def)} must be a date, as YYYY-MM-DD`) })
       break
     }
@@ -526,6 +514,13 @@ function validateField(field: string, value: unknown, def: FieldDef): FieldResul
     errors.push({ path: [field], message: _say(def, 'enum', `${_label(field, def)} must be one of: ${def.enum.join(', ')}`) })
   }
 
+  // The app's own validator and transform, here so an array's items get them too.
+  if (!errors.length && def.validate) {
+    const message = def.validate(v)
+    if (message) errors.push({ path: [field], message })
+  }
+  if (!errors.length && def.transform) v = def.transform(v)
+
   return { value: v, errors }
 }
 
@@ -548,7 +543,7 @@ function coerce(value: unknown, type: FieldType): unknown {
       return value
 
     case 'instant':
-      if (typeof value === 'string' || typeof value === 'number') {
+      if (typeof value === 'number' || (typeof value === 'string' && !namesNoDay(value))) {
         const d = new Date(value)
         if (!Number.isNaN(d.getTime())) return d
       }
@@ -560,6 +555,22 @@ function coerce(value: unknown, type: FieldType): unknown {
     default:
       return value
   }
+}
+
+/** `new Date()` rolls '2025-02-30' over to March 2nd rather than refusing it. */
+function namesNoDay(text: string): boolean {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0]
+  if (!day) return false
+  const read = new Date(`${day}T00:00:00Z`)
+  return Number.isNaN(read.getTime()) || !read.toISOString().startsWith(day)
+}
+
+/** A literal default is written once; handing it out shares one array across every parse. */
+function ownCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return structuredClone(value)
+  if (typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === Object.prototype)
+    return structuredClone(value)
+  return value
 }
 
 // ─── Compiled regexes ─────────────────────────────────────────────────────

@@ -143,7 +143,7 @@ describe('P3: config imports fail loudly', () => {
     const dir = mkdtempSync(join(tmpdir(), 'junction-cfg-'))
     try {
       writeFileSync(join(dir, 'default.ts'), 'export default { port: 1234, oops: (}')  // syntax error
-      expect(loadConfig(dir)).rejects.toThrow(/failed to load/i)
+      await expect(loadConfig(dir)).rejects.toThrow(/failed to load/i)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

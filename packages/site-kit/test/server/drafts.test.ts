@@ -21,8 +21,8 @@ import { edit, replace, standInClaude } from './claude.ts'
 import { askDraft, askPage, askStatuses, gradeAsk, PAGE_MAX_CHARS, pageFiles, queueAsk } from '../../server/ask.ts'
 import { editableRules } from '../../server/editable.ts'
 import { createEngine, type SiteDraftsOptions } from '../../server/engine.ts'
-import { siteDrafts, type BuildRequest, type BuildResult, type Published, type Release, type Releases, type Sites } from '../../server/index.ts'
-import { previewStatuses } from '../../server/previews.ts'
+import { siteDrafts, type BuildRequest, type BuildResult, type EditorKey, type Published, type Release, type Releases, type Sites } from '../../server/index.ts'
+import { markPreview, previewStatuses } from '../../server/previews.ts'
 
 const git = (dir: string, ...argv: string[]) => execFileSync('git', ['-C', dir, ...argv], { encoding: 'utf8' }).trim()
 const refusal = (p: Promise<unknown>) => p.then(() => null, (e) => e as Error & { status: number })
@@ -78,6 +78,9 @@ const releases: Releases = {
     Object.assign(rows.find((r) => r.id === id)!, { outcome, step, output, commit, url, finishedAt: at(Date.now()) })
   },
 }
+let accountsAsked = 0
+let keysRefused = false
+const keys: EditorKey[] = []
 const sites: Sites = {
   open: async (id, me) => {
     const role = people[me.id]?.role
@@ -87,9 +90,13 @@ const sites: Sites = {
   people: async (ids) => ids.map((id) => ({ id, name: people[id]?.name ?? null, email: null })),
   system: async (id) => id !== SITE ? null : {
     id, name: 'spa.example', domain: 'spa.example', source: { repo: remote, branch: 'main' }, credential: null,
-    cloudflare: { accountId: 'acct', workerName: 'spa', token: 'cf-secret' }, isDomainAttached: false,
+    cloudflare: () => { accountsAsked++; return { accountId: 'acct', workerName: 'spa', token: 'cf-secret' } }, isDomainAttached: false,
   },
   releases: () => releases,
+  recordKey: async (_site, key) => {
+    if (keysRefused) throw new Error('the key could not be recorded')
+    keys.push(key)
+  },
 }
 
 // A preview's address, on this machine: `served` is the commit it answers for.
@@ -122,9 +129,10 @@ const options: SiteDraftsOptions = {
 // ─── The app ─────────────────────────────────────────────────────────────
 
 const KEY = randomBytes(32).toString('hex')
+// An editor is anyone signed in: no standing in the app, only what `sites.open` answers.
 const getLevel = (u: unknown) => {
   const user = u as { id?: string, isAdmin?: boolean } | null
-  return !user?.id ? LEVELS.STRANGER : user.isAdmin ? LEVELS.ADMINISTRATOR : LEVELS.USER
+  return !user?.id ? LEVELS.STRANGER : user.isAdmin ? LEVELS.ADMINISTRATOR : LEVELS.VISITOR
 }
 const plugin = siteDrafts(options)
 const env = await createTestEnv({
@@ -214,6 +222,26 @@ describe('a draft', () => {
   test("keeps components the developer's where the app does not open them", async () => {
     expect(await call(owner, 'files', { draft: 'hours' })).toMatchObject({ files: [page], code: [] })
     expect((await refusal(call(owner, 'read', { draft: 'hours', path: 'content/blocks/hero.mesa' })))?.message).toMatch(/developer's/)
+  })
+
+  test('asks for the Cloudflare account once a build, and never for a page an editor opens', async () => {
+    expect(accountsAsked).toBe(built.length)
+    for (const method of ['list', 'files', 'history', 'site']) await call(owner, method, { draft: 'hours' })
+    expect(accountsAsked).toBe(built.length)
+  })
+
+  test('whose build died with the app reads as failed, unless a save since queued another', async () => {
+    const dead = (draft: string, site: string, finished_at: number) => ({ name: 'site:preview', data: JSON.stringify({ site, draft, by: 'x' }), finished_at })
+    const { list } = env.app.jobs
+    env.app.jobs.list = () => [
+      dead('lost', SITE, Date.now() + 1000), dead('saved-again', SITE, Date.now() - 60_000), dead('another', 'site-2', Date.now() + 1000)]
+    try {
+      for (const draft of ['lost', 'saved-again', 'another']) markPreview(dir, SITE, draft, { state: 'building', commit: 'c1' })
+      expect((await call(owner, 'asked', { draft: 'lost' })).preview).toMatchObject({ state: 'failed', error: expect.stringMatching(/^interrupted/) })
+      expect(previewStatuses(dir, SITE)).toMatchObject({ lost: { state: 'failed' }, 'saved-again': { state: 'building' }, another: { state: 'building' } })
+    } finally {
+      env.app.jobs.list = list
+    }
   })
 
   test('cannot be said to be ready where the app tells nobody', async () => {
@@ -345,6 +373,22 @@ describe('an ask', () => {
     expect(git(remote, 'rev-parse', `draft/${draft}`)).toBe(head)
   })
 
+  test('on a draft somebody saved to meanwhile keeps nothing, and leaves their save alone', async () => {
+    const draft = await queue('Moving', 'x')
+    await claude.answers([{ toolUse: HOURS }, { text: 'Now eight.' }])
+    let theirs = ''
+    async function* stream(req: Parameters<typeof claude.stream>[0]) {
+      if (!theirs) {
+        const site = (await sites.system(SITE))!
+        const { blob } = await engine.core.readDraftFile(site, draft, page)
+        theirs = (await engine.core.saveDraftFile(site, draft, { path: page, blob, text: 'Closed today.\n', message: 'Theirs' }, who)).commit
+      }
+      yield* claude.stream(req)
+    }
+    expect(await askDraft(createEngine({ ...options, ask: () => stream }), SITE, draft, who)).toMatchObject({ state: 'failed', reply: 'Now eight.', error: `${draft} has changed since the ask read it — ask again` })
+    expect(git(remote, 'rev-parse', `draft/${draft}`)).toBe(theirs)
+  })
+
   test('past its time is stopped, and nothing is kept', async () => {
     const draft = await queue('Slow', 'x')
     await claude.arm({ lost: true })
@@ -401,6 +445,17 @@ describe('the editor on a preview', () => {
     expect(answer).toMatchObject({ editor: { name: 'Owner' }, site: { id: SITE, name: 'spa.example' }, role: 'edit' })
     expect((await post('redeem', { code, verifier })).status).toBe(401)
     key = answer.key
+    expect(keys).toEqual([expect.objectContaining({ key, scopes: expect.arrayContaining([`drafts:site:${SITE}`]), expiresAt: answer.expiresAt })])
+  })
+
+  test('is refused, with no key left behind, where the app cannot record it', async () => {
+    const issued = () => env.system.credential.count({ where: { type: 'apiKey' } })
+    const before = await issued()
+    const { redirect } = await call(owner, 'handoff', { returnTo: `${PREVIEW}/hours/`, challenge })
+    keysRefused = true
+    const refused = await post('redeem', { code: new URL(redirect).hash.replace('#fjs-edit=', ''), verifier })
+    keysRefused = false
+    expect([refused.status, await issued()]).toEqual([500, before])
   })
 
   test('reaches its own site with the key, for as long as the person may edit it', async () => {

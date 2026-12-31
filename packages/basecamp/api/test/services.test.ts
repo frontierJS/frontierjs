@@ -3528,6 +3528,21 @@ describe('variables', () => {
     await vars().create({ appId: api.id, key: 'TOKEN', value: 'third', isSecret: true })
   })
 
+  test('a note is read by a viewer, clears on null, and rotates no secret', async () => {
+    const row    = await vars().create({ appId: api.id, key: 'NOTED', value: 'pw', isSecret: true, notes: 'the ops account' }) as any
+    const edited = await vars().patch(row.id, { notes: 'rotates in March', version: row.version }) as any
+    const list   = await vars(viewer).find({ appId: api.id, key: 'NOTED' }) as any
+    expect(list.data[0].notes).toBe('rotates in March')
+
+    const sys    = env.system as any
+    const stored = await sys.variable.findFirst({ where: { id: row.id } })
+    expect([stored.secretValue, stored.revision]).toEqual(['pw', 1])
+    expect(await sys.variableVersion.count({ where: { variableId: row.id } })).toBe(0)
+
+    const cleared = await vars().patch(row.id, { notes: null, version: edited.version }) as any
+    expect(cleared.notes).toBe(null)
+  })
+
   test('a runtime setting the machine would refuse is refused at the write', async () => {
     // The machine checks too, but only after the old container is gone.
     const apps = env.as(developer).service('apps')

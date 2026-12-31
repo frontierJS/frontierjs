@@ -4,17 +4,13 @@
 // have settled are settled by the minute sweep. Each case sits beside a run
 // whose job is not dead, which must be left as it is.
 
-import { test, expect, describe, beforeAll, afterAll } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir }            from 'node:os'
+import { test, expect, describe, beforeAll } from 'bun:test'
 import { join }              from 'node:path'
 import { createTestEnv }     from '@frontierjs/testing'
 import { GatePlugin }        from '@frontierjs/litestone'
 import { basecampGateLevel } from '../src/core/gate.ts'
 import { buildBasecampApp }  from '../src/app.ts'
-import { env as appEnv }     from '../src/core/env.ts'
 import { settleCutOffRuns }  from '../src/domain/job/cut-off.ts'
-import { markPreview, previewStatuses } from '../src/domain/site/site-preview.ts'
 
 process.env.BASECAMP_STUB_OUTPOST = '1'
 
@@ -38,8 +34,8 @@ const machine = (data = {}) => sys.server.create({ data: { workspaceId: ws.id, n
 const events  = (serverId: string, kind: string) => sys.serverEvent.findMany({ where: { serverId, kind } })
 
 /** The app with these jobs dead in its queue, and nothing else there. */
-const withDead = (...dead: Array<{ name: string, data: object, finished_at?: number }>) => Object.create(env.app, { jobs: { value: {
-  list: ({ status }: { status: string }) => status === 'dead' ? dead.map(j => ({ finished_at: Date.now(), ...j, data: JSON.stringify(j.data) })) : [],
+const withDead = (...dead: Array<{ name: string, data: object }>) => Object.create(env.app, { jobs: { value: {
+  list: ({ status }: { status: string }) => status === 'dead' ? dead.map(j => ({ ...j, data: JSON.stringify(j.data) })) : [],
 } } })
 
 describe('a run cut off with its process', () => {
@@ -67,28 +63,5 @@ describe('a run cut off with its process', () => {
     expect((await sys.server.findUnique({ where: { id: lost.id } })).status).toBe('provisioning')
     expect((await events(lost.id, 'provisionTimeout')).length).toBe(1)
     expect(await events(up.id, 'provisionTimeout')).toEqual([])
-  })
-
-  describe('a site preview', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cut-off-'))
-    const was = appEnv.SITES_DIR
-    beforeAll(() => {
-      mkdirSync(join(dir, 'sites'))
-      ;(appEnv as Record<string, unknown>).SITES_DIR = join(dir, 'sites')
-    })
-    afterAll(() => {
-      ;(appEnv as Record<string, unknown>).SITES_DIR = was
-      rmSync(dir, { recursive: true, force: true })
-    })
-
-    test('is failed, unless a save since then queued another build', async () => {
-      for (const draft of ['lost', 'saved-again']) markPreview('app1', draft, { state: 'building', commit: 'c1' })
-      const app = withDead(
-        { name: 'site:preview', data: { appId: 'app1', draft: 'lost' }, finished_at: Date.now() + 1_000 },
-        { name: 'site:preview', data: { appId: 'app1', draft: 'saved-again' }, finished_at: Date.now() - 60_000 })
-
-      expect(await settleCutOffRuns(app, sys)).toEqual(['preview of app1 lost'])
-      expect(previewStatuses('app1')).toMatchObject({ 'lost': { state: 'failed' }, 'saved-again': { state: 'building' } })
-    })
   })
 })

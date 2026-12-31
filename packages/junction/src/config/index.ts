@@ -682,37 +682,33 @@ export function deepMerge<T extends object>(base: T, override: DeepPartial<T>): 
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
+// A class instance is not plain: copied key by key, a Set, a Date or an SDK
+// client comes out as an object with none of its contents or methods.
 function isPlainObject(val: unknown): val is Record<string, unknown> {
-  return val !== null && typeof val === 'object' && !Array.isArray(val)
+  if (val === null || typeof val !== 'object') return false
+  const proto = Object.getPrototypeOf(val)
+  return proto === null || proto === Object.prototype
 }
 
 function deepClone<T>(val: T): T {
-  if (val === null || typeof val !== 'object') return val
   if (Array.isArray(val)) return val.map(deepClone) as unknown as T
+  if (!isPlainObject(val)) return val
   const result: Record<string, unknown> = {}
-  for (const key in val as Record<string, unknown>)
-    result[key] = deepClone((val as Record<string, unknown>)[key])
+  for (const key in val)
+    result[key] = deepClone(val[key])
   return result as T
 }
 
 async function tryImport(path: string): Promise<Partial<AppConfig> | null> {
+  // Asked of the disk, not of the import's error: a file that imports a missing
+  // package fails with the same "cannot find module" as a file that is not
+  // there, and reading it as absent booted the app on default config.
+  if (!existsSync(path)) return null
   try {
     const mod = await import(path)
     return mod.default ?? mod
   } catch (err) {
-    // "File doesn't exist" is the expected miss for optional config files —
-    // return null and fall through to defaults. Anything else means the
-    // file EXISTS but is broken (syntax error, throwing top-level code,
-    // bad import inside it) — swallowing that silently booted apps on
-    // default config with no hint. Fail loudly instead.
-    const e = err as { code?: string; message?: string }
-    const notFound =
-      e?.code === 'ERR_MODULE_NOT_FOUND' ||
-      e?.code === 'MODULE_NOT_FOUND' ||
-      /cannot find (module|package)/i.test(e?.message ?? '') ||
-      /module not found/i.test(e?.message ?? '')
-    if (notFound) return null
-    throw new Error(`Config file '${path}' exists but failed to load: ${e?.message ?? err}`)
+    throw new Error(`Config file '${path}' exists but failed to load: ${(err as Error)?.message ?? err}`)
   }
 }
 
@@ -720,6 +716,12 @@ async function tryImport(path: string): Promise<Partial<AppConfig> | null> {
 // Used by cache and scheduler
 
 const TTL_MAP: Record<string, number> = {
+  '': 1_000,
+  ms: 1,
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
   second: 1_000,
   seconds: 1_000,
   minute: 60_000,
@@ -735,39 +737,25 @@ const TTL_MAP: Record<string, number> = {
 /**
  * The parse, with no opinion about what an unreadable value means.
  *
- * Split from `parseTtl` rather than duplicated: a caller that must REFUSE an
- * unreadable duration (`scheduler.every`, where the 5-minute fallback turned
- * `every('nonsense')` into a job on a schedule nobody wrote) needs to know the
- * parse failed, and a caller that wants the fallback keeps it. One
- * implementation, two entry points, no second grammar.
+ * For a caller with its own answer to an unreadable one; `parseTtl` refuses.
+ * Read against the WHOLE string: reading a leading number and defaulting the
+ * rest to seconds made '15 mins' fifteen seconds and '1.5h' one second.
+ * A bare number is seconds.
  */
 export function parseTtlOrNull(ttl: string): number | null {
-  const parsed = parseTtlImpl(ttl)
-  return parsed
+  const match = /^\s*(-?\d+)\s*([a-z]*)\s*$/i.exec(ttl)
+  if (!match) return null
+
+  const unit = match[2].toLowerCase()
+  if (!Object.hasOwn(TTL_MAP, unit)) return null
+  return Number(match[1]) * TTL_MAP[unit]
 }
 
-export function parseTtl(ttl: string): number {
-  // The fallback every existing caller has always had.
-  return parseTtlImpl(ttl) ?? 300_000
-}
-
-function parseTtlImpl(ttl: string): number | null {
-  // '5 minutes' → 300000
-  // '1h' → 3600000
-  // '30s' → 30000
-  // raw ms number string → ms
-  const n = parseInt(ttl, 10)
-  if (Number.isNaN(n)) return null
-
-  // Short suffixes: 300ms, 300s, 5m, 2h, 7d
-  const short = ttl.replace(String(n), '').trim().toLowerCase()
-  if (short === 'ms') return n
-  if (short === 's')  return n * 1_000
-  if (short === 'm')  return n * 60_000
-  if (short === 'h')  return n * 3_600_000
-  if (short === 'd')  return n * 86_400_000
-
-  // Long form: '5 minutes'
-  const word = ttl.slice(String(n).length).trim().toLowerCase()
-  return n * (TTL_MAP[word] ?? 1_000)
+/** The milliseconds, or a refusal naming the setting: a stand-in would run at a length nobody wrote. */
+export function parseTtl(ttl: string, setting = 'ttl'): number {
+  const ms = parseTtlOrNull(ttl)
+  if (ms === null) throw new TypeError(
+    `${setting}: '${ttl}' is not a duration. ` +
+    `Write a whole number and a unit: '30s', '5 minutes', '1 hour'.`)
+  return ms
 }

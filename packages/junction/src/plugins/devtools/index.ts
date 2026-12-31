@@ -47,7 +47,8 @@ export interface DevtoolsOptions {
   // Auth gate — called for every HTTP + WS request. Required whenever
   // `hostname` is not a loopback address; the server refuses to bind otherwise.
   auth?:       (req: Request) => boolean | Promise<boolean>
-  // Field names whose values should be replaced with '***' in captured params.
+  // Field names whose values are replaced with '***' in captured params, event
+  // payloads and log data.
   redact?:     string[]
 }
 
@@ -116,6 +117,27 @@ function _redactObj(
     out[k] = fields.includes(k.toLowerCase()) ? '***' : v
   }
   return out
+}
+
+// Event payloads and log data are any shape, so the walk goes all the way down.
+// What cannot be serialized is withheld whole rather than served unredacted.
+function _redactDeep(value: unknown, fields: string[]): unknown {
+  try {
+    const text = JSON.stringify(value, (k, v) => fields.includes(k.toLowerCase()) ? '***' : v)
+    return text === undefined ? undefined : JSON.parse(text)
+  } catch {
+    return '[unserializable]'
+  }
+}
+
+// A job id may hold `:`, which the console sends percent-encoded.
+function _pathSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch (err) {
+    if (!(err instanceof URIError)) throw err
+    return raw
+  }
 }
 
 function _summarize(result: unknown): string {
@@ -215,6 +237,7 @@ export function devtools(opts: DevtoolsOptions = {}) {
   //   const logger = createLogger({ writers: [consoleWriter(), dt.writer] })
   const writer = (entry: import('../../core/logger.ts').LogEntry): void => {
     const stamped = { ...entry, ts: Date.now() }
+    if (stamped.data) stamped.data = _redactDeep(stamped.data, _redactKeys) as typeof stamped.data
     logs.push(stamped)
     broadcast({ type: 'log', data: stamped })
   }
@@ -286,7 +309,7 @@ export function devtools(opts: DevtoolsOptions = {}) {
           const entry: EventEntry = {
             ts:    Date.now(),
             name,
-            brief: brief(data),
+            brief: brief(_redactDeep(data, _redactKeys)),
           }
           events.push(entry)
           broadcast({ type: 'event', data: entry })
@@ -397,6 +420,12 @@ export function devtools(opts: DevtoolsOptions = {}) {
           }
 
           const url = new URL(req.url)
+
+          // With no auth the loopback bind is the whole gate, and a page whose
+          // own name is rebound to 127.0.0.1 is same-origin to it. The Host it
+          // sends is still that name.
+          if (isLoopback && !opts.auth && !LOOPBACK.has(url.hostname) && !url.hostname.endsWith('.localhost'))
+            return new Response('Forbidden: devtools answers only its loopback names', { status: 403 })
 
           // WebSocket upgrade. `data` is stated because bun-types infers the
           // socket's data type from the `websocket` block and then requires the
@@ -559,27 +588,29 @@ export function devtools(opts: DevtoolsOptions = {}) {
             // retry reachable by GET is a retry a link preview can fire.
             if (req.method === 'POST') {
               const m = /^\/([^/]+)\/(retry|cancel)$/.exec(rest)
-              if (m) return Response.json({ ok: await q[m[2] as 'retry' | 'cancel'](m[1]) })
+              if (m) return Response.json({ ok: await q[m[2] as 'retry' | 'cancel'](_pathSegment(m[1])) })
 
               const run = /^\/run\/([^/]+)$/.exec(rest)
               if (run) {
+                const name = _pathSegment(run[1])
                 // The body, if any, is the job's data — same shape dispatch()
                 // takes, so a scheduled handler that reads a parameter can be
                 // given a different one by hand.
-                const known = (q.registrations?.() ?? []).some(r => r.name === run[1])
+                const known = (q.registrations?.() ?? []).some(r => r.name === name)
                 if (!known)
-                  return Response.json({ error: `No handler registered for '${run[1]}'` }, { status: 404 })
+                  return Response.json({ error: `No handler registered for '${name}'` }, { status: 404 })
                 const data = await req.json().catch(() => ({}))
-                return Response.json({ ok: true, id: await q.dispatch(run[1], data) })
+                return Response.json({ ok: true, id: await q.dispatch(name, data) })
               }
             }
 
             const one = /^\/([^/]+)$/.exec(rest)
             if (req.method === 'GET' && one) {
-              const job = q.find(one[1])
+              const id  = _pathSegment(one[1])
+              const job = q.find(id)
               return job
                 ? Response.json(job)
-                : Response.json({ error: `Job '${one[1]}' not found` }, { status: 404 })
+                : Response.json({ error: `Job '${id}' not found` }, { status: 404 })
             }
 
             return new Response('Not found', { status: 404 })

@@ -2268,6 +2268,10 @@ model Variable {
   revision      Int          @default(1) @system
   versions      VariableVersion[]
 
+  // For the team: where the value came from, who can rotate it. Plain text on
+  // every read, a secret's included, and never sent to a container.
+  notes         String?      @trim @length(0, 1000)
+
   version       Int          @version
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @default(now()) @updatedAt

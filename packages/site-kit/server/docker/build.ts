@@ -104,7 +104,9 @@ export function builder(settings: BuildSettings): Builder {
 
 async function build({ name, network, image: { tag: image, ready }, memory, timeoutMs }: BuildSettings, request: BuildRequest): Promise<BuildResult> {
   const { site, commit, preview } = request
-  const { accountId, workerName, token } = site.cloudflare
+  const { accountId, token } = site.cloudflare
+  // `refuseBuild` has refused a null one.
+  const workerName = site.cloudflare.workerName!
   const started = performance.now()
   const log: string[] = []
   const done = (outcome: BuildResult['outcome'], extra: Partial<BuildResult> = {}): BuildResult => ({

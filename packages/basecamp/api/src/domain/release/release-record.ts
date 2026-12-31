@@ -3,7 +3,7 @@
 //
 // `deployments.startRun`/`stepStatus`/`finishRun` call these at the CALLER's
 // standing, after `deployInScope` has confined the row to their workspace. A
-// site publish (`domain/site/site-publish.ts`) calls them as the app: its publisher
+// site publish (`domain/site/sites.ts`) calls them as the app: its publisher
 // holds a grant on one site and need be a member of nothing (`FJS-D1230`),
 // so there is no standing to read the row at, and the grant read by
 // `drafts.publish` is what confined it. Either way the writes are system:
@@ -201,13 +201,14 @@ export async function sweepStuckReleases(app: App, now = Date.now()): Promise<st
   return failed
 }
 
-/** The releases caravan holds a job of this status for. `deployment:run` and `site:publish` spell the key differently. */
+/** The releases caravan holds a job of this status for: `deployment:run`'s, and the site editor's `site:publish` on its own queue. */
 function releasesWithJobs(app: App, status: string): Set<string> {
   const ids = new Set<string>()
-  for (const job of (app as any).jobs.list({ queue: 'deployments', status, limit: 10_000 }) as { data: string }[]) {
+  const jobs = ['deployments', 'site'].flatMap(queue => (app as any).jobs.list({ queue, status, limit: 10_000 })) as { data: string }[]
+  for (const job of jobs) {
     try {
       const data = JSON.parse(job.data)
-      const id   = data.deployment_id ?? data.deploymentId
+      const id   = data.deployment_id ?? data.release
       if (id) ids.add(id)
     } catch { /* not a release's job */ }
   }

@@ -1,7 +1,8 @@
 // api/src/domain/clerk/ingest.ts
 // One proposal into Clerk's repo: an ingest (fetch a page into `sources/`, let a
 // Claude run propose wiki, journal and index changes) or a keep (the chat's
-// answer filed back by a run resuming that chat's session, with no source).
+// answer filed back by a run resuming that chat's session, with no source; or
+// a draft, what the chat wrote itself because the owner asked it to).
 // Then the owner reads the diff and Accepts (one commit) or Discards (a clean
 // tree); both kinds go through the same review. The run never commits, and
 // it cannot even write outside `journal/`, `wiki/` and `index.md`: the profile
@@ -13,6 +14,8 @@
 // Workbench's data dir: without the file a restart forgot the review while its
 // changes stayed in the tree, and the dirty-tree refusal then blocked every new
 // ingest. A run that was still going when the process went reads back as failed.
+// The one proposal that can be reopened is a chat's own: its next question may
+// go on changing what waits for review.
 //
 // Git is always an argv array run in the repo root, never a shell string, and
 // the repo must BE the root of its own work tree: from a subfolder of another
@@ -20,7 +23,7 @@
 
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { runAsk } from '@frontierjs/claude'
 import { childEnv } from '@frontierjs/junction'
 import { clerkDir, env as appEnv, workbenchDir } from '../../core/env.ts'
@@ -79,6 +82,20 @@ const dirtyMessage = (paths: string[]) =>
 
 // ─── what may change ─────────────────────────────────────────────────────
 
+/** The file a chat may write at `path`, or null: a Markdown file `allowed` names, that no link leads out of the repo. */
+export function writable (root: string, path: string): string | null {
+  const abs = resolve(root, path)
+  const rel = relative(resolve(root), abs)
+  if (!rel.endsWith('.md') || !allowed(rel, '')) return null
+  let there = abs
+  while (!existsSync(there) && there !== resolve(root)) {
+    // A dangling link does not exist to `existsSync`, and a write would follow it.
+    if (lstatSync(there, { throwIfNoEntry: false })) return null
+    there = dirname(there)
+  }
+  return realpathSync(there) === resolve(realpathSync(root), relative(resolve(root), there)) ? rel : null
+}
+
 /** A path a proposal may touch: its source (empty for a keep), `index.md`, and anything under `journal/` or `wiki/` that is not a dot name. */
 export function allowed (path: string, source: string): boolean {
   if ((source && path === source) || path === 'index.md') return true
@@ -102,7 +119,13 @@ type Proposal = {
   id: string, kind: Kind, url: string, state: State, title: string, source: string,
   startedAt: number, endedAt: number | null, reply: string, error: string | null,
   kill: (() => void) | null,
+  /** The chat and the turn an `ask` came from: the page shows it under that turn. */
+  chat?: string, turn?: string,
 }
+
+/** The proposal a chat turn writes into; `finish` hands it to the owner, or lets it go when nothing changed. */
+export type Draft = { finish: (reply: string, error: string | null) => Promise<void> }
+export type DraftInput = { chat: string, turn: string, question: string }
 
 export type Options = {
   root?:    () => string
@@ -128,7 +151,7 @@ export const keepPrompt = (question: string, day: string) =>
   'Make a wiki page too, and name it in index.md, only if the answer holds something worth a page; otherwise leave wiki/ alone. ' +
   'Change only wiki/, journal/ and index.md, and do not commit: the owner reads the diff first. End with one line saying what you filed.'
 
-export type KeepInput = { question: string, session: string }
+export type KeepInput = { question: string, session: string, chat?: string, turn?: string }
 
 export function createIngest (options: Options = {}) {
   const rootOf   = options.root ?? clerkDir
@@ -160,7 +183,7 @@ export function createIngest (options: Options = {}) {
 
   const view = (i: Proposal) => ({
     id: i.id, kind: i.kind, url: i.url, state: i.state, title: i.title, source: i.source,
-    elapsedMs: (i.endedAt ?? Date.now()) - i.startedAt, error: i.error,
+    elapsedMs: (i.endedAt ?? Date.now()) - i.startedAt, error: i.error, turn: i.turn ?? null,
     reply: i.state === 'done' || i.state === 'failed' ? i.reply : '',
   })
 
@@ -199,11 +222,34 @@ export function createIngest (options: Options = {}) {
     const question = String(input?.question ?? '').replace(/\s+/g, ' ').trim()
     if (!question || !input.session) return { refused: 'There is no answer to keep' }
     const root = rootOf()
-    const p = blank('ask', { state: 'running', title: question.slice(0, 120) })
+    const p = blank('ask', { state: 'running', title: question.slice(0, 120), chat: input.chat, turn: input.turn })
     const refused = await claim(p, root)
     if (refused) return refused
     launch(p, root, keepPrompt(question, dateOf(now())), input.session)
     return view(p)
+  }
+
+  /** The proposal a chat turn is about to write into: a new one, or the one this chat already has waiting. */
+  async function draft ({ chat, turn, question }: DraftInput): Promise<Draft | Refused> {
+    const root = rootOf()
+    let p: Proposal
+    if (current?.chat === chat && (current.state === 'done' || current.state === 'failed')) {
+      p = current
+      Object.assign(p, { state: 'running', turn, error: null, reply: '', startedAt: Date.now(), endedAt: null })
+    } else {
+      p = blank('ask', { state: 'running', title: question.replace(/\s+/g, ' ').trim().slice(0, 120), chat, turn })
+      const refused = await claim(p, root)
+      if (refused) return refused
+    }
+    save(p)
+    const finish = async (reply: string, error: string | null) => {
+      if (current !== p) return
+      const list = await changes(root)
+      if (Array.isArray(list) && !list.length) return close()
+      Object.assign(p, { state: error ? 'failed' : 'done', error, reply, endedAt: Date.now() })
+      save(p)
+    }
+    return { finish }
   }
 
   const failWith = (p: Proposal, error: string) => { p.state = 'failed'; p.error = error; p.endedAt = Date.now(); save(p) }
@@ -390,7 +436,7 @@ export function createIngest (options: Options = {}) {
     }
   }
 
-  return { start, keep, status, review, accept, discard, journalLine }
+  return { start, keep, draft, status, review, accept, discard, journalLine }
 }
 
 export type JournalLine = { title: string, person: string, place: string, url: string }

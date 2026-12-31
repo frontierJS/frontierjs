@@ -66,6 +66,7 @@ import { assertPublicUrl, gradePublicUrl, pinTo } from '../../core/public-url.ts
 import type { PublicUrlOptions } from '../../core/public-url.ts'
 import { boundaryOf, mayStillRead, rowTenancyOf, shapeForSubscriber, sayUnowned, tenantOfEvent } from './payload.ts'
 import type { ShapeResult }    from './payload.ts'
+import { scopeRefusal }        from '../../core/service.ts'
 import { isDevelopmentEnv, BadRequest, Forbidden, GeneralError, NotFound, Unauthorized } from '../../core/errors.ts'
 
 // ─── Retry schedule ────────────────────────────────────────────────────────
@@ -160,6 +161,9 @@ export interface DeliveryQuery {
   /** Only deliveries of registrations made in this tenant. Absent is every one. */
   tenant?:    string
   limit?:     number
+  /** Only `delivered` and `dead` ones, the most recently ENDED first. A retry
+   *  ladder runs for days, so a delivery that just died is an old row. */
+  finished?:  boolean
 }
 
 // ─── Receiving ─────────────────────────────────────────────────────────────
@@ -228,6 +232,7 @@ export interface IWebhookStore {
   // that has stopped answering is not the same fact as one nobody wants, and
   // the row is what tells its owner which happened.
   setActive(id: string, active: boolean): Promise<void>
+  /** Every registration, inactive ones included, so an owner can see which was turned off. */
   list(): Promise<WebhookRegistration[]>
   getRegistration(id: string): Promise<WebhookRegistration | null>
   findForEvent(event: string): Promise<WebhookRegistration[]>
@@ -242,10 +247,12 @@ export interface IWebhookStore {
    * which is a process that died. A pending row answered here must not be
    * answered again for another `attemptLimitMs`, to this process or another, so
    * it is claimed in the one statement that selects it. The test ping is
-   * one-shot and never answered.
+   * one-shot and never answered. Nor is a row of an inactive or missing
+   * registration: nothing sends it, so it stays due and would fill every
+   * `limit` ahead of the rows that can be sent.
    */
   pendingRetries(now: number, limit?: number, attemptLimitMs?: number): Promise<WebhookDelivery[]>
-  /** Newest first. One object, so a store that has never heard of `tenant` does
+  /** Newest first, unless `finished`. One object, so a store that has never heard of `tenant` does
    *  not typecheck: the limit is applied here, and a caller cannot narrow after it. */
   getDeliveries(query: DeliveryQuery): Promise<WebhookDelivery[]>
   getDelivery(id: string): Promise<WebhookDelivery | null>
@@ -295,6 +302,8 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   const delCols = db.prepare(`PRAGMA table_info(webhook_deliveries)`).all() as Array<{ name: string }>
   if (!delCols.some(c => c.name === 'tenant_id'))
     db.run(`ALTER TABLE webhook_deliveries ADD COLUMN tenant_id TEXT`)
+  if (!delCols.some(c => c.name === 'finished_at'))
+    db.run(`ALTER TABLE webhook_deliveries ADD COLUMN finished_at INTEGER`)
 
   db.run(`CREATE INDEX IF NOT EXISTS wh_del_status ON webhook_deliveries(status, next_retry_at)`)
   db.run(`CREATE INDEX IF NOT EXISTS wh_del_webhook ON webhook_deliveries(webhook_id)`)
@@ -343,7 +352,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   )
   const stmtDeleteHook = db.prepare(`DELETE FROM webhooks WHERE id = ?`)
   const stmtSetActive  = db.prepare(`UPDATE webhooks SET active = ? WHERE id = ?`)
-  const stmtListHooks     = db.prepare(`SELECT * FROM webhooks WHERE active = 1 ORDER BY created_at DESC`)
+  const stmtListHooks     = db.prepare(`SELECT * FROM webhooks ORDER BY created_at DESC`)
   // Find hooks subscribed to this event, or to the wildcard '*'.
   //
   // Uses json_each() for EXACT element equality. This was a LIKE built from
@@ -373,12 +382,13 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   )
   const stmtUpdateDel  = db.prepare(
     `UPDATE webhook_deliveries
-     SET status = ?, attempts = ?, next_retry_at = ?, delivered_at = ?, last_error = ?
+     SET status = ?, attempts = ?, next_retry_at = ?, delivered_at = ?, last_error = ?, finished_at = ?
      WHERE id = ?`
   )
   const stmtPendingRetries = db.prepare(
     `SELECT * FROM webhook_deliveries
      WHERE status = 'failed' AND next_retry_at <= ?
+       AND webhook_id IN (SELECT id FROM webhooks WHERE active = 1)
      ORDER BY next_retry_at ASC
      LIMIT ?`
   )
@@ -389,6 +399,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
        SELECT id FROM webhook_deliveries
        WHERE status = 'pending' AND event <> '${TEST_EVENT}'
          AND COALESCE(next_retry_at, created_at + ?2) <= ?1
+         AND webhook_id IN (SELECT id FROM webhooks WHERE active = 1)
        ORDER BY created_at ASC
        LIMIT ?3
      )
@@ -412,6 +423,14 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
      ORDER BY created_at DESC
      LIMIT ?3`
   )
+  const stmtFinishedDeliveries = db.prepare(
+    `SELECT * FROM webhook_deliveries
+     WHERE status IN ('delivered', 'dead')
+       AND (?1 IS NULL OR webhook_id = ?1)
+       AND (?2 IS NULL OR webhook_id IN (SELECT id FROM webhooks WHERE tenant_id = ?2))
+     ORDER BY COALESCE(finished_at, created_at) DESC
+     LIMIT ?3`
+  )
   const stmtGetDelivery = db.prepare(`SELECT * FROM webhook_deliveries WHERE id = ?`)
 
   // Row → object helpers
@@ -423,6 +442,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
     id: string; webhook_id: string; event: string; payload: string
     status: string; attempts: number; next_retry_at: number | null
     delivered_at: number | null; last_error: string | null; created_at: number; tenant_id: string | null
+    finished_at: number | null
   }
 
   function rowToHook(r: HookRow): WebhookRegistration {
@@ -555,6 +575,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       type Bindable = string | number | null
       const pick = <K extends keyof typeof updates>(key: K, current: Bindable): Bindable =>
         (key in updates ? updates[key] : current) as Bindable
+      const ended = updates.status === 'delivered' || updates.status === 'dead'
 
       stmtUpdateDel.run(
         pick('status',      existing.status),
@@ -562,6 +583,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
         pick('nextRetryAt', existing.next_retry_at),
         pick('deliveredAt', existing.delivered_at),
         pick('lastError',   existing.last_error),
+        ended ? Date.now() : existing.finished_at,
         id
       )
     },
@@ -574,7 +596,9 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       return [...interrupted, ...due].map(rowToDelivery)
     },
 
-    async getDeliveries({ webhookId, tenant, limit = 50 }): Promise<WebhookDelivery[]> {
+    async getDeliveries({ webhookId, tenant, limit = 50, finished }): Promise<WebhookDelivery[]> {
+      if (finished)
+        return (stmtFinishedDeliveries.all(webhookId ?? null, tenant ?? null, limit) as DelRow[]).map(rowToDelivery)
       if (tenant !== undefined)
         return (stmtTenantDeliveries.all(tenant, webhookId ?? null, limit) as DelRow[]).map(rowToDelivery)
       if (webhookId) {
@@ -892,15 +916,15 @@ export function webhooks(opts: WebhookOptions): Plugin {
 
         // A dead delivery is per EVENT, so a receiver that has gone away keeps
         // costing seven attempts of every event for ever. Counted over the
-        // registration's most recent deliveries and reset by any success, so a
-        // subscriber that is merely flaky is not turned off.
-        // Most recent first, and this delivery is already among them — it was
-        // written 'dead' three lines up.
-        const recent = await store.getDeliveries({ webhookId: registration.id, limit: deactivateAfterDead })
+        // registration's last deliveries to END and reset by any success, so a
+        // subscriber that is merely flaky is not turned off. Not the last ones
+        // created: under steady traffic those are still on the ladder, and a
+        // receiver that has gone away would never be turned off.
+        const recent = await store.getDeliveries({ webhookId: registration.id, limit: deactivateAfterDead, finished: true })
         if (recent.length < deactivateAfterDead || !recent.every(d => d.status === 'dead')) return
         await store.setActive(registration.id, false)
         app.events.emit('webhook:deactivated', {
-          registration: { ...registration, active: false },
+          registration: redact({ ...registration, active: false }),
           reason:       `${deactivateAfterDead} consecutive deliveries dead-lettered`,
         })
       }
@@ -970,7 +994,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
         try {
           const from = await tenantOfEvent(app, { db: boundary.db, event: eventName, payload, scope })
           const registrations = found.filter(reg => receivesFrom(reg, from))
-          attempts = await fanOut(eventName, payload, { ...boundary, from, registrations })
+          attempts = await fanOut(eventName, payload, { db: boundary.db, from, registrations })
         }
         finally { boundary.release() }
         if (waitForDelivery) await Promise.all(attempts)
@@ -999,8 +1023,8 @@ export function webhooks(opts: WebhookOptions): Plugin {
       async function fanOut(
         eventName: string,
         payload:   unknown,
-        { db, tenant, from, registrations }: {
-          db: unknown; tenant: string | null; from: string | null; registrations: WebhookRegistration[]
+        { db, from, registrations }: {
+          db: unknown; from: string | null; registrations: WebhookRegistration[]
         },
       ): Promise<Promise<void>[]> {
         const attempts: Promise<void>[] = []
@@ -1020,7 +1044,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
           if (!answer) {
             answer = await shapeForSubscriber({
               db,
-              tenant,
+              tenant: from,
               app,
               event:      eventName,
               payload,
@@ -1285,19 +1309,23 @@ export function webhooks(opts: WebhookOptions): Plugin {
       // the Data boundary grades a caller by.
       const guard = (ctx: RouteCtx): void => {
         if (ctx.user) {
-          if (sessionGateLevel(ctx.user) >= manageLevel) return
           // 403 rather than 404: the route exists and this caller may not use
           // it, which is a different thing from a route that is not there.
-          throw new Forbidden()
+          if (sessionGateLevel(ctx.user) < manageLevel) throw new Forbidden()
+          // A raw route asks no scope, so without this a key issued for one
+          // thing by an administrator could subscribe to every event.
+          const refused = scopeRefusal({ name: 'webhooks' }, 'manage', ctx.user)
+          if (refused) throw new Forbidden(refused)
+          return
         }
         if (!('auth' in app) && isDevelopmentEnv()) return                       // dev convenience only
         throw new Unauthorized()
       }
 
       // The HMAC secret is shown exactly once — in the POST /webhooks
-      // response that created the registration. Every other read path
-      // strips it so a leaked session or logged response can't be used
-      // to forge signed deliveries.
+      // response that created the registration. Every other read path and the
+      // bus strip it so a leaked session or a logged response or event can't
+      // be used to forge signed deliveries.
       const redact = ({ secret: _secret, ...rest }: WebhookRegistration) => rest
 
       // Another tenant's row and one that is not there are the same 404, or the
@@ -1408,6 +1436,9 @@ export function webhooks(opts: WebhookOptions): Plugin {
         // Keyed per subscription, kept twice the window (`FJS-1833`), so one
         // sender's nonce cannot refuse another's.
         const seen = nonceMemory()
+        // Events inside `receive` right now. The receipt says applied only once
+        // it returns, and a sender that timed out sends again before that.
+        const applying = new Set<string>()
         const refused = (ctx: RouteCtx, reason: string) => {
           app.logger.warn(`[webhooks] ${ctx.path} refused — ${reason}`)
           throw new Unauthorized('not verified')
@@ -1443,6 +1474,15 @@ export function webhooks(opts: WebhookOptions): Plugin {
           }
           const ev: ReceivedWebhook = { id: b.id, event: b.event, timestamp: Number(b.timestamp) || now, payload: b.data }
 
+          const claim = `${sub.id}\n${ev.id}`
+          // Not a 2xx: the first copy may still fail, and the sender would have stopped.
+          if (applying.has(claim)) return ctx.json({ received: true, outcome: 'applying' }, 503)
+          applying.add(claim)
+          try     { return await applyOnce(ctx, sub, ev) }
+          finally { applying.delete(claim) }
+        })
+
+        async function applyOnce(ctx: RouteCtx, sub: WebhookSubscription, ev: ReceivedWebhook) {
           let receipt = await store.receipt(sub.id, ev.id)
           if (receipt?.appliedAt) return ctx.json({ received: true, outcome: 'duplicate' })
           if (!receipt) {
@@ -1464,7 +1504,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
           // A sender retries on the status and never reads the body, so a 2xx
           // here would lose the event. 503 because some senders give up on a 4xx.
           return ctx.json({ received: true, outcome }, outcome === 'parked' ? 503 : 200)
-        })
+        }
       }
     },
   }

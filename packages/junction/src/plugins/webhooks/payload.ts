@@ -31,6 +31,7 @@ export type ShapeResult =
 interface GradingApp {
   runAs:     <T>(userId: string | null, opts: { delegate: null; tenant?: string | null }, fn: (user: unknown) => T | Promise<T>) => Promise<T>
   principal: () => unknown
+  withDb:    <T>(fn: (db: unknown, user: unknown) => T | Promise<T>) => Promise<T>
   services:  { get(name: string): { model?: string | null; _answers?: Record<string, string> } | undefined }
 }
 
@@ -306,7 +307,7 @@ export async function shapeForSubscriber(args: {
   event:      string
   payload:    unknown
   subscriber: WebhookSubscriber
-  /** The tenant `db` belongs to, under `createApp({ tenants })`. */
+  /** The tenant the event belongs to, which the subscriber is resolved in. */
   tenant?:    string | null
 }): Promise<ShapeResult> {
   const { db, app, event, payload, subscriber, tenant } = args
@@ -352,12 +353,19 @@ export async function shapeForSubscriber(args: {
   //
   // The tenant is stated because `runAs` inherits the REQUEST's, and one read off
   // a host is the call's alone; an app may keep its users in that tenant's file.
+  //
+  // A person is read through `withDb`, which runs the app's principal resolver:
+  // `membershipClaim` is what puts the tenant on them, and without it the row
+  // policy refused every tenant row to somebody who belongs there. Nobody is not,
+  // since `withDb` would hand the app's own principal whichever tenant is stated.
   const scope = tenant == null ? { delegate: null } : { delegate: null, tenant }
   let principal: unknown
   try {
     // Normalized to a string because that is what `sessionFor` is asked with,
     // and what the store wrote.
-    principal = await app.runAs(subscriber == null ? null : String(subscriber), scope, () => app.principal())
+    principal = subscriber == null
+      ? await app.runAs(null, scope, () => app.principal())
+      : await app.runAs(String(subscriber), scope, () => app.withDb((_db, user) => user))
   } catch (err) {
     // Deleted or disabled is an answer; an auth provider that is down is none.
     const gone = (err as { code?: string })?.code === 'PRINCIPAL_MISSING'
@@ -405,13 +413,13 @@ export async function mayStillRead(app: RecheckApp, args: {
       const boundary = await boundaryOf(app, event)
       if ('reason' in boundary) return { send: false, unanswered: true, reason: boundary.reason }
       try {
-        const { db, tenant } = boundary
+        const { db } = boundary
         const row = await rowToGrade(db, app, event, payload)
         if (row === UNDECIDABLE) return {
           send: false, unanswered: true,
           reason: 'the row is gone, and the stored payload lacks a column its read rule reads',
         }
-        const answer = await shapeForSubscriber({ db, app, event, payload: row, subscriber, tenant })
+        const answer = await shapeForSubscriber({ db, app, event, payload: row, subscriber, tenant: args.tenant })
         return answer.deliver ? { send: true } : { send: false, reason: answer.reason, unanswered: answer.unanswered }
       } finally { boundary.release() }
     })

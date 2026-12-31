@@ -2417,6 +2417,7 @@ table `variable` · db `main` · gate `2.4.4.4` · @@softDelete
 | `id` | `String` | no | `(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))))` | id |
 | `isSecret` | `Boolean` | no | `0` | — |
 | `key` | `String` | no | — | **required on write** |
+| `notes` | `String` | yes | — | — |
 | `revision` | `Int` | no | `1` | @system |
 | `secretValue` | `String` | yes | — | @encrypted |
 | `updatedAt` | `DateTime` | no | `(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))` | — |

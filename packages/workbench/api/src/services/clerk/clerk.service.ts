@@ -6,8 +6,8 @@
 // starts a Claude run that may edit `journal/`, `wiki/` and `index.md` and never
 // commits; `keep` starts the same kind of run over a chat answer, with no
 // source; `accept` makes the one commit, `discard` leaves a clean tree. The chat
-// (`domain/clerk/chat.ts`) starts runs that cannot edit the repo; a command that
-// changes something waits on the owner's answer (`FJS-D2652`).
+// (`domain/clerk/chat.ts`) starts runs whose own writes are such a proposal too;
+// a command that changes something waits on the owner's answer (`FJS-D2652`).
 //
 // Gated at ADMINISTRATOR like the scratchpad: it is the owner's own files, and
 // a path or a URL comes from the browser.
@@ -19,7 +19,7 @@
 //   GET /clerk  search     { query } ripgrep, fixed strings -> { query, hits: [{ path, line, snippet }], truncated }
 //   GET /clerk  neighbors  { path } a wiki page's up, down and same, each { name, path, title, type, missing }
 //   POST /clerk ingest     { url } fetch the page into sources/ and start the run, answering at once -> { state, source, ... }; 400 for a bad URL, a dirty tree or an ingest already open
-//   GET /clerk  ingestStatus  the open proposal, an ingest or a keep -> { state: idle | fetching | running | done | failed, kind: ingest | ask, url, title, source, elapsedMs, error, reply }
+//   GET /clerk  ingestStatus  the open proposal, an ingest or a keep -> { state: idle | fetching | running | done | failed, kind: ingest | ask, url, title, source, elapsedMs, error, reply, turn }, `turn` being the chat turn an ask came from
 //   GET /clerk  review     the finished proposal's changed files, each { path, status, diff, content, truncated, stray }, beside its reply
 //   POST /clerk accept     one commit of the changed paths and the source -> { commit, files }; 400 on a stray path or a refused commit (the hook's output); the subject is `ingest: <title>` or `ask: <question>`
 //   POST /clerk discard    restore tracked changes, delete the proposal's new files -> { clean, left }
@@ -51,6 +51,7 @@ import { createService, BadRequest, NotFound, $ } from '@frontierjs/junction'
 import { LEVELS }                                  from '@frontierjs/litestone'
 import { neighbors, overview, readDay, readPage, readToday, search } from '../../domain/clerk/clerk.ts'
 import { createChat }                                                   from '../../domain/clerk/chat.ts'
+import { readRoom }                                                      from '../../domain/clerk/room.ts'
 import { createIngest }                                                from '../../domain/clerk/ingest.ts'
 import { createFolders }                                               from '../../domain/clerk/folders.ts'
 import { createSkills }                                                from '../../domain/clerk/skills.ts'
@@ -79,6 +80,9 @@ const skills = createSkills()
 const chat   = createChat({
   skills: () => skills.enabled(),
   folders: () => folders.readable(),
+  offer:  path => folders.offer(path),
+  grant:  path => folders.add(path),
+  draft:  input => ingest.draft(input),
   keep:   input => ingest.keep(input),
   filing: () => { const s = ingest.status(); return s.state !== 'idle' && s.kind === 'ask' },
 })
@@ -87,6 +91,12 @@ const actions = createActions({ journal: line => ingest.journalLine(line) })
 const recap = createRecap()
 
 const db = (): any => $.db
+
+/** The caller's own id on the chat server, or empty when they have not linked it. */
+async function myProfile (): Promise<string> {
+  const member = await db().asSystem().member.findUnique({ where: { id: Number($.user?.id ?? 0) }, select: { profileExternalId: true } })
+  return member?.profileExternalId ?? ''
+}
 
 /** The caller's name as the checks show a person, so the page can put their own group first. */
 async function me (): Promise<string> {
@@ -154,7 +164,11 @@ export default createService({
   async accept ()       { return answer(await ingest.accept()) },
   async discard ()      { return answer(await ingest.discard()) },
 
-  async ask ()     { return answer(await chat.ask(arg('question'), arg('computer') === true)) },
+  async ask () {
+    const channel = arg('channelExternalId')
+    const room = channel ? answer(await readRoom($.db, channel, arg('rootExternalId'), { me: await myProfile(), linkOf: post => permalinkOf($.app, post) })) : null
+    return answer(await chat.ask(arg('question'), arg('computer') === true, room))
+  },
   async chat ()    { return chat.status() },
   async newChat () { return chat.reset() },
   async chats ()   { return chat.list() },

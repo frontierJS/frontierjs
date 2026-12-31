@@ -58,7 +58,7 @@ const WITH_APP = { app: { include: { environment: true, project: true } } }
  * holds, named by digest — a preview's Freeze publishes its build itself.
  *
  * A static git app is a site the machine builds and deploys to its Worker in
- * one call (`domain/site/site-publish.ts`), so it has one step past Validate. Its
+ * one call (`domain/site/site-release.ts`), so it has one step past Validate. Its
  * release records a commit and no image, so `rollback` refuses one; a site
  * goes back by a revert on its branch (`IDEAS/owner-editing.md` 1.5).
  *

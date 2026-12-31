@@ -29,7 +29,7 @@ export interface IEventBus {
   /** Subscribe to ALL events, receiving the event name and data.
    *  Unlike on('*', ...), the handler receives the actual event name,
    *  making it suitable for logging, auditing, and webhook fan-out. */
-  onAny(handler: (event: string, data: unknown) => void):        () => void
+  onAny(handler: (event: string, data: unknown) => void | Promise<void>): () => void
   /** True if anything is listening — for `event` specifically, or via
    *  '*' / onAny wildcards. With no argument: true if ANY listener exists.
    *  Lets hot paths skip event-object allocation entirely when nobody
@@ -87,10 +87,12 @@ export function createEventBus(): IEventBus {
         const set = handlers.get(key)
         if (!set?.size) continue
 
-        let toRemove: EventHandler[] | null = null
         const promises: Promise<void>[] = []
 
         for (const handler of set) {
+          // Removed before the call: an emit arriving while an async one is
+          // still running would otherwise find it and run it again.
+          if (onceSet.has(handler)) { set.delete(handler); onceSet.delete(handler) }
           const result = (() => {
             try { return handler(data) } catch (err) {
               console.error(`[EventBus] Error in handler for "${event}":`, err)
@@ -104,17 +106,9 @@ export function createEventBus(): IEventBus {
               )
             )
           }
-          if (onceSet.has(handler)) {
-            if (!toRemove) toRemove = []
-            toRemove.push(handler)
-          }
         }
 
         if (promises.length) await Promise.all(promises)
-
-        if (toRemove) {
-          for (const h of toRemove) { set.delete(h); onceSet.delete(h) }
-        }
       }
 
       // Notify onAny() subscribers — only allocate envelope if listeners exist
@@ -179,10 +173,10 @@ export function createEventBus(): IEventBus {
     // receives an { __event, __data } envelope from emit().
     // We achieve this cleanly by subscribing to the internal _any channel.
 
-    onAny(handler: (event: string, data: unknown) => void): () => void {
+    onAny(handler: (event: string, data: unknown) => void | Promise<void>): () => void {
       const wrapped: EventHandler = (payload) => {
         const p = payload as { __event: string; __data: unknown }
-        handler(p.__event, p.__data)
+        return handler(p.__event, p.__data)
       }
       return this.on('__any__', wrapped)
     },

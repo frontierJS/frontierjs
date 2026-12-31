@@ -189,7 +189,13 @@ const RG_LONG = /^--(files|files-with-matches|files-without-match|count|count-ma
 const RG_SHORT = /^-([niSsFwxvolcHINU]+|[ABCmgtTe].*)$/
 const LS_FLAGS = /^(-[1aAlhtrSRdFGpinsX]+|--(all|almost-all|human-readable|recursive|reverse|directory|classify|color=never|sort=.*|time=.*|time-style=.*))$|^--$/
 
-function inside (arg: string, context: Context): boolean {
+/** What these programs print about the machine; each takes only the flags here, since `date -s` and `hostnamectl set-hostname` change it. */
+const MACHINE: Record<string, RegExp> = {
+  lscpu: /^-[aey]$/, lsblk: /^(-[afmpSt]+|-o|[A-Z,-]+)$/, lspci: /^-(v|vv|k|nn|mm)$/, free: /^-[bkmght]+$/, df: /^-[hTPki]+$/,
+  uname: /^-[asnrvmpio]+$/, uptime: /^-[ps]$/, nproc: /^--all$/, hostnamectl: /^status$/, date: /^\+[\w%:. /-]+$/, lsb_release: /^-[aidrcs]+$/,
+}
+
+export function inside (arg: string, context: Pick<Context, 'folders' | 'real'>): boolean {
   const real = context.real ?? (p => p)
   const path = real(resolve(context.folders[0], arg))
   return context.folders.some(folder => path === real(folder) || path.startsWith(real(folder) + sep))
@@ -201,6 +207,7 @@ function shellReads (argv: string[], context: Context): boolean | null {
   const flags = (list: string[]) => list.filter(a => a.startsWith('-') && a !== '-')
   const paths = (list: string[]) => list.filter(a => !a.startsWith('-'))
 
+  if (Object.hasOwn(MACHINE, name)) return args.every(a => MACHINE[name].test(a))
   if (name === 'git') {
     const [sub, ...rest] = args
     if (!['status', 'diff', 'log', 'show'].includes(sub)) return false
@@ -278,4 +285,19 @@ function sendOf (program: Program, args: string[]): { send?: { to: string, messa
   if (!to || to.startsWith('-') || message === null || message === '-' || message.startsWith('--')) return {}
   if (message.length >= 2 && message.startsWith('"') && message.endsWith('"')) return {}
   return { send: { to, message } }
+}
+
+/**
+ * A send into the room the chat was started from, for the card to name that room
+ * instead of its id. As strict as `sendOf`: each flag once, and a thread only when
+ * it is the one the owner is in.
+ */
+export function roomSend (command: string, place: { channelExternalId: string, rootExternalId: string | null, label: string }): { to: string, message: string } | null {
+  const argv = words(command)
+  if (!argv || argv.slice(0, 3).join(' ') !== 'workbench chat send' || argv[3] !== place.channelExternalId) return null
+  const at = argv.indexOf('--thread')
+  const thread = at < 0 ? null : argv[at + 1]
+  if (at >= 0 && (!thread || thread !== place.rootExternalId || argv[at - 1] === '--message')) return null
+  const send = sendOf('workbench', argv.slice(1).filter((_, i) => at < 0 || (i + 1 !== at && i + 1 !== at + 1))).send
+  return send ? { to: `${place.label}${thread ? ', in this thread' : ''}`, message: send.message } : null
 }

@@ -109,9 +109,12 @@ export function assertMailbox(value: unknown, field: string): { name: string | n
     throw new SmtpError(`Mail: ${field} must be a non-empty address string`)
   if (/[\r\n]/.test(value))
     throw new SmtpError(`Mail: ${field} contains a line break — SMTP is line-oriented and this would inject a command`)
-  const m = /^\s*(?:"((?:[^"\\]|\\.)*)"|([^<>"]*?))\s*<([^<>]*)>\s*$/.exec(value)
+  // Trimmed first, and no two quantifiers here can take the same space: the
+  // address length bound comes after this match, so a backtracking pattern
+  // blocks the event loop on a run of blanks.
+  const m = /^(?:"((?:[^"\\]|\\.)*)"\s*|([^<>"]*))<([^<>]*)>$/.exec(value.trim())
   if (!m) return { name: null, address: assertAddress(value, field) }
-  const name = m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2]
+  const name = m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2].trim()
   if (/[\x00-\x1f\x7f]/.test(name))
     throw new SmtpError(`Mail: ${field} contains a control character`)
   if (m[1] === undefined && /[@,;]/.test(name))
@@ -233,6 +236,8 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
 async function openSession(config: SmtpConfig): Promise<{
   /** Answers the Message-ID the message went out under. */
   sendMessage: (msg: SmtpMessage) => Promise<string>
+  /** A wait ran out, so nothing more can be said on this session. */
+  timedOut:    () => boolean
   quit:        () => Promise<void>
   // RSET, so a batch can reuse the session after one message fails.
   // `sendMailBatch` has always called it; the annotation had not named it, so
@@ -251,6 +256,7 @@ async function openSession(config: SmtpConfig): Promise<{
   // Set by whatever ends the session. A socket that closed while nothing was
   // waiting on it would otherwise cost the next wait its whole timeout.
   let failure: Error | null = null
+  let expired = false
   let abort:   ((e: Error) => void) | null = null
   let drained: (() => void) | null = null
   let handshaken: ((ok: true) => void) | null = null
@@ -299,7 +305,13 @@ async function openSession(config: SmtpConfig): Promise<{
       }
       const timer = setTimeout(() => {
         settle()
-        reject(new SmtpError(`Timed out after ${timeoutMs}ms waiting ${waitingFor} (${config.host}:${config.port})`))
+        const err = new SmtpError(`Timed out after ${timeoutMs}ms waiting ${waitingFor} (${config.host}:${config.port})`)
+        // The reply may still arrive, and would be read as the answer to the
+        // next command. The session ends here.
+        failure ??= err
+        expired = true
+        socket.terminate()
+        reject(err)
       }, timeoutMs)
       abort = (e) => { settle(); reject(e) }
       park((value) => { settle(); resolve(value) })
@@ -601,7 +613,7 @@ async function openSession(config: SmtpConfig): Promise<{
     assertCode(r, 250, 'RSET')
   }
 
-  return { sendMessage, quit, reset }
+  return { sendMessage, quit, reset, timedOut: () => expired }
 }
 
 // ─── MIME builder ─────────────────────────────────────────────
@@ -991,23 +1003,36 @@ export async function sendMailBatch(
 ): Promise<Array<{ ok: boolean; id?: string; error?: string }>> {
   if (!messages.length) return []
 
-  const session = await openSession(config)
+  let session = await openSession(config)
   const results: Array<{ ok: boolean; id?: string; error?: string }> = []
+  const failRest = (why: string, err: unknown): void => {
+    const reason = `${why}: ${err instanceof Error ? err.message : err}`
+    while (results.length < messages.length) results.push({ ok: false, error: reason })
+  }
   try {
     for (const msg of messages) {
       try {
         results.push({ ok: true, id: await session.sendMessage(msg) })
       } catch (err) {
         results.push({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        // A timed-out session cannot be reset. The message that timed out stays
+        // failed and is not resent: the server may have taken it.
+        if (session.timedOut()) {
+          if (results.length === messages.length) break
+          try {
+            session = await openSession(config)
+          } catch (openErr) {
+            failRest('session lost after a timeout', openErr)
+            break
+          }
+          continue
+        }
         // Clear any half-finished transaction; if RSET itself fails the
         // session is unusable — fail the remaining messages and stop.
         try {
           await session.reset()
         } catch (resetErr) {
-          const reason = `session lost after failure: ${resetErr instanceof Error ? resetErr.message : resetErr}`
-          for (let i = results.length; i < messages.length; i++) {
-            results.push({ ok: false, error: reason })
-          }
+          failRest('session lost after failure', resetErr)
           break
         }
       }

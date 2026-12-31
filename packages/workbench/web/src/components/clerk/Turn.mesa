@@ -1,0 +1,63 @@
+<script>
+  // components/clerk/Turn.mesa -- one question to Clerk and its answer, on /clerk/ and in
+  // the pane beside a team chat room: the changes made on the way, the card a change waits
+  // on, and the draft the answer left to save.
+  import Markdown from '@frontierjs/ui/components/display/Markdown.mesa'
+  import Message  from '@frontierjs/ui/components/display/Message.mesa'
+  import Waiting  from './Waiting.mesa'
+  import Draft    from './Draft.mesa'
+
+  export let turn                      // { id, question, computer, state, answer, error, steps, elapsedMs, changes, ask, place }
+  export let draft = null              // the open proposal, when this turn wrote it and it waits for a yes
+  export let files = []                // the draft's files
+  export let busy = false
+  export let placed = false            // say which room it was asked from
+  export let onnavigate = undefined    // (href, event), a link in the answer
+  export let onanswer = () => {}       // (request, 'allow' | 'deny')
+  export let onsave = () => {}
+  export let ondiscard = () => {}
+  export let onlook = () => {}
+  export let actions = undefined       // what a finished answer offers
+
+  const OUTCOME = { allowed: 'You allowed', denied: 'Denied', ran: 'Ran without asking' }
+  const seconds = (ms) => Math.round(ms / 1000)
+  $: doing = turn.ask ? 'Waiting for you' : 'Reading'
+</script>
+
+<div class="turn" data-testid="turn" data-state={turn.state}>
+  <Message side="mine" data-testid="turn-question">{turn.question}</Message>
+  {#if placed && turn.place}<p class="text-sm text-muted place" data-testid="turn-place">Asked from {turn.place.label}{turn.place.rootExternalId ? ', in a thread' : ''}</p>{/if}
+  {#if turn.answer}
+    <div class="turn-answer" data-testid="turn-answer"><Markdown text={turn.answer} headingBase={3} {onnavigate} /></div>
+  {/if}
+  {#if turn.changes?.length}
+    <ul class="changes" data-testid="turn-changes">
+      {#each turn.changes as c, i (i)}
+        <li class="text-sm text-muted" data-testid="change" data-outcome={c.outcome}>{OUTCOME[c.outcome]} <code>{c.command}</code></li>
+      {/each}
+    </ul>
+  {/if}
+  {#if turn.ask}
+    {#key turn.ask.request}
+      <Waiting card={turn.ask} onanswer={(behavior) => onanswer(turn.ask.request, behavior)} />
+    {/key}
+  {/if}
+  {#if turn.state === 'running'}
+    <p class="text-sm text-muted step" data-testid="chat-running">{turn.computer ? 'Searching your computer' : doing} · {seconds(turn.elapsedMs)}s{#if turn.steps.length} · {turn.steps[turn.steps.length - 1]}{/if}</p>
+  {/if}
+  {#if turn.error}
+    <div class="alert danger" role="alert" data-testid="turn-error"><div class="alert-content">{turn.error}</div></div>
+  {/if}
+  {#if draft}
+    <Draft run={draft} {files} {busy} {onsave} {ondiscard} {onlook} />
+  {/if}
+  {#if turn.state === 'done' && turn.answer}{@render actions?.()}{/if}
+</div>
+
+<style>
+  .turn { display: flex; flex-direction: column; gap: var(--space-md); padding-block-end: var(--space-xl) }
+  .turn-answer, .step { overflow-wrap: anywhere }
+  .place { margin: 0; text-align: end }
+  .changes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs) }
+  .changes code { white-space: pre-wrap; overflow-wrap: anywhere }
+</style>

@@ -1052,6 +1052,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `value` | `string`? | — | — | `minLength: 0` `maxLength: 10000` | — |
 | `secretValue` | `string`? | — | — | `format: "password"` `x-sortable: "encrypted"` `x-filterable: "encrypted"` `x-aggregatable` | — |
 | `revision` | `integer` = `1` | — | — | `x-litestone-kind` | — |
+| `notes` | `string`? | — | — | `minLength: 0` `maxLength: 1000` `x-transforms` | — |
 | `version` | `integer` | — | — | `x-litestone-kind` | — |
 
 **On create**: required — `key` · not accepted — `id`, `version`

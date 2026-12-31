@@ -17,11 +17,12 @@ export default command({
     const rows = vars.map(v => ({
       id: v.id, key: v.key, isSecret: v.isSecret, value: v.isSecret ? null : v.value,
       setOn: v.appId ? 'app' : 'environment', unreleased: waiting.get(v.key) ?? null,
+      notes: v.notes ?? null,
     }))
     return {
       data: { appId: app.id, variables: rows, changes },
       text: rows.length || changes.length
-        ? [...table(rows.map(r => [r.key, r.isSecret ? '(secret)' : r.value, r.setOn, r.unreleased ? `${r.unreleased}, not released yet` : ''])),
+        ? [...table(rows.map(r => [r.key, r.isSecret ? '(secret)' : r.value, r.setOn, r.unreleased ? `${r.unreleased}, not released yet` : '', r.notes?.replace(/\s+/g, ' ') ?? ''])),
           ...changes.filter(c => c.change === 'removed').map(c => `${c.key} removed, still in the live release`)].join('\n')
         : `${app.name} has no variables.`,
     }

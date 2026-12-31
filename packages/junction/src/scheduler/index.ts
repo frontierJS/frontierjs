@@ -78,6 +78,16 @@ export function cronMatcher(expr: string): (date: Date) => boolean {
 
 // ─── Scheduler ────────────────────────────────────────────────────────────
 
+/** Bun runs a timer past this after 1ms, so a 30-day interval is a hot loop. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+function refusePastTimerLimit(method: string, written: string | number, ms: number): void {
+  if (ms <= MAX_TIMER_MS) return
+  throw new TypeError(
+    `[Scheduler] ${method}('${written}') is past the longest timer, about 24 days. ` +
+    `Write a cron() schedule or a shorter duration.`)
+}
+
 export interface SchedulerOptions {
   /**
    * Hold every job until `arm()`: registered and described, never fired.
@@ -189,7 +199,7 @@ export function createScheduler(opts: SchedulerOptions = {}) {
 
   /** Start one job's clock. A held scheduler starts none until arm(). */
   function startTimer(job: ScheduledJob): void {
-    if (!armed || job.timer) return
+    if (!armed || destroyed || job.timer) return
     if (job.type === 'interval')
       job.timer = setInterval(() => job.execute(), job.ms!)
     else if (job.type === 'once')
@@ -237,15 +247,16 @@ export function createScheduler(opts: SchedulerOptions = {}) {
 
     every(interval: string, fn: JobFn): JobHandle {
       // `every('0ms')` is a timer with no interval — a hot loop that starves
-      // the event loop — and `every('nonsense')` took `parseTtl`'s 5-minute
-      // fallback and became a job on a schedule nobody wrote. Neither is a
-      // thing anyone means, so both are refused by name.
+      // the event loop — and `every('nonsense')` read as any number at all is a
+      // job on a schedule nobody wrote. Neither is a thing anyone means, so
+      // both are refused by name.
       const ms = parseTtlOrNull(interval)
       if (ms === null || !Number.isFinite(ms) || ms <= 0)
         throw new TypeError(
           `[Scheduler] every('${interval}') is not an interval` +
           `${ms === null ? '' : ` — it parsed to ${ms}`}. ` +
           `Write a positive duration: '30s', '5 minutes', '1 hour'.`)
+      refusePastTimerLimit('every', interval, ms)
       const id  = `job_${++nextId}`
 
       const job: ScheduledJob = {
@@ -299,7 +310,8 @@ export function createScheduler(opts: SchedulerOptions = {}) {
     // Run once after a delay.
 
     once(delay: string | number, fn: JobFn): JobHandle {
-      const ms = typeof delay === 'number' ? delay : parseTtl(delay)
+      const ms = typeof delay === 'number' ? delay : parseTtl(delay, '[Scheduler] once()')
+      refusePastTimerLimit('once', delay, ms)
       const id  = `job_${++nextId}`
 
       const job: ScheduledJob = {

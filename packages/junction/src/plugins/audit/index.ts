@@ -88,6 +88,7 @@ type TrailMarks = Record<string, (value: unknown) => string>
 interface AuditClient {
   $schema?: SchemaAst
   $trailMarks?(accessor: string): TrailMarks
+  $primaryKey?(accessor: string): string[]
   asSystem(): AuditClient
   [accessor: string]: unknown
 }
@@ -231,6 +232,25 @@ function columnsOf(db: AuditClient, accessor: string): Set<string> {
   return new Set((m?.fields ?? []).filter(f => f.type?.kind !== 'relation').map(f => f.name))
 }
 
+/**
+ * How a call's id and a row name one record. `byId` is a WHERE for `ctx.id`: the
+ * service's `idField`, or the primary key where the model has no such column.
+ * `byRow` is a WHERE for the row itself, null when the row lacks a key column.
+ */
+function keysOf(sys: AuditClient, accessor: string, idField: string) {
+  const primary = sys.$primaryKey?.(accessor) ?? ['id']
+  const idKey   = columnsOf(sys, accessor).has(idField) ? idField : primary[0]
+  return {
+    primary,
+    byId:  (id: unknown): Row => ({ [idKey]: id }),
+    byRow: (row: Row | null | undefined): Row | null =>
+      row && primary.every(k => row[k] !== undefined) ? Object.fromEntries(primary.map(k => [k, row[k]])) : null,
+  }
+}
+
+const sameKey = (a: Row | null, b: Row | null): boolean =>
+  !!a && !!b && Object.keys(a).every(k => String(a[k]) === String(b[k]))
+
 // ─── The plugin ──────────────────────────────────────────────────────────────
 
 export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOptions): Plugin {
@@ -248,11 +268,17 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
   }
 
   /** The system client and the subject's table. Off the REGISTRY: `app.service(name)` is a caller and carries no `model`. */
-  function subjectTable(ctx: ServiceContext): { sys: AuditClient; table: Table | null; accessor: string | null } {
-    const sys = (app.db as AuditClient).asSystem()
-    const accessor = serviceAccessor({ name: ctx.service, model: app.services.get(ctx.service)?.model })
-    const found = accessor ? accessorCandidates(accessor).find(c => c in sys) ?? null : null
-    return { sys, table: found ? sys[found] as Table : null, accessor: found }
+  function subjectTable(ctx: ServiceContext) {
+    const sys      = (app.db as AuditClient).asSystem()
+    const service  = app.services.get(ctx.service)
+    const idField  = service?.idField ?? 'id'
+    const accessor = serviceAccessor({ name: ctx.service, model: service?.model })
+    const found    = accessor ? accessorCandidates(accessor).find(c => c in sys) ?? null : null
+    return {
+      sys, idField, accessor: found,
+      table: found ? sys[found] as Table : null,
+      keys:  found ? keysOf(sys, found, idField) : null,
+    }
   }
 
   // The row as it stands, parked on `ctx.locals` — per call, so a nested call
@@ -261,8 +287,8 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
   const preImage: Hook = async function auditPreImage(ctx: ServiceContext): Promise<void> {
     if (!recordable(ctx) || ctx.id === undefined || ctx.id === null) return
     try {
-      const { table } = subjectTable(ctx)
-      const row = await table?.findUnique({ where: { id: ctx.id } })
+      const { table, keys } = subjectTable(ctx)
+      const row = table && keys ? await table.findUnique({ where: keys.byId(ctx.id) }) : null
       if (row) ctx.locals.auditBefore = row
     } catch {
       // The row is recorded with no diff.
@@ -278,7 +304,7 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
     const user   = ctx.user
 
     try {
-      const { sys, table, accessor } = subjectTable(ctx)
+      const { sys, table, accessor, keys, idField } = subjectTable(ctx)
       let diff:    Row | null = null
       let subject: Row | null = null
       const bulk = isBulk(ctx) && Array.isArray(result)
@@ -290,21 +316,30 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
           const set = (ctx.method === 'patch' || ctx.method === 'update') && accessor && marks
             ? setValues(ctx.data, columnsOf(sys, accessor), marks)
             : null
-          diff = bulkDiff(rows, app.services.get(ctx.service)?.idField ?? 'id', set)
-        } else if (table && accessor) {
+          diff = bulkDiff(rows, idField, set)
+        } else if (table && accessor && keys) {
           // The after side is RE-READ, not taken from the result: a service may
           // answer a projection, and a scoped read strips protected columns, so
           // a patch to an `@encrypted` value would diff as the column removed.
-          const id    = (result?.id ?? before?.id ?? ctx.id) as string | undefined
-          const after = ctx.method === 'remove' || id === undefined
+          // By the key the before side was read by: a custom method may answer
+          // a different row, or one of another model.
+          const named    = ctx.id !== undefined && ctx.id !== null
+          const where    = keys.byRow(before) ?? (named ? keys.byId(ctx.id) : keys.byRow(result))
+          const answered = !named || sameKey(keys.byRow(before), keys.byRow(result)) ? result : null
+          const after    = ctx.method === 'remove' || !where
             ? null
-            : await table.findUnique({ where: { id } }) ?? result ?? null
+            : await table.findUnique({ where }) ?? answered ?? null
           subject = after ?? before
           diff = diffRows(before, after, sys.$trailMarks?.(accessor) ?? {})
         }
       } catch {
         // The call is still recorded, without what it changed.
       }
+
+      // The row's own key, so one row is one subject whichever column a service
+      // is addressed by. A composite key has no one value.
+      const key       = keys?.primary.length === 1 ? keys.primary[0] : keys ? idField : 'id'
+      const subjectId = subject?.[key] ?? ctx.id ?? result?.[key] ?? 'unknown'
 
       // Inside a support episode the principal is the SUBJECT, so `user.id`
       // is who the write was made AS; the operator is the one who made it.
@@ -323,7 +358,7 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
           actorType:    acting ? actorKind(app.db, model, acting.type) : user ? (support ? 'support' : user.authMethod === 'apiKey' ? 'apiKey' : 'user') : 'system',
           action:       `${ctx.service}.${ctx.method}`,
           subjectType:  ctx.service,
-          subjectId:    bulk ? 'bulk' : String(result?.id ?? before?.id ?? ctx.id ?? 'unknown'),
+          subjectId:    bulk ? 'bulk' : String(subjectId),
           diff,
         },
       })

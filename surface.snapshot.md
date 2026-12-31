@@ -26,26 +26,26 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-40 package(s) · 5439 source file(s) read
-419 entry point(s), 44 imported by nothing outside their package, 15 emitted
-2161 value export(s), 787 reached by nothing outside, 235 emitted
-636 type export(s), 437 reached by nothing outside
+40 package(s) · 5450 source file(s) read
+419 entry point(s), 44 imported by nothing outside their package, 16 emitted
+2162 value export(s), 797 reached by nothing outside, 235 emitted
+638 type export(s), 437 reached by nothing outside
 ```
 
 | Package | Entries | Unimported | Values | Unreached | Emitted | Types | Unreached |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `mesa` | 34 | 4 | 406 | 143 | 105 | 0 | 0 |
 | `litestone` | 41 | 5 | 291 | 141 | 37 | 1 | 1 |
-| `junction` | 28 | 3 | 298 | 123 | 18 | 286 | 219 |
+| `junction` | 28 | 3 | 299 | 123 | 18 | 287 | 220 |
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
+| `site-kit` | 17 | 11 | 62 | 32 | 6 | 35 | 20 |
 | `toolbelt` | 98 | 1 | 366 | 42 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 35 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
-| `site-kit` | 17 | 11 | 62 | 22 | 6 | 34 | 22 |
 | `outpost` | 26 | 2 | 78 | 26 | 5 | 0 | 0 |
-| `claude` | 1 | 0 | 74 | 20 | 2 | 100 | 53 |
+| `claude` | 1 | 0 | 74 | 20 | 2 | 100 | 54 |
 | `map-kit` | 6 | 3 | 28 | 11 | 2 | 0 | 0 |
 | `conduit` | 5 | 1 | 32 | 11 | 0 | 64 | 34 |
 | `mcp` | 5 | 1 | 26 | 7 | 0 | 39 | 22 |
@@ -113,7 +113,7 @@ Every entry is imported and every name reached.
 
 **Emitted (2):** `LISTING_LIMIT` `SUMMARY_CAP`
 
-**Unreached types (53):** `ApiEvent` `AskArgvOptions` `AskRun` `AuthStatus` `ClaudeDoorOptions` `ClaudeJsonMcp` `ClaudeReply` `ClaudeRun` `ContentPart` `ContextFor` `ContextPart` `Decision` `DoctorFinding` `FetchUsageOptions` `FoundSession` `HookEntry` `HookHandler` `InstalledPlugin` `InstalledPlugins` `ItemKind` `ListedFile` `ListSessionsOptions` `MarketplaceManifest` `MarketplaceSource` `McpHealth` `McpHealthState` `McpProjectChoice` `McpScope` `McpTransport` `McpWhere` `MemoryFile` `MemoryKind` `ModelChoice` `ModelMeter` `OfferedPlugin` `PermissionMode` `PluginSource` `ProjectScan` `QuotaRead` `ReadMessagesOptions` `RunAskOptions` `ScanIssue` `ScannedHooks` `ScannedItem` `ScannedMarketplace` `ScannedPlugin` `ScanOptions` `SessionAgent` `SessionArgvOptions` `SessionMessage` `SessionOptions` `StreamLine` `ToolUse`
+**Unreached types (54):** `ApiEvent` `AskArgvOptions` `AskEvent` `AskRun` `AuthStatus` `ClaudeDoorOptions` `ClaudeJsonMcp` `ClaudeReply` `ClaudeRun` `ContentPart` `ContextFor` `ContextPart` `Decision` `DoctorFinding` `FetchUsageOptions` `FoundSession` `HookEntry` `HookHandler` `InstalledPlugin` `InstalledPlugins` `ItemKind` `ListedFile` `ListSessionsOptions` `MarketplaceManifest` `MarketplaceSource` `McpHealth` `McpHealthState` `McpProjectChoice` `McpScope` `McpTransport` `McpWhere` `MemoryFile` `MemoryKind` `ModelChoice` `ModelMeter` `OfferedPlugin` `PermissionMode` `PluginSource` `ProjectScan` `QuotaRead` `ReadMessagesOptions` `RunAskOptions` `ScanIssue` `ScannedHooks` `ScannedItem` `ScannedMarketplace` `ScannedPlugin` `ScanOptions` `SessionAgent` `SessionArgvOptions` `SessionMessage` `SessionOptions` `StreamLine` `ToolUse`
 
 ## `@frontierjs/cli`
 
@@ -277,7 +277,7 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/junction`
 
-`packages/junction` · 28 entry point(s) · 298 value, 286 type export(s)
+`packages/junction` · 28 entry point(s) · 299 value, 287 type export(s)
 
 **Entries imported by nothing outside (3):** `./cache` `./otlp` `./webhooks`
 
@@ -287,7 +287,7 @@ Every entry is imported and every name reached.
 
 **Emitted (18):** `allowedMethodNames` `appJsonSchema` `applyClaims` `assertContentId` `assertMailbox` `AUDIT_ACTOR_KINDS` `createSqliteWebhookStore` `describeShape` `describeStream` `fireDue` `generateOpenAPI` `heldClaims` `LOCAL_PART_MAX` `otlp` `serviceMethodNames` `SUBSCRIPTION_PATH` `toBulkFailure` `withoutRelations`
 
-**Unreached types (219):** `AIDoors` `AnnounceFn` `AnyMethod` `AppAI` `AppCache` `AppCommitments` `AppMail` `AppManifest` `AppMeta` `AppOptions` `AppOutbox` `AppScheduler` `AppWebhooks` `AroundHook` `AuditColumn` `AuditPluginOptions` `AuthChallenge` `AuthResult` `AuthServiceNames` `BackfillApi` `BackfillDefinition` `BackfillOptions` `BackfillPluginOptions` `BackfillRow` `BearerSource` `BridgeHook` `BulkFailure` `CacheDeclaration` `CacheStats` `CallContext` `CallError` `CallStartEvent` `CaptureMailer` `CaptureMailerOptions` `ChannelClaimsFn` `ChannelManifest` `ChunkResult` `CircuitBreakerOptions` `CombinedOrigins` `CommitmentAround` `CommitmentHook` `CommitmentHookContext` `CommitmentsApi` `CommitmentsPluginOptions` `CommitmentSweepResult` `CompiledSchema` `ConnectionEntry` `CorrelationIdOptions` `CorsOptions` `CredentialAnswer` `CredentialSource` `CsrfOptions` `CustomMethodGrade` `DeepPartial` `DeliverOptions` `DeliverResult` `DeliveryQuery` `DeliveryStatus` `DescribedResolver` `DevMailerOptions` `DevService` `DevtoolsOptions` `EmailVerified` `EnqueueOnOptions` `EnqueueOptions` `EnqueueRef` `EnvFieldSpec` `EnvOutput` `ErrorMapper` `EventEntry` `EventHandler` `ExportPluginOptions` `FieldDef` `FieldErrorBuilder` `FireDueOptions` `FireDueResult` `FireOutcome` `FirePayload` `FramedCall` `GateOp` `GradableUser` `GradedUrl` `HealthPluginOptions` `HealthResponse` `HelmetOptions` `HookManifest` `HookMap` `HookTelemetryEvent` `ICache` `IEventBus` `IWebhookStore` `JobFn` `JobsView` `JunctionCaravanConfig` `JunctionClientOptions` `JunctionMiddlewareConfig` `JunctionPluginsConfig` `KnownMethod` `KnownService` `ListResult` `LitestoneClientApi` `LitestoneJsonSchema` `LitestoneQueryEvent` `LitestoneServiceOptions` `LitestoneWriteEvent` `LoggerOptions` `LogLevel` `LogMailerOptions` `LogWriter` `ManifestPluginOptions` `MembershipClaimOptions` `MemoryCacheOptions` `MethodAnswer` `MethodContext` `MethodEntry` `MethodSelection` `MetricsApi` `MetricsPluginOptions` `MetricsResponse` `MintedGrant` `NoClaim` `OAuthConnection` `OpenAPIOptions` `OriginList` `OtlpOptions` `OtlpStats` `OutboxApi` `OutboxCounts` `OutboxPluginOptions` `OutboxRow` `PaginateResponse` `ParsedQuery` `PluginFn` `PresenceMember` `PrincipalClaims` `PrincipalDescription` `PrincipalRealm` `PrincipalSetting` `ProblemBody` `ProblemEntry` `PublicJson` `PublicText` `QueryDirectives` `RateLimitOptions` `RawRequest` `RawRouteCaller` `ReceivedWebhook` `ReceiveHandler` `ReceiveOutcome` `RecordError` `RecordOptions` `RecordResult` `RedeemContext` `RedeemOptions` `RegistrationPending` `RelayedCall` `ReplyReading` `RequestEntry` `RequestMeta` `ResendOptions` `ResolvedBearer` `ResolvedPipeline` `ResolvedTenancy` `ResourceOptions` `ResourceResult` `ResultKind` `RouteManifest` `ScalarOptions` `SchedulerStats` `SchemaOptions` `SearchHit` `SearchServiceOptions` `SeedTypeName` `SelfDescribedResolver` `SentMail` `ServiceContextLocals` `ServiceDefinitionValue` `ServiceEvent` `ServiceManifest` `ServiceMethod` `ServiceMethods` `ServiceResult` `ServiceSchemas` `ServiceScope` `SessionVerifier` `SignedRequestOptions` `SignInResult` `SingleResult` `SmtpMailerOptions` `SqliteCacheOptions` `SseEvent` `SseSendFn` `StubUser` `TelemetryEvent` `TenantRegistryLike` `TenantResolution` `TerminalRefusal` `TestApp` `TestAppOptions` `TestRequest` `TestResponse` `TetherBinding` `TokenStore` `TotpStatus` `TransportStats` `UnwrapOptions` `ValidationResult` `WebhookDelivery` `WebhookDeliveryResult` `WebhookManager` `WebhookOptions` `WebhookReceipt` `WebhookRegistration` `WebhookSubscription` `WindowResult` `WsContext` `WsHandlerSet` `WSMessage` `WsRouteOptions`
+**Unreached types (220):** `AIDoors` `AnnounceFn` `AnyMethod` `AppAI` `AppCache` `AppCommitments` `AppMail` `AppManifest` `AppMeta` `AppOptions` `AppOutbox` `AppScheduler` `AppWebhooks` `AroundHook` `AuditColumn` `AuditPluginOptions` `AuthChallenge` `AuthResult` `AuthServiceNames` `BackfillApi` `BackfillDefinition` `BackfillOptions` `BackfillPluginOptions` `BackfillRow` `BearerSource` `BridgeHook` `BulkFailure` `CacheDeclaration` `CacheStats` `CallContext` `CallError` `CallStartEvent` `CaptureMailer` `CaptureMailerOptions` `ChannelClaimsFn` `ChannelManifest` `ChunkResult` `CircuitBreakerOptions` `CombinedOrigins` `CommitmentAround` `CommitmentHook` `CommitmentHookContext` `CommitmentsApi` `CommitmentsPluginOptions` `CommitmentSweepResult` `CompiledSchema` `ConnectionEntry` `CorrelationIdOptions` `CorsOptions` `CredentialAnswer` `CredentialSource` `CsrfOptions` `CustomMethodGrade` `DeepPartial` `DeliverOptions` `DeliverResult` `DeliveryQuery` `DeliveryStatus` `DescribedResolver` `DevMailerOptions` `DevService` `DevtoolsOptions` `EmailVerified` `EnqueueOnOptions` `EnqueueOptions` `EnqueueRef` `EnvFieldSpec` `EnvOutput` `ErrorMapper` `EventEntry` `EventHandler` `ExportPluginOptions` `FieldDef` `FieldErrorBuilder` `FireDueOptions` `FireDueResult` `FireOutcome` `FirePayload` `FramedCall` `GateOp` `GradableUser` `GradedUrl` `HealthPluginOptions` `HealthResponse` `HelmetOptions` `HookManifest` `HookMap` `HookTelemetryEvent` `ICache` `IEventBus` `IWebhookStore` `JobFn` `JobsView` `JunctionCaravanConfig` `JunctionClientOptions` `JunctionMiddlewareConfig` `JunctionPluginsConfig` `KnownMethod` `KnownService` `ListResult` `LitestoneClientApi` `LitestoneJsonSchema` `LitestoneQueryEvent` `LitestoneServiceOptions` `LitestoneWriteEvent` `LoggerOptions` `LogLevel` `LogMailerOptions` `LogWriter` `ManifestPluginOptions` `MembershipClaimOptions` `MemoryCache` `MemoryCacheOptions` `MethodAnswer` `MethodContext` `MethodEntry` `MethodSelection` `MetricsApi` `MetricsPluginOptions` `MetricsResponse` `MintedGrant` `NoClaim` `OAuthConnection` `OpenAPIOptions` `OriginList` `OtlpOptions` `OtlpStats` `OutboxApi` `OutboxCounts` `OutboxPluginOptions` `OutboxRow` `PaginateResponse` `ParsedQuery` `PluginFn` `PresenceMember` `PrincipalClaims` `PrincipalDescription` `PrincipalRealm` `PrincipalSetting` `ProblemBody` `ProblemEntry` `PublicJson` `PublicText` `QueryDirectives` `RateLimitOptions` `RawRequest` `RawRouteCaller` `ReceivedWebhook` `ReceiveHandler` `ReceiveOutcome` `RecordError` `RecordOptions` `RecordResult` `RedeemContext` `RedeemOptions` `RegistrationPending` `RelayedCall` `ReplyReading` `RequestEntry` `RequestMeta` `ResendOptions` `ResolvedBearer` `ResolvedPipeline` `ResolvedTenancy` `ResourceOptions` `ResourceResult` `ResultKind` `RouteManifest` `ScalarOptions` `SchedulerStats` `SchemaOptions` `SearchHit` `SearchServiceOptions` `SeedTypeName` `SelfDescribedResolver` `SentMail` `ServiceContextLocals` `ServiceDefinitionValue` `ServiceEvent` `ServiceManifest` `ServiceMethod` `ServiceMethods` `ServiceResult` `ServiceSchemas` `ServiceScope` `SessionVerifier` `SignedRequestOptions` `SignInResult` `SingleResult` `SmtpMailerOptions` `SqliteCacheOptions` `SseEvent` `SseSendFn` `StubUser` `TelemetryEvent` `TenantRegistryLike` `TenantResolution` `TerminalRefusal` `TestApp` `TestAppOptions` `TestRequest` `TestResponse` `TetherBinding` `TokenStore` `TotpStatus` `TransportStats` `UnwrapOptions` `ValidationResult` `WebhookDelivery` `WebhookDeliveryResult` `WebhookManager` `WebhookOptions` `WebhookReceipt` `WebhookRegistration` `WebhookSubscription` `WindowResult` `WsContext` `WsHandlerSet` `WSMessage` `WsRouteOptions`
 
 ## `@frontierjs/lackey`
 
@@ -419,17 +419,19 @@ Every entry is imported and every name reached.
 
 ## `@frontierjs/site-kit`
 
-`packages/site-kit` · 17 entry point(s) · 62 value, 34 type export(s)
+`packages/site-kit` · 17 entry point(s) · 62 value, 35 type export(s)
 
-**Entries imported by nothing outside (11):** `./tel` `./fill-href` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./screens/*.mesa` `./server` `./server/cloudflare` `./server/docker`
+**Entries imported by nothing outside (11):** `./tel` `./fill-href` `./editable` `./status` `./check` `./check/schema/*` `./layouts/*.mesa` `./site/*.mesa` `./screens/*.mesa` `./server/cloudflare` `./server/docker`
+
+**Entries emitted (1):** `./collection`
 
 **Entries not source (2, not graded):** `./schema.lite` `./package.json`
 
-**Unreached values (22):** `boxImage` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `lockedKeysChanged` `makePage` `mergeRules` `photoOf` `progressOf` `redirectRules` `repoUrl` `siteCredential` `siteDrafts` `siteModels` `TRAILING_SLASH` `withSchema`
+**Unreached values (32):** `applyEdit` `applyPhoto` `arrangeCollection` `boxImage` `byOrder` `changeRefusal` `checkCloudflareToken` `checkRepository` `CloudflareUnreachable` `collectionOf` `defaultGitUsername` `dockerBox` `fillHref` `frontMatter` `healthFindings` `httpsRemote` `LOCKED_KEYS` `lockedKeysChanged` `makePage` `mediaFolder` `mergeRules` `pathRefusal` `photoName` `photoOf` `progressOf` `redirectRules` `repoUrl` `siteCredential` `siteModels` `svgRefusal` `TRAILING_SLASH` `withSchema`
 
 **Emitted (6):** `MARKER_FILE` `NOTES_KEY` `STATUS_KEY` `STATUS_PATH` `SVG_MAX_BYTES` `telHref`
 
-**Unreached types (22):** `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DockerBox` `DockerBoxOptions` `DraftWaiting` `GitLogin` `Previewed` `ReleaseEnd` `ReleaseOutcome` `RepositoryCheck` `SiteCloudflare` `SiteDb` `SiteDraftsOptions` `SiteDraftsPlugin` `SiteModels` `SiteModelsOptions` `SiteRole` `SiteRow` `SiteTable` `SystemSite`
+**Unreached types (20):** `AskFor` `BuildRequest` `BuildResult` `CloudflareCheck` `DockerBox` `DockerBoxOptions` `DraftWaiting` `GitCredential` `GitLogin` `GitSite` `Previewed` `ReleaseEnd` `RepositoryCheck` `SiteCloudflare` `SiteDb` `SiteDraftsOptions` `SiteModels` `SiteModelsOptions` `SiteRow` `SiteTable`
 
 ## `@frontierjs/testing`
 

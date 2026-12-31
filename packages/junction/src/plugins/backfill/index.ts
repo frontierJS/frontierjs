@@ -175,12 +175,16 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
         // what it just cost and stands down in proportion.
         await kick(app, def, await ensureRun(app, def), nextDelayMs(result.ms, def.duty))
       }, { queue })
+    },
 
+    // Not in boot(): a one-shot process boots too, and would queue chunks and
+    // write run rows it has no worker for.
+    async work(app: App): Promise<void> {
       // The rows are recorded either way: `autoStart: false` is *choose the
       // moment*, not *pretend this backfill does not exist* — `status()` has to
       // list it before anybody can start it.
       await sweep(app, { kick: autoStart })
-      timer = setInterval(() => { void sweep(app) }, intervalMs)
+      timer = setInterval(() => { void sweep(app, { kickPending: autoStart }) }, intervalMs)
       // A backfill is not a reason for the process to stay alive.
       if (timer.unref) timer.unref()
     },
@@ -212,6 +216,14 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
     })
   }
 
+  /** Whether the queue still holds this run's chunk, waiting for a retry or running. */
+  function chunkIsQueued(app: App, row: BackfillRow): boolean {
+    const jobs = ('jobs' in app ? app.jobs : undefined) as unknown as {
+      find?(id: string): { status: string } | null
+    } | undefined
+    const job = jobs?.find?.(chunkId(row.name, row.generation ?? 0, row.cursor))
+    return job?.status === 'pending' || job?.status === 'running'
+  }
 
   async function setStatus(app: App, def: BackfillDefinition, status: string): Promise<void> {
     await ensureRun(app, def)
@@ -236,7 +248,7 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
    * What it finds is a run whose chain broke — the queue exhausted its retries,
    * or the process died between a chunk finishing and the next dispatch.
    */
-  async function sweep(app: App, { kick: shouldKick = true } = {}): Promise<void> {
+  async function sweep(app: App, { kick: shouldKick = true, kickPending = true } = {}): Promise<void> {
     if (running) return
     running = true
     try {
@@ -249,6 +261,11 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
         if (row.status === 'done' || row.status === 'paused') continue
         const def = byName.get(row.name)
         if (!def || !shouldKick) continue
+        // Pending is a run nobody started, which `autoStart: false` leaves alone.
+        if (row.status === 'pending' && !kickPending) continue
+        // A chunk that threw is `failed` here while the queue still has retries
+        // for it. A restart then would run a second chain beside the first.
+        if (row.status === 'failed' && chunkIsQueued(app, row)) continue
         // A run the queue gave up on needs a NEW generation or its next chunk
         // is a no-op forever; a healthy one is kicked at the generation it has,
         // which dedupes against the chunk already queued.
@@ -259,7 +276,7 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
         if (seen[def.name]) continue
         const row = await ensureRun(app, def)
         seen[def.name] = { status: row.status, scanned: 0, filled: 0, lastChunkMs: null }
-        if (shouldKick) await kick(app, def, row, 0)
+        if (shouldKick && kickPending) await kick(app, def, row, 0)
       }
       stats = seen
     } catch (err) {

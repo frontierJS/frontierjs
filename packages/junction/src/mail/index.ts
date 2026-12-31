@@ -163,12 +163,25 @@ export class MailBuilder {
       throw new Error('Mail: subject is required')
     if (!this._msg.html && !this._msg.text)
       throw new Error('Mail: html or text body is required')
-    return this._msg
+    // A copy: a builder reused per recipient otherwise rewrites the message an
+    // earlier send is still holding, and everyone is mailed the last address.
+    return copyMessage(this._msg)
   }
 
   async send(mailer: IMail): Promise<SendResult> {
     return mailer.send(this.build())
   }
+}
+
+function copyMessage(msg: MailMessage): MailMessage {
+  const list = <T>(v: T | T[]): T | T[] => Array.isArray(v) ? [...v] : v
+  const copy: MailMessage = { ...msg, to: list(msg.to) }
+  if (msg.cc)          copy.cc          = list(msg.cc)
+  if (msg.bcc)         copy.bcc         = list(msg.bcc)
+  if (msg.headers)     copy.headers     = { ...msg.headers }
+  if (msg.tags)        copy.tags        = { ...msg.tags }
+  if (msg.attachments) copy.attachments = msg.attachments.map(a => ({ ...a }))
+  return copy
 }
 
 // ─── Resend adapter ───────────────────────────────────────────────────────
@@ -423,8 +436,8 @@ import { warnEffectInDrain } from '../core/context.ts'
 
 /**
  * What no mailer may be handed, whichever one `mail()` wraps: an address that
- * is not one, a line break in a subject, a bad content id, an inline image with
- * no HTML to draw it. A mailer an app wrote (a stub, a capture double, a
+ * is not one, a line break in a subject, header, attachment filename or type, a
+ * bad content id, an inline image with no HTML to draw it. A mailer an app wrote (a stub, a capture double, a
  * connector's adapter) graded none of these, and a CRLF in a `cc` is a header
  * of the sender's choosing once the provider writes the message out.
  *
@@ -433,8 +446,8 @@ import { warnEffectInDrain } from '../core/context.ts'
  */
 function assertMessageAcceptable(msg: MailMessage): void {
   assertMessageAddresses(msg)
+  assertMessageHeaders(msg)
   const inline = (msg.attachments ?? []).filter(a => a.cid !== undefined)
-  for (const a of inline) assertContentId(a.cid!)
   if (inline.length && !msg.html)
     throw new SmtpError('Mail: an inline attachment (cid) needs an html body to draw it — a plain-text body has nowhere to put an image')
 }

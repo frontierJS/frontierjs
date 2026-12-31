@@ -312,11 +312,14 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
   const isLink      = !!opts.from.cookieName
 
   const keyFor = (ctx: ServiceContext | undefined): string => {
-    if (typeof opts.key !== 'function') return opts.key
-    if (!ctx) throw new Error(
+    if (typeof opts.key === 'function' && !ctx) throw new Error(
       `bearerClaim: \`key\` is a function and there is no call in progress to hand it. ` +
       `Mint inside a service method, or pass the key as a string.`)
-    return opts.key(ctx)
+    const key = typeof opts.key === 'function' ? opts.key(ctx as ServiceContext) : opts.key
+    if (typeof key !== 'string' || !key) throw new Error(
+      `bearerClaim: \`key\` is the secret the stored digest is keyed on, and there is no default. ` +
+      `An unkeyed digest can be attacked offline the moment the column leaks.`)
+    return key
   }
   // `$setAuth(null)` first: `$setAuth(u).asSystem()` keeps `u` (`FJS-519`),
   // and under row tenancy `u`'s tenant claim still filters the lookup — so a
@@ -364,23 +367,19 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       `\`model PortalLink\` is \`portalLink\`.`,
     )
 
-    const key = typeof opts.key === 'function' ? opts.key(ctx) : opts.key
-    if (typeof key !== 'string' || !key) throw new Error(
-      `bearerClaim: \`key\` is the secret the stored digest is keyed on, and there is no default. ` +
-      `An unkeyed digest can be attacked offline the moment the column leaks.`)
+    const key = keyFor(ctx)
 
     // The digest is what the column holds, so the token is never in a query,
     // a log line or an error — and a caller cannot present a digest they read
     // somewhere, because the purpose and the key are not theirs to reproduce.
     const digest = await fingerprint(token, { key, purpose })
 
-    // A dotted claim column ('page.workspaceId') is read through the relation,
-    // so a grant on a child of a scoped model needs no copy of its parent's scope.
-    const relations = [...new Set(Object.values(opts.claims).filter(c => c.includes('.')).map(c => c.split('.')[0]))]
+
+    const include = includeFor(Object.values(opts.claims))
 
     const row = await table.findFirst({
       where: { [opts.column]: digest },
-      ...(relations.length ? { include: Object.fromEntries(relations.map(r => [r, true])) } : {}),
+      ...(include ? { include } : {}),
     }) as Record<string, unknown> | null
 
     // A token that was PRESENTED and does not work is refused, not answered as
@@ -502,24 +501,33 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
       const table = systemTable(db)
       if (typeof table?.findFirst !== 'function') throw new Error(
         `bearerClaim: no accessor '${opts.model}' on the client handed to redeem().`)
-      // The key function reads the tenant off the request, and a raw route's
-      // context carries the same headers a call's does.
-      const key   = keyFor(ctx as unknown as ServiceContext)
+      // The key function is written against a call's context, where the
+      // headers are under `caller`; a raw route carries them flat.
+      const raw     = ctx as unknown as { ip?: string; headers?: Record<string, string> }
+      const headers = raw.headers ?? {}
+      const key     = keyFor(Object.create(raw, {
+        caller: { value: { ip: raw.ip, userAgent: headers['user-agent'], headers } },
+      }) as ServiceContext)
       const clock = (db as { $now?: () => Date } | undefined)?.$now ?? (() => new Date())
       const factor = ro.where?.(Object.fromEntries(
         Object.entries(ctx.body as Record<string, unknown>).filter(([, v]) => typeof v === 'string'),
       ) as Record<string, string>) ?? {}
-      const row   = await table.findFirst({ where: { ...factor, [opts.column]: await fingerprint(token, { key, purpose: linkPurpose }) } }) as Record<string, unknown> | null
+      const presented = await fingerprint(token, { key, purpose: linkPurpose })
+      const row   = await table.findFirst({ where: { ...factor, [opts.column]: presented } }) as Record<string, unknown> | null
       // One sentence for forged, expired, revoked and already redeemed, the
       // resolver's own (`FJS-D696`).
-      if (!row || !isLive(row, clock)) throw new Unauthorized('This link does not work. It may have expired or been withdrawn.')
+      const dead = 'This link does not work. It may have expired or been withdrawn.'
+      if (!row || !isLive(row, clock)) throw new Unauthorized(dead)
 
       const fresh = mintToken()
-      await table.update({
-        where: { id: row.id },
+      // The write names the link's digest, so of two posts that both read the
+      // row only one replaces it and the other changes nothing.
+      const { count } = await table.updateMany({
+        where: { id: row.id, [opts.column]: presented },
         data:  { [opts.column]: await fingerprint(fresh, { key, purpose }),
                  ...('lastUsedAt' in row ? { lastUsedAt: clock().toISOString() } : {}) },
-      })
+      }) as { count: number }
+      if (count < 1) throw new Unauthorized(dead)
 
       const maxAge = ro.maxAge ?? (row.expiresAt != null
         ? Math.max(0, Math.floor((new Date(row.expiresAt as string).getTime() - clock().getTime()) / 1000))
@@ -579,6 +587,27 @@ export function bearerClaim(opts: BearerClaimOptions): BearerResolver {
   described.spend        = spend
 
   return described
+}
+
+/**
+ * The include a set of claim columns needs. A dotted column ('page.workspaceId')
+ * is read through its relations, so a grant on a child of a scoped model needs
+ * no copy of its parent's scope.
+ */
+function includeFor(columns: string[]): Record<string, unknown> | null {
+  type Tree = Map<string, Tree>
+  const tree: Tree = new Map()
+  for (const column of columns) {
+    let at = tree
+    for (const relation of column.split('.').slice(0, -1)) {
+      const next: Tree = at.get(relation) ?? new Map()
+      at.set(relation, next)
+      at = next
+    }
+  }
+  const shape = (node: Tree): Record<string, unknown> => Object.fromEntries(
+    [...node].map(([name, below]) => [name, below.size ? { include: shape(below) } : true]))
+  return tree.size ? shape(tree) : null
 }
 
 /**

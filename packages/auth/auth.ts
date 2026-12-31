@@ -6,7 +6,7 @@
 // Never sends email — that is the caller's job via the onX callbacks in opts.
 
 import type { IAuth, SignInOrigin, LoginResult, ProofResult, EmailVerificationResult, SessionContext, CreateUserInput, ApiKeyOptions, AuthSessionInfo, ApiKeyInfo } from '@frontierjs/junction'
-import { parseTtl } from '@frontierjs/junction'
+import { parseTtl, parseTtlOrNull } from '@frontierjs/junction'
 import { authModelOf } from '@frontierjs/litestone'
 import { modelToAccessor } from '@frontierjs/litestone/ddl'
 import {
@@ -125,7 +125,7 @@ export function createLitestoneAuth(
     onMagicLinkRequested,
   } = opts
 
-  // `parseTtl` reads a spelling it does not know as seconds, so it is refused here.
+  // `parseTtl` takes a bare number as seconds and a zero or negative one, so both are refused here.
   for (const [name, ttl] of Object.entries({
     sessionTtl, supportTtl, accessTokenTtl, refreshTokenTtl, reauthenticationWindow, passwordResetTtl,
     emailVerificationTtl, invitationTtl, loginChallengeTtl, oauthFlowTtl, oauthLinkTtl, magicLinkTtl,
@@ -1573,11 +1573,11 @@ export function createLitestoneAuth(
 
       // The app may ask for less than the ceiling and never for more. A
       // requested ttl is a preference; the cap is the rule, and a ttl that is
-      // not a finite positive duration is the cap too — `parseTtl` of twenty
+      // not a finite positive duration is the cap too — one of twenty
       // digits is a number a Date cannot hold, and its toISOString is a 500.
       const now  = sys.$now()
       const cap  = new Date(expiresAt(supportTtl, now))
-      const ms   = ttl && !Number.isNaN(parseInt(ttl, 10)) ? parseTtl(ttl) : NaN
+      const ms   = (ttl && parseTtlOrNull(ttl)) || NaN
       const want = Number.isFinite(ms) && ms > 0 ? new Date(now.getTime() + ms) : cap
       const endsAt = (Number.isNaN(want.getTime()) || want > cap ? cap : want).toISOString()
 

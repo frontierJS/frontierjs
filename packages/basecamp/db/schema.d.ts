@@ -3784,6 +3784,7 @@ export interface Variable {
   /** @encrypted */
   secretValue?: string | null
   revision: number
+  notes?: string | null
   /** @version */
   version: number
   createdAt: string
@@ -3803,6 +3804,7 @@ export interface VariableCreate {
   value?: string | null
   secretValue?: string | null
   versions?: __HasManyWrite<VariableVersionWhere, __OmitEach<VariableVersionCreate, 'variableId'>, VariableVersionUpdate>
+  notes?: string | null
 }
 
 export interface VariableUpdate {
@@ -3817,6 +3819,7 @@ export interface VariableUpdate {
   value?: string | null
   secretValue?: string | null
   versions?: __HasManyWrite<VariableVersionWhere, __OmitEach<VariableVersionCreate, 'variableId'>, VariableVersionUpdate>
+  notes?: string | null
   version: number
 }
 
@@ -3837,6 +3840,7 @@ export interface VariableWhere extends WhereBase {
   secretValue?: string | WhereOp<string> | null
   revision?: number | WhereOp<number> | null
   versions?: { some?: VariableVersionWhere; every?: VariableVersionWhere; none?: VariableVersionWhere }
+  notes?: string | WhereOp<string> | null
   version?: number | WhereOp<number> | null
   createdAt?: string | Date | WhereOp<string | Date> | null
   updatedAt?: string | Date | WhereOp<string | Date> | null

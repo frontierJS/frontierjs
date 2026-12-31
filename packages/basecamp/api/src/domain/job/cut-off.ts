@@ -4,22 +4,21 @@
 // the handler would have written is written: the row a screen reads stays in
 // progress for good. A release has its own sweep (`sweepStuckReleases`), and a
 // backup, a drill, a copy and an ask are each re-read past a bound of their own
-// or replaced by the next fire. These three had only the replay.
+// or replaced by the next fire. A site's preview is settled by site-kit, which
+// owns it. These two had only the replay.
 
 import type { App } from '@frontierjs/junction'
 import { announce } from '../../core/channels.ts'
-import { markPreview, previewStatuses } from '../site/site-preview.ts'
 
 const CUT_OFF = 'interrupted — Basecamp stopped before this finished'
 
-type DeadJob = { finished_at: number | null, data: Record<string, any> }
+type DeadJob = { data: Record<string, any> }
 
 /** Settle every row a dead job left in progress, through the system client the job holds. Answers what it settled, for the log. */
 export async function settleCutOffRuns(app: App, sys: any): Promise<string[]> {
   return [
     ...await settlePatches(app, sys),
     ...await settleProvisions(app, sys),
-    ...settlePreviews(app),
   ]
 }
 
@@ -67,20 +66,7 @@ async function settleProvisions(app: App, sys: any): Promise<string[]> {
   return settled
 }
 
-function settlePreviews(app: App): string[] {
-  const settled = []
-  for (const { data, finished_at } of deadJobs(app, 'site:preview')) {
-    const status = previewStatuses(data.appId)[data.draft]
-    if (status?.state !== 'queued' && status?.state !== 'building') continue
-    // A save since then queued a build of its own, and that one is not dead.
-    if (Date.parse(status.at) > (finished_at ?? 0)) continue
-    markPreview(data.appId, data.draft, { state: 'failed', error: CUT_OFF })
-    settled.push(`preview of ${data.appId} ${data.draft}`)
-  }
-  return settled
-}
-
 function deadJobs(app: App, name: string): DeadJob[] {
-  const dead = (app as any).jobs.list({ status: 'dead', limit: 10_000 }) as Array<{ name: string, data: string, finished_at: number | null }>
-  return dead.filter(j => j.name === name).map(j => ({ finished_at: j.finished_at, data: JSON.parse(j.data) }))
+  const dead = (app as any).jobs.list({ status: 'dead', limit: 10_000 }) as Array<{ name: string, data: string }>
+  return dead.filter(j => j.name === name).map(j => ({ data: JSON.parse(j.data) }))
 }

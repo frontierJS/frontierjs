@@ -161,6 +161,11 @@ Links are quoted wikilinks by file name (`"[[ssh-keys]]"`).
   - **A** — Only Clerk, through tools that exist inside its run.
   - **B** — Any session, through a `workbench` CLI built like `bcamp`.
   - **C** — Drafts only; the owner presses send.
+- ~~**Q20 — How Clerk stores something when the owner asks it to in the chat.**~~ **Answered 2026-12-31 (`FJS-D2669`): A — The chat writes the draft itself, and the owner's Save under the answer commits it.**
+  - **A** — The chat writes the draft itself, and the owner's Save under the answer commits it.
+  - **B** — The chat starts a second run, as Keep this does, and the owner reviews that.
+  - **C** — The chat writes and commits, with no Save.
+  - **Recommend A** — the run that offered a page knows its name and text, so "store that" is one step, and the commit stays the owner's yes, which is what keeps a poisoned source out of the wiki.
 
 ---
 
@@ -289,3 +294,17 @@ through the `workbench` CLI to the connector's sink.
 - [x] 9.5 The `workbench` CLI, over `/mcp` with only the chat's tools offered: find people and rooms, read a room or thread, search, and send, which prints who it goes to and does nothing without `--yes`
 - [ ] 9.6 The `workbench` skill in `~/.claude/skills`, and its key on this machine
   - The skill and the command are installed; the owner mints the key: `bun run --silent cli:key | workbench login --api-key -` in `packages/workbench`. It opens the whole API for a year, accepted because the API is on loopback and any program running as the owner can already read `WORKBENCH_KEY`
+
+
+### Phase 10 — Clerk does what it is asked
+
+Goal: a message that asks for something gets it done in the same chat, with one yes where a yes is needed (`Q20`).
+Done when: `verify:clerk` stores a page from a message, changes it with a second, saves it as one commit, discards
+another, and allows a folder from a card.
+
+- [x] 10.1 "Store that" writes a draft the chat holds as the one proposal; Save and Discard sit under the answer, and a second message changes the same draft
+- [x] 10.2 A read outside the given folders is a card for that folder, and Allow adds it to Folders; the system's own folders, hidden ones and the home folder are never offered
+- [x] 10.3 The links in a message are opened by the API, and the run has WebSearch but no fetch of its own
+- [x] 10.4 Commands that only print the machine's specs run with no card
+  - Run on real `claude` over a clone, 2026-12-31: the specs question, then "yes store that as this-machine file", left `wiki/this-machine.md` and its `index.md` line as a draft; a pasted link was opened and checked by search
+- [ ] 10.5 The owner uses it for a day and says what still gets in the way

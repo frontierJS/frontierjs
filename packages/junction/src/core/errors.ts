@@ -322,7 +322,9 @@ function adopt(fe: FrameworkError, original: unknown, mapped = false): Framework
     const listed = (original as Error & { errors?: unknown }).errors
     if (Array.isArray(listed) && listed.length && listed.every(isIssue)) {
       if (!fe.errors.length) fe.errors = original.name === 'ValidationError' ? listed.map(asQueryIssue) : [...listed]
-    } else if (fe.data == null && listed != null) {
+    } else if (fe.data == null && listed != null && (fe.status !== 500 || isDevelopmentEnv())) {
+      // Nothing declared this list for a client: an AggregateError's members
+      // carry addresses and SQL.
       fe.data = listed
     }
     // An error class that sets `data` declares a payload for the client:

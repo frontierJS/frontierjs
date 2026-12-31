@@ -20,6 +20,7 @@
 // tmux hands the shell TERM=screen, eight colors. Without tmux the shell dies
 // with its socket.
 
+import { statSync }                    from 'node:fs'
 import type { WsContext, WsHandlerSet } from '../transport/types.ts'
 import type { WsRouteOptions }          from '../transport/http.ts'
 
@@ -58,7 +59,7 @@ export interface TerminalOptions {
 
 interface AppWs { ws(path: string, handlers: WsHandlerSet, opts?: WsRouteOptions): unknown }
 
-type Pty = ReturnType<typeof Bun.spawn> & { terminal?: { write(d: string): void, resize(c: number, r: number): void } }
+type Pty = ReturnType<typeof Bun.spawn> & { terminal?: { write(d: string): void, resize(c: number, r: number): void, close(): void } }
 
 const DEFAULT_SOCKET = 'frontier'
 
@@ -70,8 +71,21 @@ function clamp(n: unknown, lo: number, hi: number, fallback: number) {
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback
 }
 
-// tmux refuses `.` and `:` in a session name.
-const safe = (session: string) => session.replace(/[^A-Za-z0-9_-]/g, '_')
+// tmux refuses `.` and `:` in a session name. A name that had anything replaced
+// carries a digest of the original after a `+`, which no untouched name can
+// hold: without it `a.b` and `a_b` are one shell, and one caller reads another's.
+function safe(session: string): string {
+  const clean = session.replace(/[^A-Za-z0-9_-]/g, '_')
+  if (clean === session) return session
+  const digest = new Bun.CryptoHasher('sha256').update(session).digest('hex').slice(0, 16)
+  return `${clean}+${digest}`
+}
+
+// tmux expands formats in `new-session -c`, so a folder named `#(cmd)` runs it.
+const literal = (path: string) => path.replaceAll('#', '##')
+
+// A close reason holds 123 bytes; streaming mode drops a character cut in half.
+const closeReason = (why: string) => new TextDecoder().decode(Buffer.from(why).subarray(0, 120), { stream: true })
 
 // A bare `-t name` also matches any session the name is a prefix of. A command
 // that takes a window or a pane needs the trailing `:` to read it as a session.
@@ -110,7 +124,7 @@ export function shellArgv(socket: string, session: string, cwd: string, extra: s
   const tmux = Bun.which('tmux')
   if (!tmux) return [process.env.SHELL || '/bin/bash', '-l']
   return [...setup(tmux, socket), ...extra.flatMap((cmd) => [...cmd, ';']),
-          'new-session', '-A', '-s', safe(session), '-c', cwd]
+          'new-session', '-A', '-s', safe(session), '-c', literal(cwd)]
 }
 
 // One word of a tmux command file: nothing in it is expanded, split or run.
@@ -152,7 +166,7 @@ function createSession(tmux: string, { socket, session, cwd, extra, env, cols, r
   const script = [
     ...[...names].map((name) => `set-environment -g -u ${word(name)}`),
     ...extra.map((cmd) => cmd.map(word).join(' ')),
-    ['new-session', '-d', '-s', safe(session), '-x', String(cols), '-y', String(rows), '-c', word(cwd),
+    ['new-session', '-d', '-s', safe(session), '-x', String(cols), '-y', String(rows), '-c', word(literal(cwd)),
       ...own.flatMap(([name, value]) => ['-e', word(`${name}=${value}`)])].join(' '),
   ].join('\n') + '\n'
   const made = run([...setup(tmux, socket), 'source-file', '-'], Buffer.from(script))
@@ -177,30 +191,35 @@ export function terminalSocket(app: AppWs, path: string, opts: TerminalOptions):
     async open(ctx) {
       const no = await refuse.open?.(ctx)
       if (no) return ctx.close(no.code, no.reason)
-      const cwd = opts.cwd(ctx)
-      // A UTF-8 character split across two reads must not become two U+FFFDs.
-      const decoder = new TextDecoder()
-      const session = opts.session(ctx)
-      const env = { ...opts.env(ctx), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-      const cols = clampCols(ctx.query.cols)
-      const rows = clampRows(ctx.query.rows)
-      const tmux = Bun.which('tmux')
-      if (tmux) {
-        const failed = createSession(tmux, { socket, session, cwd, env, cols, rows, extra: opts.tmux ?? [] })
-        // A close reason holds 123 bytes.
-        if (failed) return ctx.close(1011, failed.slice(0, 120))
+      // A throw here leaves a socket open with no shell and nothing said.
+      try {
+        const cwd = opts.cwd(ctx)
+        if (!statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`no folder at ${cwd}`)
+        // A UTF-8 character split across two reads must not become two U+FFFDs.
+        const decoder = new TextDecoder()
+        const session = opts.session(ctx)
+        const env = { ...opts.env(ctx), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+        const cols = clampCols(ctx.query.cols)
+        const rows = clampRows(ctx.query.rows)
+        const tmux = Bun.which('tmux')
+        if (tmux) {
+          const failed = createSession(tmux, { socket, session, cwd, env, cols, rows, extra: opts.tmux ?? [] })
+          if (failed) return ctx.close(1011, closeReason(failed))
+        }
+        const proc = Bun.spawn(shellArgv(socket, session, cwd, opts.tmux), {
+          cwd,
+          env,
+          terminal: {
+            cols,
+            rows,
+            data(_t: unknown, bytes: Uint8Array) { ctx.send(decoder.decode(bytes, { stream: true })) },
+          },
+        } as Parameters<typeof Bun.spawn>[1]) as Pty
+        ctx.locals.proc = proc
+        proc.exited.then(code => ctx.close(1000, `exited ${code}`))
+      } catch (err) {
+        ctx.close(1011, closeReason(`could not start the shell: ${err instanceof Error ? err.message : err}`))
       }
-      const proc = Bun.spawn(shellArgv(socket, session, cwd, opts.tmux), {
-        cwd,
-        env,
-        terminal: {
-          cols,
-          rows,
-          data(_t: unknown, bytes: Uint8Array) { ctx.send(decoder.decode(bytes, { stream: true })) },
-        },
-      } as Parameters<typeof Bun.spawn>[1]) as Pty
-      ctx.locals.proc = proc
-      proc.exited.then(code => ctx.close(1000, `exited ${code}`))
     },
 
     message(ctx, msg) {
@@ -215,7 +234,10 @@ export function terminalSocket(app: AppWs, path: string, opts: TerminalOptions):
 
     close(ctx) {
       // tmux: the client goes and the session stays for the next socket.
-      ;(ctx.locals.proc as Pty | undefined)?.kill()
+      // SIGHUP, because an interactive bash (no tmux) ignores SIGTERM.
+      const proc = ctx.locals.proc as Pty | undefined
+      proc?.kill('SIGHUP')
+      proc?.terminal?.close()
     },
   }
 

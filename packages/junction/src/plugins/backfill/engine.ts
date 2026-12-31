@@ -189,6 +189,7 @@ const EVERY_ROW = { withDeleted: true, withTemplates: true, withExpired: true } 
 interface Table {
   findFirst(args:  { where: Record<string, unknown> }): Promise<Record<string, unknown> | null>
   findMany(args:   { where?: Record<string, unknown>; orderBy?: Record<string, unknown>; limit?: number; withDeleted?: boolean; withTemplates?: boolean; withExpired?: boolean }): Promise<Array<Record<string, unknown>>>
+  count(args:      { where: Record<string, unknown>; withDeleted?: boolean; withTemplates?: boolean; withExpired?: boolean }): Promise<number>
   createMany(args: { data: Array<Record<string, unknown>>; announce?: string }): Promise<{ count: number }>
   updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown>; announce?: string; withDeleted?: boolean; withTemplates?: boolean; withExpired?: boolean }): Promise<{ count: number }>
 }
@@ -204,6 +205,9 @@ interface Table {
  * application's stream.
  */
 const SILENT = { announce: 'none' } as const
+
+/** The run row, unless an operator paused it. Every status a chunk writes uses this. */
+const unlessPaused = (def: BackfillDefinition) => ({ name: def.name, status: { not: 'paused' } })
 
 const tableOf = (db: BackfillClient, accessor: string): Table =>
   (db.asSystem() as unknown as Record<string, Table>)[accessor]
@@ -332,7 +336,7 @@ export interface ChunkResult {
   ms:        number
   /** The position to resume from, already recorded on the row. */
   cursor:    string | null
-  /** Set when the run is `paused`: nothing was scanned and nothing is owed. */
+  /** Set when the run is `paused`, before this chunk or while it ran: no next chunk is due. */
   paused?:   boolean
 }
 
@@ -368,7 +372,7 @@ export async function runChunk(app: App, def: BackfillDefinition): Promise<Chunk
   const started = Date.now()
 
   if (row.status !== 'running')
-    await runs.updateMany({ where: { name: def.name }, data: { status: 'running', startedAt: row.startedAt ?? new Date() }, ...SILENT })
+    await runs.updateMany({ where: unlessPaused(def), data: { status: 'running', startedAt: row.startedAt ?? new Date() }, ...SILENT })
 
   const rows = await table.findMany({
     where:   { ...owed, ...(after == null ? {} : { [id.field]: { gt: after } }) },
@@ -388,6 +392,9 @@ export async function runChunk(app: App, def: BackfillDefinition): Promise<Chunk
     scanned++
     const value = await def.fill(r as Record<string, unknown>)
     if (value === undefined) continue
+    // Null over null fills nothing, and counted as filled the row would read as
+    // one that became owed again.
+    if (value === null && !def.where) continue
     const key = JSON.stringify(value) ?? 'undefined'
     const g   = groups.get(key) ?? { value, ids: [] }
     g.ids.push(r[id.field])
@@ -412,22 +419,44 @@ export async function runChunk(app: App, def: BackfillDefinition): Promise<Chunk
   // still behind us, and a cursor that only moved past writes would re-read it
   // on every chunk for the rest of the run.
   const cursor = rows.length ? String(rows[rows.length - 1][id.field]) : row.cursor
-  const done   = rows.length < def.chunkSize
+  const ended  = rows.length < def.chunkSize
+  const total  = { scanned: row.scanned + scanned, filled: row.filled + filled }
+
+  // A row can become owed BEHIND the cursor, and a contract on the column fails
+  // on it. More owed there than were ever declined means one did, so the run
+  // goes round again. Under a new generation, because the first chunk's queue id
+  // is taken for all time.
+  //
+  // Never under a stated `where`: a row its own fill leaves matching is owed
+  // again the moment it is written, and the run would walk the table for ever.
+  const behind = ended && cursor != null && !def.where
+    ? await table.count({ where: { AND: [owed, { [id.field]: { lte: decodeCursor(cursor, id) } }] }, ...EVERY_ROW })
+    : 0
+  const again  = behind > total.scanned - total.filled
+  const next   = again ? null : cursor
 
   await runs.updateMany({
     where: { name: def.name },
     ...SILENT,
     data: {
-      cursor,
-      scanned:     row.scanned + scanned,
-      filled:      row.filled  + filled,
+      ...total,
+      cursor:      next,
       lastChunkMs: ms,
-      status:      done ? 'done' : 'running',
-      ...(done ? { finishedAt: new Date() } : {}),
+      ...(again ? { generation: (row.generation ?? 0) + 1 } : {}),
     },
   })
 
-  return { done, scanned, filled, ms, cursor }
+  // The position is recorded whatever happened; the status only where nobody
+  // paused the run while this chunk was filling.
+  const done = ended && !again
+  const { count } = await runs.updateMany({
+    where: unlessPaused(def),
+    ...SILENT,
+    data: done ? { status: 'done', finishedAt: new Date() } : { status: 'running' },
+  })
+  if (count === 0) return { done: false, paused: true, scanned, filled, ms, cursor: next }
+
+  return { done, scanned, filled, ms, cursor: next }
 }
 
 /** Record a chunk that threw. The queue's own ladder decides whether to retry. */
@@ -436,9 +465,10 @@ export async function recordFailure(app: App, def: BackfillDefinition, err: unkn
   const row  = await ensureRun(app, def)
   await runs.updateMany({
     where: { name: def.name },
-    data:  { status: 'failed', attempts: row.attempts + 1, lastError: (err as Error)?.message ?? String(err) },
+    data:  { attempts: row.attempts + 1, lastError: (err as Error)?.message ?? String(err) },
     ...SILENT,
   })
+  await runs.updateMany({ where: unlessPaused(def), data: { status: 'failed' }, ...SILENT })
 }
 
 // ─── The chunk id ────────────────────────────────────────────────────────────

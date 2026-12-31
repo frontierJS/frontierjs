@@ -298,6 +298,10 @@ what they mean in any app.
     (`await-address.ts`), so a builder never does.
   - `sites.ts` is `Sites`, the contract an app implements over its own rows.
     Every service method starts at `Sites.open`; nothing here reads an app's tables.
+    So the methods are graded VISITOR, anyone signed in, and a caller `open`
+    answers for needs no other standing in the app. `cloudflare` is a function,
+    asked once a build: every call an editor makes reads the site, and Basecamp
+    has to ask Cloudflare for the account.
   - `site-models.ts` is `siteModels()`, `Sites` over the two models `db/site.lite`
     ships (`./schema.lite`, copied into an app by `fli site-kit:install`). A site
     is read and a release queued on the caller's own client; what a run reports
@@ -330,8 +334,7 @@ what they mean in any app.
     Tests script Claude through `test/server/claude.ts`.
   - **Nothing in the suite tells whether an ask's edits are good.** A change to
     the words in `ask-prompt.ts`, the tools or the model owes the hand-run asks
-    (`IDEAS/ask-on-the-api.md` 2.5). Basecamp's own ask says
-    `cli/core/edit-prompt.js`'s words, for Claude Code's tools, until it moves here.
+    (`IDEAS/ask-on-the-api.md` 2.5).
 - `screens/` — the two pages an app mounts over `server/`, exported as
   `@frontierjs/site-kit/screens/<Name>.mesa`: `SiteScreen` (a site's status,
   drafts, publish, history) and `EditorSignIn` (where the preview's Edit opens).

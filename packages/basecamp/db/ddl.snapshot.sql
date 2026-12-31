@@ -1174,6 +1174,7 @@ CREATE TABLE IF NOT EXISTS "variable" (
   "value" TEXT,
   "secretValue" TEXT,
   "revision" INTEGER NOT NULL DEFAULT 1,
+  "notes" TEXT,
   "version" INTEGER NOT NULL DEFAULT 1,
   "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "updatedAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

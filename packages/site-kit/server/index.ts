@@ -8,7 +8,7 @@ export type {
   AskFor, Builder, BuildRequest, BuildResult, DraftWaiting, Previewed, Published, SiteDraftsOptions,
 } from './engine.ts'
 export type {
-  Caller, Person, Release, ReleaseEnd, ReleaseOutcome, Releases, Site, SiteCloudflare, SiteRole, Sites, SystemSite,
+  Caller, EditorKey, Person, Release, ReleaseEnd, ReleaseOutcome, Releases, Site, SiteCloudflare, SiteRole, Sites, SystemSite,
 } from './sites.ts'
 
 export { siteCredential, siteModels } from './site-models.ts'

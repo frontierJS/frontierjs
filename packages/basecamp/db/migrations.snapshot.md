@@ -36,3 +36,4 @@ Every migration a database may have applied, with the checksum `migrate apply` r
 | `migrations/main/20261221205116_bound_checks.sql` | `6a98704ac21e5a2e` |
 | `migrations/main/20261223000938_restrict_locked_child.sql` | `afa0234ac64a2acf` |
 | `migrations/main/20261229202333_server_destroy_failed.sql` | `ff9551804f33b6c4` |
+| `migrations/main/20261231173231_variable_notes.sql` | `55001a89d15a72be` |
