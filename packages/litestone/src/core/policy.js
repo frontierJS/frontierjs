@@ -1651,6 +1651,36 @@ function walkReads(modelName, ctx, op) {
   return { reach, columns }
 }
 
+// ─── What a removal takes with it ────────────────────────────────────────────
+//
+// The to-many relations of `modelName` whose rows its read verdict counts: the
+// first hop of a `.some()`, and the rows an aggregate a rule names is computed
+// off. Where removing the row also removes, detaches or stamps those rows, the
+// verdict asked afterward answers for a row with no children, so `some()`
+// turns false and `every()` true (`FJS-5154`).
+export function readChildren(modelName, ctx) {
+  const shape = shapeOf(ctx, modelName)
+  const rules = shape.policy.read
+  const out   = new Set()
+  if (!rules) return out
+  const toMany = rel => rel && rel.kind !== 'belongsTo'
+  const walk = node => {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const n of node) walk(n); return }
+    if (node.type === 'some') {
+      const rel = shape.relations[node.via?.[0] ?? node.rel]
+      if (toMany(rel)) out.add(rel)
+      // Below the hop every name is the child's.
+      return
+    }
+    const agg = node.type === 'field' && aggregateEntry(ctx, modelName, node.name)
+    if (agg) for (const rel of Object.values(shape.relations)) if (toMany(rel) && rel.targetModel === agg.target) out.add(rel)
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v)
+  }
+  for (const { expr } of [...rules.allows, ...rules.denies]) walk(expr)
+  return out
+}
+
 // ─── What a value reads ──────────────────────────────────────────────────────
 //
 // The models whose rows an `@from` on `modelName` is computed off, itself not

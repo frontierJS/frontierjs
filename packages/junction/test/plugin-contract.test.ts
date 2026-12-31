@@ -45,41 +45,14 @@ describe('register() is synchronous', () => {
     })).toThrow(/Plugin "explodes" register\(\) failed: boom/)
   })
 
-  it('warns when register() returns a promise instead of silently not awaiting', async () => {
+  it('refuses a register() that returns a promise', async () => {
     const app = await createTestApp()
-    const warnings: string[] = []
-    const original = console.warn
-    console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')) }
 
-    try {
-      app.configure({
-        name: 'async-register',
-        // Permitted by TypeScript's void-return rule; the contract says don't.
-        register: (() => Promise.resolve()) as unknown as Plugin['register'],
-      })
-    } finally {
-      console.warn = original
-    }
-
-    expect(warnings.join('\n')).toMatch(/register\(\) returned a Promise/)
-    expect(warnings.join('\n')).toMatch(/move async setup into boot/i)
-  })
-
-  it('an async register() rejection refuses to let the app boot', async () => {
-    const app = await createTestApp()
-    const original = console.warn
-    console.warn = () => {}
-    try {
-      app.configure({
-        name: 'rejects',
-        register: (() => Promise.reject(new Error('nope'))) as unknown as Plugin['register'],
-      })
-    } finally {
-      console.warn = original
-    }
-
-    await new Promise(r => setTimeout(r, 5))   // let the rejection be recorded
-    await expect(app._startForTest()).rejects.toThrow(/Plugin "rejects" register\(\) rejected: nope/)
+    expect(() => app.configure({
+      name: 'async-register',
+      // Permitted by TypeScript's void-return rule; the contract says don't.
+      register: (() => Promise.resolve()) as unknown as Plugin['register'],
+    })).toThrow(/register\(\) returned a Promise.*boot\(\)/)
   })
 })
 

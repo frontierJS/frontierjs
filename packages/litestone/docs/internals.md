@@ -729,6 +729,15 @@ db.$readGrading('product') // 'open' | 'graded' — whether $readAs can ever
                            // 'graded': the other siblings answer {} because
                            // *I cannot judge this* is not *this is wrong*, and
                            // here it is a permission, so it falls the other way
+db.$removalMovesRead('team')
+                           // true when removing a Team also writes children its
+                           // own read rule counts: members.some(…) over a
+                           // Cascade, a SetNull, a soft cascade or a join table.
+                           // $readAs asked once the row is gone answers for a
+                           // team with no members, so a caller holding a removed
+                           // row asks this FIRST and does not grade (FJS-5154).
+                           // Read off the schema: it does not know whether this
+                           // row had children. An unknown accessor is false
 db.$levelOf('order')       // the level THIS client's principal is graded at for
                            // Order — the app's own getLevel(auth, model), asked
                            // rather than re-derived (FJS-D308). SEVENTH sibling,

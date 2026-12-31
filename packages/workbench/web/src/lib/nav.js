@@ -21,6 +21,7 @@ export const groups = [
     { href: '/scratchpad/',         label: 'Scratchpad',      icon: 'workbench',     sub: 'one Markdown file of notes, saved as you type' },
     { href: '/clerk/',              label: 'Clerk',           icon: 'workbench',     sub: 'the memory repo: today\'s journal, the wiki and its sources, searched and read', exact: true },
     { href: '/clerk/recap/',        label: 'Recap',           icon: 'workbench',     sub: 'what needs you, what you are waiting on and your reminders' },
+    { href: '/research/',           label: 'Research',        icon: 'workbench',     sub: 'what the recurring reports cover, where they look and what turned up' },
   ] },
   { label: 'Atlas', show: member, entries: [
     { href: '/atlas/',              label: 'Atlas',           icon: 'atlas',         sub: 'issues, open questions and rulings — and Claude to talk one through', exact: true },

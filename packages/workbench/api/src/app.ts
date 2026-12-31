@@ -4,6 +4,7 @@
 
 import { createApp, health, channels } from '@frontierjs/junction'
 import { caravan }           from '@frontierjs/caravan'
+import { mcp }               from '@frontierjs/mcp'
 import { notifications, ntfy } from '@frontierjs/notifications'
 import type { App } from '@frontierjs/junction'
 import { createClient } from '@frontierjs/litestone'
@@ -12,9 +13,11 @@ import { createWorkbenchAuth, sweepSessions } from './auth.ts'
 import { env, DEV_ENCRYPTION_KEY, DEV_WORKBENCH_KEY } from './core/env.ts'
 import { migrateAtBoot }                      from './core/migrate.ts'
 import { createWorkbench }                    from './domain/workbench/workbench.ts'
+import { createResearch, type ResearchOptions } from './domain/research/research.ts'
 import { workbenchTerminal }                  from './plugins/workbench-terminal.ts'
 import { loginRoute, logoutRoute, meRoute, LOGIN_PATH, LOGOUT_PATH, ME_PATH } from './login.ts'
 import { standing }                           from './principal.ts'
+import { offeredToAgents, behindTheDoor }   from './core/agents.ts'
 import { resolvePush }                        from './push.ts'
 import { notificationChannelName, CHAT_CHANNELS } from './core/channels.ts'
 import { chatProvider }                   from './providers/chat/index.ts'
@@ -44,6 +47,8 @@ export interface WorkbenchAppOptions {
   deliver?: typeof fetch
   /** How the Servers screen reaches a provider. A test hands a stub so a list never dials Hetzner or DigitalOcean. */
   serversSend?: SendFor
+  /** The Research screen's seams. A test or drive hands a fetcher, a resolver and a stand-in claude. */
+  research?: ResearchOptions
   /** The team chat server's address. Default `CHAT_URL`; absent, chat is off. A drive hands the sink's. */
   chatUrl?: string | null
   /** A room's call address, `{room}` for the channel's name. Default `CALL_URL`; absent, /call is off. */
@@ -95,6 +100,7 @@ export async function buildWorkbenchApp (opts: WorkbenchAppOptions = {}): Promis
   const entry    = previewBasecamp(env.BASECAMP)
   const basecamp = createBasecamp({ name: entry.name, url: entry.url, keyId: entry.peerKeyId ?? null, keys: () => peerKeys() })
   app.own('basecamp', basecamp)
+  app.own('research', createResearch(opts.research))
   app.own('servers', { sendFor: opts.serversSend ?? conduitSend })
 
   const login = loginRoute(db, auth, { key, host: env.HOST })
@@ -156,6 +162,13 @@ export async function buildWorkbenchApp (opts: WorkbenchAppOptions = {}): Promis
 
   // A shell in a pinned checkout or the home folder, behind the door's one member (plugins/workbench-terminal.ts).
   app.configure(function terminalRoute () { workbenchTerminal(app) })
+
+  // POST /mcp, what the `workbench` command line reads (`FJS-D2653`): the chat
+  // and nothing else of this machine. `keepAliveMs` under junction's 10s
+  // `http.idleTimeout`, or the stream is cut before its first keep-alive.
+  app.configure(behindTheDoor(mcp({ name: 'workbench', version: '1.0.0', keepAliveMs: 5_000, narrow: offeredToAgents,
+    // One command is several requests, so the default 120 a minute is a dozen commands.
+    rateLimit: { max: 600, window: '1 minute' } }), env.HOST))
 
   // The app's scheduler is armed by `start-work`, so a one-shot boot ticks nothing.
   app.scheduler.every('1 hour', async () => {

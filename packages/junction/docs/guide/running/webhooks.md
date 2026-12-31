@@ -39,12 +39,13 @@ if (!received[0].headers.get('x-webhook-signature')) throw new Error('delivery w
 ## What else it can do
 
 - A service mutation that fires `orders:created` fans out on its own, and `events: ['*']` catches everything
-- A failed delivery retries at 1m, 5m, 30m, 2h, 8h and 24h, then is marked `dead` and kept
+- A failed delivery retries at 1m, 5m, 30m, 2h, 8h and 24h, then is marked `dead` and kept. A subscriber who lost access to the row in the meantime is sent nothing, and the delivery is `cancelled`
 - A receiver outside FrontierJS verifies with `verifyRequest({ prefix: 'X-Webhook' })` from `@frontierjs/toolbelt/signature`
 - The body is `{ id, event, timestamp, data }` and `id` is stable across retries, so deduplicate on it
 - `receive` in the config mounts a route that verifies a far app's deliveries, and `app.webhooks.subscribe({ to })` mints its secret
 - `app.webhooks.retry(id)`, `list()`, `deliveries(hookId)`, `subscriptions()` and `unsubscribe(id)` manage them in code
 - `/webhooks` and `/webhook-deliveries` routes register, list, test and retry for a caller at gate level `manage`
+- In an app with tenancy, a subscriber registered in one tenant receives only that tenant's events, and only that tenant's admins manage it
 - The REPL has a `webhooks` command for the same
 - `store` is required: `createSqliteWebhookStore(db)`, or an `IWebhookStore` of your own
 

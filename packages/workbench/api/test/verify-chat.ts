@@ -885,10 +885,113 @@ try {
     'GET /profiles/{id}/image is 401 unsigned, the picture\'s bytes to a member, and 404 for a person the mirror does not hold',
     { unsigned: picUnsigned.status, status: pic.status, type: pic.headers.get('content-type'), cache: pic.headers.get('cache-control'), nobody: picNobody.status })
 
+  // ── the command line ──────────────────────────────────────────────────
+  const CLI = join(import.meta.dir, '..', '..', 'cli', 'src', 'main.js')
+  const cliEnv = { ...process.env, XDG_CONFIG_HOME: join(WORK, 'cli-config'), XDG_CACHE_HOME: join(WORK, 'cli-cache'), FRONTIER_MCP_URL: '', FRONTIER_MCP_TOKEN: '', FRONTIER_WORKBENCH_PROFILE: '' }
+  const cli = async (args: string[], stdin = '') => {
+    const child = Bun.spawn([process.execPath, CLI, ...args], { env: cliEnv, stdin: new TextEncoder().encode(stdin), stdout: 'pipe', stderr: 'pipe' })
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    let json: any = null
+    try { json = JSON.parse(out) } catch {}
+    return { code, out, err, json }
+  }
+  {
+  const cliKey = await (env.app as any).auth.mint(ada.id)
+  const signedIn = await cli(['login', '--api-key', '-', '--url', `${env.url}/mcp`], cliKey.token + '\n')
+  check(signedIn.code === 0, 'workbench login takes the key on stdin', signedIn)
+
+  const cliPeople = await cli(['chat', 'people', 'bo', '--json'])
+  check(cliPeople.json?.data?.some((p: any) => p.id === ids.bob && p.nick === 'bob'), 'chat people finds bob with his id', cliPeople)
+
+  // A private room of bob's that alice is not in.
+  const cliTeam = (await sys.team.findFirst({ orderBy: { id: 'asc' }, select: { externalId: true, name: true } }))
+  const cliHidden = await sinkCall('/channels', sink.tokens.bob, { method: 'POST', body: { team_id: cliTeam.externalId, name: 'bobs-den', display_name: 'Bobs Den', type: 'P' } })
+  const cliDen = await until(() => sys.channel.findUnique({ where: { externalId: cliHidden.json?.id } }))
+  check(cliDen, 'bob\'s private room is in the mirror', cliHidden)
+  const rooms2 = await cli(['chat', 'rooms', '--json'])
+  const openRoom = rooms2.json?.data?.find((r: any) => r.id === ids.open)
+  check(openRoom?.type === 'open' && rooms2.json.data.some((r: any) => r.id === ids.secret && r.type === 'private') && !rooms2.out.includes('bobs-den'), 'chat rooms lists alice\'s rooms marked open or private, and not bob\'s', rooms2)
+  const peek = await cli(['chat', 'read', cliHidden.json?.id])
+  const peekName = await cli(['chat', 'read', '~bobs-den'])
+  check(peek.code === 1 && peekName.code === 1, 'a room alice is not in cannot be read', { peek, peekName })
+  const intrude = await cli(['chat', 'send', '~bobs-den', '--message', 'hi', '--yes'])
+  check(intrude.code === 1, 'nor sent to', intrude)
+
+  const unreadBefore = JSON.stringify(await sys.channelMember.findUnique({ where: { externalId: `${ids.open}:${ids.alice}` } }))
+  const cliRead = await cli(['chat', 'read', `~${openRoom?.name}`, '--limit', '5', '--json'])
+  const times = cliRead.json?.data?.posts.map((p: any) => p.at) ?? []
+  check(times.length && times.length <= 5 && JSON.stringify(times) === JSON.stringify([...times].sort()) && cliRead.json.data.posts.every((p: any) => p.id && p.author), 'chat read answers the newest posts oldest first, with author and id', cliRead)
+  check(JSON.stringify(await sys.channelMember.findUnique({ where: { externalId: `${ids.open}:${ids.alice}` } })) === unreadBefore, 'reading marks nothing')
+  const cliSearch = await cli(['chat', 'search', said, '--json'])
+  check(cliSearch.json?.data?.some((p: any) => p.message === said), 'chat search finds a post', cliSearch)
+
+  const onServer = async (channel: string, post: string) => (await sinkCall(`/channels/${channel}/posts?per_page=200`, sink.tokens.alice)).json.posts[post]
+  const census = async () => {
+    const mine = await sinkCall(`/users/${ids.alice}/teams/${cliTeam.externalId}/channels`, sink.tokens.alice)
+    const posts: Record<string, number> = {}
+    for (const c of mine.json) posts[c.id] = Object.keys((await sinkCall(`/channels/${c.id}/posts?per_page=200`, sink.tokens.alice)).json.posts).length
+    return { channels: mine.json.length, posts: Object.values(posts).reduce((a, b) => a + b, 0) }
+  }
+  const cliBefore = await census()
+  const cliPlan = await cli(['chat', 'send', '@bob', '--message', 'a plan only @all'])
+  check(cliPlan.code === 0 && cliPlan.out.includes('@bob') && cliPlan.out.includes('a plan only @all') && /notifies everyone/.test(cliPlan.out), 'send without --yes prints the plan and warns of @all', cliPlan)
+  const cliAfter = await census()
+  check(JSON.stringify(cliBefore) === JSON.stringify(cliAfter), 'and leaves the sink\'s posts and channels as they were', { cliBefore, cliAfter })
+
+  const cliSent = await cli(['chat', 'send', '~' + openRoom?.name, '--message', '-', '--yes', '--json'], '@bob from the command line\n')
+  const onSink = await onServer(ids.open, cliSent.json?.data?.postId)
+  const sentCensus = await census()
+  check(cliSent.code === 0 && sentCensus.posts === cliBefore.posts + 1 && onSink?.user_id === ids.alice && onSink?.message === '@bob from the command line' && cliSent.json.data.url === `${sink.url}/${cliTeam.name}/pl/${onSink?.id}`,
+    'send --yes posts exactly once, as the member, and answers the permalink', { cliSent, onSink, cliBefore, sentCensus })
+  const again = await cli(['chat', 'send', '~' + openRoom?.name, '--message', '@bob from the command line', '--yes', '--json'])
+  check(again.json?.data?.postId === onSink?.id && (await census()).posts === sentCensus.posts, 'the same send retried posts nothing more', again)
+  await until(() => sys.post.findUnique({ where: { externalId: onSink?.id } }))
+  const cliReply = await cli(['chat', 'send', '~' + openRoom?.name, '--message', 'a reply', '--thread', onSink?.id, '--yes', '--json'])
+  const replied = await onServer(ids.open, cliReply.json?.data?.postId)
+  check(replied?.root_id === onSink?.id, 'send --thread replies in the thread', { cliReply, replied })
+  await until(() => sys.post.findUnique({ where: { externalId: replied?.id } }))
+  const cliThread = await cli(['chat', 'read', ids.open, '--thread', replied?.id, '--json'])
+  check(cliThread.json?.data?.posts.map((p: any) => p.id).join() === [onSink?.id, replied?.id].join(), 'read --thread answers the root then its replies', cliThread)
+
+  const cliDm = await cli(['chat', 'send', 'bob', '--message', 'direct hello', '--yes', '--json'])
+  const cliDmPost = await onServer((await sinkCall('/channels/direct', sink.tokens.alice, { method: 'POST', body: [ids.alice, ids.bob] })).json.id, cliDm.json?.data?.postId)
+  check(cliDm.code === 0 && cliDmPost?.message === 'direct hello', 'send to a bare nick opens the direct room and posts', { cliDm, cliDmPost })
+
+  // A room named as bob is: the bare name then answers twice.
+  await sinkCall('/channels', sink.tokens.alice, { method: 'POST', body: { team_id: cliTeam.externalId, name: 'bob', display_name: 'bob', type: 'O' } })
+  await until(async () => (await cli(['chat', 'rooms', 'bob'])).out.includes('~bob'))
+  const both = await cli(['chat', 'send', 'bob', '--message', 'which', '--yes'])
+  check(both.code === 1 && /ambiguous/.test(both.err) && both.err.includes('@bob') && both.err.includes('~bob'), 'an ambiguous name is refused with the matches', both)
+  const self = await cli(['chat', 'send', '@alice', '--message', 'me', '--yes'])
+  check(self.code === 1 && /yourself/.test(self.err), 'sending to yourself is refused', self)
+  const derived = await cli(['chat', 'post', '--data', JSON.stringify({ channelExternalId: ids.open, message: 'no plan', pendingPostId: 'x' })])
+  check(derived.code !== 0, 'the derived post command does not send', derived)
+
+  // ── /mcp itself ───────────────────────────────────────────────────────
+  const rpc = async (headers: Record<string, string>) => {
+    const res = await fetch(`${env.url}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })
+    const text = await res.text()
+    return { status: res.status, text }
+  }
+  const bearer = { authorization: `Bearer ${cliKey.token}` }
+  const mcpListed = await rpc(bearer)
+  const mcpNames = JSON.parse(mcpListed.text.startsWith('{') ? mcpListed.text : mcpListed.text.split('data: ')[1]).result?.tools.map((t: any) => t.name).sort()
+  check(JSON.stringify(mcpNames) === JSON.stringify(['channelMembers_find', 'channels_find', 'chat_openDirect', 'chat_permalink', 'chat_post', 'chat_search', 'chat_status', 'posts_find', 'profiles_find']), '/mcp offers the chat tools and nothing else', mcpNames)
+  const mcpNobody = await rpc({})
+  const mcpForeign = await rpc({ ...bearer, origin: 'https://evil.test' })
+  const mcpRebound = await rpc({ ...bearer, host: 'evil.test' })
+  check(mcpNobody.status === 401 && mcpForeign.status === 403 && mcpRebound.status === 403, '/mcp refuses no bearer, a mcpForeign Origin and a repointed Host', { mcpNobody, mcpForeign, mcpRebound })
+  const down = await cli(['chat', 'rooms', '--profile', 'gone'])
+  const off = await cli(['login', '--api-key', '-', '--url', 'http://127.0.0.1:1/mcp', '--profile', 'gone'], cliKey.token)
+  check(off.code === 3, 'an API that is not there is exit 3', { off, down })
+  }
+
   // ── unlink ────────────────────────────────────────────────────────────
   await as(ada).service('chat').call('disconnect', null, {})
   const gone = await sys.member.findUnique({ where: { id: ada.id }, select: { profileExternalId: true, chatSyncedAt: true } })
   check(gone?.profileExternalId == null && gone?.chatSyncedAt == null, 'chat.disconnect forgets the link', gone)
+  const unlinked = await cli(['chat', 'rooms', '--profile', 'default'])
+  check(unlinked.code === 1 && /not linked/.test(unlinked.err), 'an unlinked member is told so', unlinked)
 } catch (err) {
   failed++
   console.log('✗ the drive threw:', (err as Error)?.stack ?? err)

@@ -407,10 +407,10 @@ The full hazard catalog, moved verbatim from `CLAUDE.md`; the dozen that bite mo
 - **Nothing a resource holds may outlive the person it was read for.** A Resource
   is created once at import (Invariant 18), so its tether, its read baselines
   and its picker lists live for the TAB while the principal is a thing that changes
-  inside it. A token change in either direction clears all three, and so does a
-  support episode starting or ending (same token, different principal —
-  `FJS-2808`), beside the
-  prefetch cache this package already dropped for the same reason (`FJS-041`,
+  inside it. The client's `identity` event clears all three, and it is the one to
+  listen to: a cookie sign-out, a support episode and a workspace switch change
+  the caller while the token stays put (`FJS-2808`, `FJS-D2662`). It clears them
+  beside the prefetch cache this package already dropped for the same reason (`FJS-041`,
   `FJS-786`). The picker cache was the worst of them and not a race at all: it
   never asks again, so the second caller was offered rows their own row policy
   hides, by id and by label. The epoch is bumped on identity and on nothing else,
@@ -437,8 +437,9 @@ The full hazard catalog, moved verbatim from `CLAUDE.md`; the dozen that bite mo
   uses, and its cache is dropped whenever the identity changes.** It used to use
   `window.fetch`, so a protected route prefetched signed-out and the 401 was
   cached and then served (`FJS-041`). Two rules follow for anything touching
-  this file: one fetch path, and `invalidatePrefetch()` on any new place a token
-  is set or cleared — payloads go, the per-URL gate goes with them, chunks stay.
+  this file: one fetch path, and any new way for the caller to change
+  must raise the client's `identity` event, which is what drops it — payloads
+  go, the per-URL gate goes with them, chunks stay.
   **A node carrying `meta.redirect` or `meta.spread` is skipped**: the router will
   never render it at that URL, so the prefetch is spent on an answer nothing uses.
   Guards are deliberately NOT run — they are app functions that may await,

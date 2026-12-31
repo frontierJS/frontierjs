@@ -178,9 +178,9 @@ describe('createApp({ tenantConfig })', () => {
     expect(app.configFor(null).name).toBe('floor')
   })
 
-  test('an unloaded tenant reads the floor rather than a stale or invented answer', () => {
+  test('an unloaded tenant is refused by name rather than answered the floor', () => {
     const app = withTenants({ acme: { name: 'Acme' } })
-    expect(app.configFor('acme').name).toBe('floor')     // never loaded
+    expect(() => app.configFor('acme')).toThrow(/configFor\('acme'\)/)   // never loaded
   })
 
   test('the resolved view is still read-only', async () => {

@@ -247,7 +247,15 @@ async function openSession(config: SmtpConfig): Promise<{
   // a complete SMTP response has been buffered.
   let incomingBuffer = ''
   let waitResolve: ((r: SmtpResponse) => void) | null = null
-  let waitReject:  ((e: Error)        => void) | null = null
+
+  // Set by whatever ends the session. A socket that closed while nothing was
+  // waiting on it would otherwise cost the next wait its whole timeout.
+  let failure: Error | null = null
+  let abort:   ((e: Error) => void) | null = null
+  let drained: (() => void) | null = null
+  let handshaken: ((ok: true) => void) | null = null
+  let secured = false
+  let upgraded = false
 
   function handleChunk(chunk: string) {
     incomingBuffer += chunk
@@ -259,20 +267,44 @@ async function openSession(config: SmtpConfig): Promise<{
     incomingBuffer = incomingBuffer.slice(parsed.consumed)
     const resolve  = waitResolve
     waitResolve    = null
-    waitReject     = null
     resolve(parsed.response)
   }
 
   function handleError(err: Error) {
-    if (waitReject) {
-      const reject = waitReject
-      waitResolve  = null
-      waitReject   = null
-      reject(err)
+    failure ??= err
+    abort?.(failure)
+  }
+
+  function handleHandshake(ok: boolean, authorizationError: Error | null) {
+    if (!ok || authorizationError) {
+      const why = (authorizationError as NodeJS.ErrnoException | null)?.code ?? authorizationError?.message ?? 'refused'
+      return handleError(new SmtpError(`TLS handshake with ${config.host}:${config.port} failed: ${why}`))
     }
+    secured = true
+    handshaken?.(true)
   }
 
   const timeoutMs = config.timeoutMs ?? 30_000
+
+  /** One wait on the socket: ends when `park`'s callback is called, when the session fails, or at the timeout. */
+  function bounded<T>(waitingFor: string, park: (done: (value: T) => void) => void): Promise<T> {
+    if (failure) return Promise.reject(failure)
+    return new Promise((resolve, reject) => {
+      const settle = () => {
+        clearTimeout(timer)
+        abort = null
+        waitResolve = null
+        drained = null
+        handshaken = null
+      }
+      const timer = setTimeout(() => {
+        settle()
+        reject(new SmtpError(`Timed out after ${timeoutMs}ms waiting ${waitingFor} (${config.host}:${config.port})`))
+      }, timeoutMs)
+      abort = (e) => { settle(); reject(e) }
+      park((value) => { settle(); resolve(value) })
+    })
+  }
 
   // ── Connect ──
   // eslint-disable-next-line prefer-const
@@ -283,9 +315,15 @@ async function openSession(config: SmtpConfig): Promise<{
     port:     config.port,
     tls:      useTls ? true : undefined,
     socket: {
+      // After the upgrade these handlers still see the socket, and what they
+      // are handed is ciphertext.
       data(_sock, data: Buffer) {
-        handleChunk(data.toString('utf8'))
+        if (!upgraded) handleChunk(data.toString('utf8'))
       },
+      handshake(_sock, ok: boolean, err: Error | null) {
+        if (!upgraded) handleHandshake(ok, err)
+      },
+      drain() { drained?.() },
       error(_sock, err: Error) {
         handleError(err)
       },
@@ -319,32 +357,37 @@ async function openSession(config: SmtpConfig): Promise<{
       return Promise.resolve(already.response)
     }
 
-    // Bounded. Nothing here had a deadline, so a host that accepted the
-    // connection and then said nothing parked this promise for the life of the
-    // process — a request that never answers, or a queue worker that never
-    // takes another job. The timer is cleared on BOTH settle paths, and clears
-    // the waiters with it so a late chunk cannot resolve a read that has
-    // already failed.
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waitResolve = null
-        waitReject  = null
-        reject(new SmtpError(
-          `Timed out after ${timeoutMs}ms waiting for the server to respond ` +
-          `(${config.host}:${config.port})`))
-      }, timeoutMs)
-
-      waitResolve = (r) => { clearTimeout(timer); resolve(r) }
-      waitReject  = (e) => { clearTimeout(timer); reject(e) }
-    })
+    // Bounded: a host that accepts the connection and then says nothing would
+    // park this for the life of the process.
+    return bounded('for the server to respond', (done) => { waitResolve = done })
   }
 
-  function write(line: string): void {
-    socket.write(line + '\r\n')
+  /**
+   * The only way onto the socket. `write` takes as much as the kernel has room
+   * for and answers how much that was; the rest is the caller's to send, so a
+   * large attachment ignored here never reaches its terminating dot.
+   */
+  async function write(data: string): Promise<void> {
+    const bytes = Buffer.from(data)
+    let sent = 0
+    try {
+      while (sent < bytes.length) {
+        if (failure) throw failure
+        const n = socket.write(bytes.subarray(sent))
+        if (n < 0) throw new SmtpError('Connection closed unexpectedly')
+        sent += n
+        if (sent < bytes.length) await bounded<void>('for the server to take the data', (done) => { drained = done })
+      }
+    } catch (err) {
+      // Half a command is on the wire, so nothing more can be said on it.
+      failure ??= err as Error
+      socket.terminate()
+      throw err
+    }
   }
 
   async function command(cmd: string): Promise<SmtpResponse> {
-    write(cmd)
+    await write(cmd + '\r\n')
     return readResponse()
   }
 
@@ -418,12 +461,23 @@ async function openSession(config: SmtpConfig): Promise<{
       tls: { serverName: config.host },
       socket: {
         data(_sock, data: Buffer) { handleChunk(data.toString('utf8')) },
+        handshake(_sock, ok: boolean, err: Error | null) { handleHandshake(ok, err) },
+        drain()                   { drained?.() },
         error(_sock, err: Error)  { handleError(err) },
         close()                   { handleError(new SmtpError('Connection closed unexpectedly')) },
         open()                    {},
       },
     })
     socket = tlsSocket
+    upgraded = true
+
+    // A write before the handshake is done is dropped, not queued.
+    try {
+      if (!secured) await bounded<true>('for the TLS handshake', (done) => { handshaken = done })
+    } catch (err) {
+      socket.terminate()
+      throw err
+    }
 
     // Re-EHLO over TLS — required by RFC 3207
     ehlo         = await command(`EHLO ${config.host}`)
@@ -515,7 +569,15 @@ async function openSession(config: SmtpConfig): Promise<{
     // Dot-stuffing (RFC 5321 §4.5.2): any line beginning with "." must
     // have an extra "." prepended. The terminating sequence is "\r\n.\r\n".
     const stuffed = raw.replace(/^\.(.*)$/gm, '..$1')
-    socket.write(stuffed + '\r\n.\r\n')
+    try {
+      await write(stuffed + '\r\n.\r\n')
+    } catch (err) {
+      // A server refusing the size answers and hangs up mid-body; its reply
+      // says more than the broken write does.
+      const early = parseResponse(incomingBuffer)
+      if (!early) throw err
+      assertCode(early.response, 250, 'DATA end')
+    }
 
     const dataEnd = await readResponse()
     assertCode(dataEnd, 250, 'DATA end')

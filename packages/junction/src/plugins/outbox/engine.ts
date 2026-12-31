@@ -118,6 +118,48 @@ export async function enqueueOutbox(
   data: unknown,
   opts: EnqueueOptions = {}
 ): Promise<string> {
+  const id = await writeOutboxRow(ctx, job, data, opts)
+  kickAfterCommit(ctx)
+  return id
+}
+
+const kicks = new WeakMap<ServiceContext, () => void>()
+
+/**
+ * Kick the relay once this call's row is durable, for the latency alone: the
+ * sweep finds the row regardless.
+ *
+ * Through `afterCommit`, because a nested call that returned has not
+ * committed. A relay kicked at its return reads the row inside the caller's
+ * open transaction and queues the job, and a rollback cannot take that back.
+ */
+function kickAfterCommit(ctx: ServiceContext): void {
+  let kick = kicks.get(ctx)
+  if (!kick) kicks.set(ctx, kick = () => kickRelay(ctx))
+  // One pass takes every row the call wrote. Asked of the queue, not a flag: a
+  // refused transaction drops its effects, and a later enqueue needs its own.
+  if (!callSlots(ctx).afterCommit.includes(kick)) ctx.afterCommit(kick)
+}
+
+/** Not awaited: the caller is waiting on a response and the row is committed. */
+function kickRelay(ctx: ServiceContext): void {
+  const relay = ctx.app.outbox as OutboxRelay
+  // The call's own client, so the pass is one query and not a tenant walk.
+  void relay.deliver({ db: callDb(ctx), tenant: ctx.locals?.tenantId ?? null }).catch((err: unknown) => {
+    ctx.app.logger?.error?.('[Junction] outbox delivery kick failed', {
+      service: ctx.service,
+      method:  String(ctx.method),
+      error:   (err as Error)?.message,
+    })
+  })
+}
+
+async function writeOutboxRow(
+  ctx:  ServiceContext,
+  job:  EnqueueRef,
+  data: unknown,
+  opts: EnqueueOptions,
+): Promise<string> {
   const name = typeof job === 'string' ? job : job.name
   const db   = callDb(ctx) as OutboxClient | undefined
   const at   = `${ctx.service}.${String(ctx.method)}`
@@ -180,9 +222,6 @@ export async function enqueueOutbox(
     data: { job: name, payload: data ?? {}, actorId, tenantId, ...(delegateId !== null ? { delegateId } : {}) },
   })
 
-  // What callService kicks the relay for. A row already committed is the
-  // relay's to find on its next sweep regardless; this only buys the latency.
-  callSlots(ctx).outbox.push(row.id)
   const meta = requestMeta()
   if (meta) writtenIn.set(meta, (writtenIn.get(meta) ?? new Set()).add(row.id))
   return row.id
@@ -227,7 +266,7 @@ export function enqueueOutboxOn(
   } as unknown as ServiceContext
   setCallDb(call, db)
   const { tenant: _t, at: _a, ...row } = opts
-  return enqueueOutbox(call, job, data, { actor: null, ...row })
+  return writeOutboxRow(call, job, data, { actor: null, ...row })
 }
 
 // ─── The relay ────────────────────────────────────────────────────────────────

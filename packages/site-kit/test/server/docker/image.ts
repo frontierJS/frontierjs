@@ -20,12 +20,12 @@ export function unavailable(): string | null {
 }
 
 /** Build a stand-in, tagged by its own bytes: another worktree's copy never re-tags the one this run uses. */
-export async function standIn(fixture: string, box: 'build-box' | 'ask-box', program: string): Promise<string> {
-  const why = await boxImage('site', box).ready()
+export async function standIn(fixture: string, program: string): Promise<string> {
+  const why = await boxImage('site').ready()
   if (why) throw new Error(why)
   const hash = createHash('sha1')
   for (const f of ['Dockerfile', program]) hash.update(readFileSync(join(FIXTURES, fixture, f)))
-  const image = `site-${box}:${fixture}-${hash.digest('hex').slice(0, 10)}`
+  const image = `site-build-box:${fixture}-${hash.digest('hex').slice(0, 10)}`
   const made = docker('build', '-q', '-t', image, join(FIXTURES, fixture))
   if (made.status !== 0) throw new Error(`${fixture} did not build: ${made.stderr}`)
   return image

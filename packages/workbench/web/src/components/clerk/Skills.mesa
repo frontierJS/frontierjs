@@ -1,0 +1,59 @@
+<script>
+  // components/clerk/Skills.mesa -- the Claude Code skills on this machine and
+  // what Clerk's chat may do with each. The api service decides; this shows the
+  // choice and sends a new one.
+  export let skills = null        // [{ name, description, mode, program, modes }], null until read
+  export let ask                  // (method, data) => the clerk service
+  export let onchange = () => {}  // the new list, after a mode changes
+
+  let busy  = false
+  let error = null
+
+  const LABEL = { off: 'Off', read: 'Read only', ask: 'Ask me', free: "Don't ask" }
+
+  async function set(skill, mode) {
+    busy = true
+    try { onchange((await ask('setSkill', { name: skill.name, mode })).skills); error = null }
+    catch (err) { error = err.message }
+    finally { busy = false }
+  }
+</script>
+
+<section class="stack" data-testid="skills" aria-label="Skills">
+  <h2 class="h5">Skills Clerk can use</h2>
+  <p class="text-sm text-muted">These settings bind Clerk only. Other Claude Code sessions on this computer are not changed by them.</p>
+
+  {#if error}
+    <div class="alert danger" role="alert" data-testid="skills-error"><div class="alert-content">{error}</div></div>
+  {/if}
+
+  {#if skills?.length}
+    <ul class="rows">
+      {#each skills as s (s.name)}
+        <li class="stack tight row" data-testid="skill" data-skill={s.name}>
+          <div class="cluster head">
+            <strong class="grow name">{s.name}</strong>
+            <select class="field" aria-label={`What Clerk may do with ${s.name}`} disabled={busy} onchange={(e) => set(s, e.target.value)} data-testid="skill-mode">
+              {#each s.modes as m (m)}<option value={m} selected={m === s.mode}>{LABEL[m]}</option>{/each}
+            </select>
+          </div>
+          <p class="text-sm text-muted about" title={s.description}>{s.description}</p>
+          {#if !s.program}<p class="text-sm" data-testid="skill-asks">No program of its own: every command it runs will ask you.</p>{/if}
+        </li>
+      {/each}
+    </ul>
+  {:else if skills}
+    <p class="text-muted">There are no skills in ~/.claude/skills.</p>
+  {/if}
+</section>
+
+<style>
+  h2, p { margin: 0 }
+  .tight { gap: var(--space-xs) }
+  .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-xs) }
+  .row { padding: var(--space-xs) var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--card-radius) }
+  .head { flex-wrap: nowrap }
+  .head select { flex: none; inline-size: auto }
+  .name { overflow-wrap: anywhere; min-inline-size: 0 }
+  .about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+</style>

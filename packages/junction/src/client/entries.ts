@@ -42,6 +42,7 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
 
   private _value:   T | null = null
   private _subs:    Set<(v: T | null) => void> = new Set()
+  private _goneSubs: Set<() => void> = new Set()
   private _holds    = 0
   private _registry: EntryRegistry
 
@@ -101,7 +102,7 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
    * row while this is in flight moves the truth underneath, and must not clear
    * an intent nobody has answered for yet.
    */
-  overlay(intent: Partial<T> | null): { settle: (row?: T | null) => void } {
+  overlay(intent: Partial<T> | null): { settle: (row?: T | null) => void; gone: () => void } {
     const key = ++this._overlaySeq
     this._overlays.set(key, intent)
     this._invalidate()
@@ -114,7 +115,25 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
         if (row != null) { this._value = row }
         this._invalidate()
       },
+      // A removal answers the row it removed, so settling with that answer
+      // would write it back as the truth and the row would reappear.
+      gone: () => {
+        if (!this._overlays.has(key)) return
+        this._remove()
+      },
     }
+  }
+
+  /**
+   * The server confirmed the row is gone. Holders drop it while the value is
+   * still here: emptied first, no list finds the row to take out of its count.
+   */
+  private _remove(): void {
+    for (const fn of this._goneSubs) fn()
+    this._overlays.clear()
+    this._value = null
+    this._viewFresh = false
+    for (const fn of this._subs) fn(null)
   }
 
   private _invalidate(): void {
@@ -139,11 +158,13 @@ export class Entry<T extends Record<string, unknown> = Record<string, unknown>>
    * A view adding an id it already has rows for would otherwise re-enter its
    * own notify while it is still assembling the list.
    */
-  watch(fn: (value: T | null) => void): () => void {
+  watch(fn: (value: T | null) => void, gone?: () => void): () => void {
     const release = this.hold()
     this._subs.add(fn)
+    if (gone) this._goneSubs.add(gone)
     return () => {
       this._subs.delete(fn)
+      if (gone) this._goneSubs.delete(gone)
       release()
     }
   }

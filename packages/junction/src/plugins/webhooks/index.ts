@@ -4,7 +4,10 @@
 // Architecture:
 //   Event bus fires  →  delivery engine writes pending row  →  attempts delivery
 //   On failure:  increments attempts, sets next_retry_at
-//   Scheduler:   every 60s, picks up overdue failed rows and retries
+//   Scheduler:   every 60s, picks up overdue failed rows and retries, and
+//                pending rows whose process died before recording an outcome
+//   Every retry asks again whether its subscriber may read the row, and one
+//   that may not is cancelled; the stored payload is what goes out
 //   After max attempts: marks dead — stays in table, never retried again
 //
 // Signing:
@@ -51,15 +54,17 @@
 //   const sub = await app.webhooks.subscribe({ to: 'shop' })
 //   // hand `${origin}${sub.path}` and `sub.secrets[0]` to the far app's register()
 
-import { refusePair } from '../../auth/delegation.ts'
+import { refusePair, standingsOf } from '../../auth/delegation.ts'
 import type { App, Plugin }    from '../../core/app.ts'
 import type { Database } from 'bun:sqlite'
 import { normalizePrefix }     from '../../core/app.ts'
 import { signRequest, verifyRequest, nonceMemory } from '@frontierjs/toolbelt/signature'
-import { sessionGateLevel }    from '../../core/litestone.ts'
+import { holdsPlatform, NO_CLAIM, sessionGateLevel, toDataPrincipal } from '../../core/litestone.ts'
+import type { NoClaim, ResolvedTenancy, TenantRegistryLike } from '../../core/litestone.ts'
+import { currentCall, inheritedCaller } from '../../core/context.ts'
 import { assertPublicUrl, gradePublicUrl, pinTo } from '../../core/public-url.ts'
 import type { PublicUrlOptions } from '../../core/public-url.ts'
-import { shapeForSubscriber, sayUnowned } from './payload.ts'
+import { boundaryOf, mayStillRead, rowTenancyOf, shapeForSubscriber, sayUnowned, tenantOfEvent } from './payload.ts'
 import type { ShapeResult }    from './payload.ts'
 import { isDevelopmentEnv, BadRequest, Forbidden, GeneralError, NotFound, Unauthorized } from '../../core/errors.ts'
 
@@ -77,6 +82,19 @@ const RETRY_DELAYS = [
 ]
 
 const MAX_ATTEMPTS = RETRY_DELAYS.length + 1  // 7 total (1 initial + 6 retries)
+
+// ─── How long one attempt can last ─────────────────────────────────────────
+// An attempt is a lookup and then a request, each with a timeout, and what is
+// around them is signing and two row writes. Doubled for that remainder and a
+// busy event loop. A pending row older than this has no attempt running in any
+// process; one younger may, and sending it would deliver the event twice.
+
+const LOOKUP_TIMEOUT_MS  = 3_000
+const REQUEST_TIMEOUT_MS = 10_000
+
+const attemptLimitMs = (lookupMs: number): number => 2 * (lookupMs + REQUEST_TIMEOUT_MS)
+
+const TEST_EVENT = 'webhook:test'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -101,9 +119,25 @@ export interface WebhookRegistration {
    * cannot answer, and its deliveries go out ungraded and say so.
    */
   subscriber?: string | number | null
+
+  /**
+   * The tenant this registration was made in: whose admins may manage it
+   * (`FJS-D2663`), and whose events it receives. `null` is one made in none, or
+   * before a store recorded it. It receives from every tenant, each event graded
+   * as its subscriber, and only the app's own operator manages it.
+   *
+   * Required, so a custom store that keeps no tenant fails its typecheck
+   * instead of showing every tenant's registrations to each.
+   */
+  tenant: string | null
 }
 
-export type DeliveryStatus = 'pending' | 'delivered' | 'failed' | 'dead'
+/**
+ * `dead` is a receiver that never answered, and enough of them in a row turn
+ * the registration off. `cancelled` is a retry refused because the subscriber
+ * may no longer read the row, which says nothing about the receiver.
+ */
+export type DeliveryStatus = 'pending' | 'delivered' | 'failed' | 'dead' | 'cancelled'
 
 export interface WebhookDelivery {
   id:          string
@@ -116,6 +150,16 @@ export interface WebhookDelivery {
   deliveredAt: number | null   // unix ms
   lastError:   string | null
   createdAt:   number          // unix ms
+  /** The tenant the event belongs to, which a retry asks in. Not the
+   *  registration's: one made in no tenant receives from every tenant. */
+  tenant:      string | null
+}
+
+export interface DeliveryQuery {
+  webhookId?: string
+  /** Only deliveries of registrations made in this tenant. Absent is every one. */
+  tenant?:    string
+  limit?:     number
 }
 
 // ─── Receiving ─────────────────────────────────────────────────────────────
@@ -178,7 +222,7 @@ export interface IWebhookStore {
 
   // Registration
   register(url: string, events: string[], secret?: string,
-           subscriber?: string | number | null): Promise<WebhookRegistration>
+           subscriber?: string | number | null, tenant?: string | null): Promise<WebhookRegistration>
   unregister(id: string): Promise<void>
   // Stop delivering to a registration without forgetting it — a subscriber
   // that has stopped answering is not the same fact as one nobody wants, and
@@ -189,11 +233,21 @@ export interface IWebhookStore {
   findForEvent(event: string): Promise<WebhookRegistration[]>
 
   // Delivery tracking
-  createDelivery(webhookId: string, event: string, payload: unknown): Promise<WebhookDelivery>
+  createDelivery(webhookId: string, event: string, payload: unknown, tenant?: string | null): Promise<WebhookDelivery>
   updateDelivery(id: string, updates: Partial<Pick<WebhookDelivery,
     'status' | 'attempts' | 'nextRetryAt' | 'deliveredAt' | 'lastError'>>): Promise<void>
-  pendingRetries(now: number, limit?: number): Promise<WebhookDelivery[]>
-  getDeliveries(webhookId?: string, limit?: number): Promise<WebhookDelivery[]>
+  /**
+   * The rows to attempt now: `failed` ones that are due, and `pending` ones an
+   * attempt was started for more than `attemptLimitMs` ago and never recorded,
+   * which is a process that died. A pending row answered here must not be
+   * answered again for another `attemptLimitMs`, to this process or another, so
+   * it is claimed in the one statement that selects it. The test ping is
+   * one-shot and never answered.
+   */
+  pendingRetries(now: number, limit?: number, attemptLimitMs?: number): Promise<WebhookDelivery[]>
+  /** Newest first. One object, so a store that has never heard of `tenant` does
+   *  not typecheck: the limit is applied here, and a caller cannot narrow after it. */
+  getDeliveries(query: DeliveryQuery): Promise<WebhookDelivery[]>
   getDelivery(id: string): Promise<WebhookDelivery | null>
 }
 
@@ -235,6 +289,12 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   const hookCols = db.prepare(`PRAGMA table_info(webhooks)`).all() as Array<{ name: string }>
   if (!hookCols.some(c => c.name === 'subscriber_id'))
     db.run(`ALTER TABLE webhooks ADD COLUMN subscriber_id TEXT`)
+  // NULL on a row written before it, which no tenant's admin is shown.
+  if (!hookCols.some(c => c.name === 'tenant_id'))
+    db.run(`ALTER TABLE webhooks ADD COLUMN tenant_id TEXT`)
+  const delCols = db.prepare(`PRAGMA table_info(webhook_deliveries)`).all() as Array<{ name: string }>
+  if (!delCols.some(c => c.name === 'tenant_id'))
+    db.run(`ALTER TABLE webhook_deliveries ADD COLUMN tenant_id TEXT`)
 
   db.run(`CREATE INDEX IF NOT EXISTS wh_del_status ON webhook_deliveries(status, next_retry_at)`)
   db.run(`CREATE INDEX IF NOT EXISTS wh_del_webhook ON webhook_deliveries(webhook_id)`)
@@ -278,8 +338,8 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
 
   // Prepared statements
   const stmtInsertHook = db.prepare(
-    `INSERT INTO webhooks (id, url, events, secret, active, created_at, subscriber_id)
-     VALUES (?, ?, ?, ?, 1, ?, ?)`
+    `INSERT INTO webhooks (id, url, events, secret, active, created_at, subscriber_id, tenant_id)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
   )
   const stmtDeleteHook = db.prepare(`DELETE FROM webhooks WHERE id = ?`)
   const stmtSetActive  = db.prepare(`UPDATE webhooks SET active = ? WHERE id = ?`)
@@ -308,8 +368,8 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   const stmtGetHook    = db.prepare(`SELECT * FROM webhooks WHERE id = ?`)
 
   const stmtInsertDel  = db.prepare(
-    `INSERT INTO webhook_deliveries (id, webhook_id, event, payload, status, attempts, next_retry_at, delivered_at, last_error, created_at)
-     VALUES (?, ?, ?, ?, 'pending', 0, NULL, NULL, NULL, ?)`
+    `INSERT INTO webhook_deliveries (id, webhook_id, event, payload, status, attempts, next_retry_at, delivered_at, last_error, created_at, tenant_id)
+     VALUES (?, ?, ?, ?, 'pending', 0, NULL, NULL, NULL, ?, ?)`
   )
   const stmtUpdateDel  = db.prepare(
     `UPDATE webhook_deliveries
@@ -322,6 +382,18 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
      ORDER BY next_retry_at ASC
      LIMIT ?`
   )
+  // The claim is next_retry_at, which a pending row otherwise leaves null.
+  const stmtClaimInterrupted = db.prepare(
+    `UPDATE webhook_deliveries SET next_retry_at = ?1 + ?2
+     WHERE id IN (
+       SELECT id FROM webhook_deliveries
+       WHERE status = 'pending' AND event <> '${TEST_EVENT}'
+         AND COALESCE(next_retry_at, created_at + ?2) <= ?1
+       ORDER BY created_at ASC
+       LIMIT ?3
+     )
+     RETURNING *`
+  )
   const stmtGetDeliveries = db.prepare(
     `SELECT * FROM webhook_deliveries
      WHERE webhook_id = ?
@@ -333,17 +405,24 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
      ORDER BY created_at DESC
      LIMIT ?`
   )
+  const stmtTenantDeliveries = db.prepare(
+    `SELECT * FROM webhook_deliveries
+     WHERE webhook_id IN (SELECT id FROM webhooks WHERE tenant_id = ?1)
+       AND (?2 IS NULL OR webhook_id = ?2)
+     ORDER BY created_at DESC
+     LIMIT ?3`
+  )
   const stmtGetDelivery = db.prepare(`SELECT * FROM webhook_deliveries WHERE id = ?`)
 
   // Row → object helpers
   type HookRow = {
     id: string; url: string; events: string; secret: string
-    active: number; created_at: number; subscriber_id: string | null
+    active: number; created_at: number; subscriber_id: string | null; tenant_id: string | null
   }
   type DelRow = {
     id: string; webhook_id: string; event: string; payload: string
     status: string; attempts: number; next_retry_at: number | null
-    delivered_at: number | null; last_error: string | null; created_at: number
+    delivered_at: number | null; last_error: string | null; created_at: number; tenant_id: string | null
   }
 
   function rowToHook(r: HookRow): WebhookRegistration {
@@ -355,6 +434,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       active:     r.active === 1,
       createdAt:  r.created_at,
       subscriber: r.subscriber_id ?? null,
+      tenant:     r.tenant_id ?? null,
     }
   }
 
@@ -370,6 +450,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       deliveredAt: r.delivered_at,
       lastError:   r.last_error,
       createdAt:   r.created_at,
+      tenant:      r.tenant_id ?? null,
     }
   }
 
@@ -420,13 +501,13 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       stmtMarkApplied.run(at, subscriptionId, eventId)
     },
 
-    async register(url, events, secret?, subscriber?): Promise<WebhookRegistration> {
+    async register(url, events, secret?, subscriber?, tenant = null): Promise<WebhookRegistration> {
       const id  = crypto.randomUUID()
       const sec = secret ?? generateSecret()
       const now = Date.now()
       const sub = subscriber == null ? null : String(subscriber)
-      stmtInsertHook.run(id, url, JSON.stringify(events), sec, now, sub)
-      return { id, url, events, secret: sec, active: true, createdAt: now, subscriber: sub }
+      stmtInsertHook.run(id, url, JSON.stringify(events), sec, now, sub, tenant)
+      return { id, url, events, secret: sec, active: true, createdAt: now, subscriber: sub, tenant }
     },
 
     async unregister(id) {
@@ -452,14 +533,14 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       return (stmtFindForEvent.all(event) as HookRow[]).map(rowToHook)
     },
 
-    async createDelivery(webhookId, event, payload): Promise<WebhookDelivery> {
+    async createDelivery(webhookId, event, payload, tenant = null): Promise<WebhookDelivery> {
       const id  = crypto.randomUUID()
       const now = Date.now()
-      stmtInsertDel.run(id, webhookId, event, JSON.stringify(payload), now)
+      stmtInsertDel.run(id, webhookId, event, JSON.stringify(payload), now, tenant)
       return {
         id, webhookId, event, payload, status: 'pending',
         attempts: 0, nextRetryAt: null, deliveredAt: null,
-        lastError: null, createdAt: now,
+        lastError: null, createdAt: now, tenant,
       }
     },
 
@@ -485,11 +566,17 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
       )
     },
 
-    async pendingRetries(now, limit = 100): Promise<WebhookDelivery[]> {
-      return (stmtPendingRetries.all(now, limit) as DelRow[]).map(rowToDelivery)
+    async pendingRetries(now, limit = 100, attemptLimitMs): Promise<WebhookDelivery[]> {
+      const interrupted = attemptLimitMs === undefined
+        ? []
+        : stmtClaimInterrupted.all(now, attemptLimitMs, limit) as DelRow[]
+      const due = stmtPendingRetries.all(now, limit - interrupted.length) as DelRow[]
+      return [...interrupted, ...due].map(rowToDelivery)
     },
 
-    async getDeliveries(webhookId?, limit = 50): Promise<WebhookDelivery[]> {
+    async getDeliveries({ webhookId, tenant, limit = 50 }): Promise<WebhookDelivery[]> {
+      if (tenant !== undefined)
+        return (stmtTenantDeliveries.all(tenant, webhookId ?? null, limit) as DelRow[]).map(rowToDelivery)
       if (webhookId) {
         return (stmtGetDeliveries.all(webhookId, limit) as DelRow[]).map(rowToDelivery)
       }
@@ -603,7 +690,7 @@ async function attemptDelivery(
       // answering 307. A 3xx is a failed delivery, and the location is in the
       // error so its owner can see what happened.
       redirect: 'manual',
-      signal: AbortSignal.timeout(10_000),   // 10s timeout per attempt
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
 
     const redirected = res.status >= 300 && res.status < 400
@@ -634,6 +721,11 @@ export interface WebhookManager {
   // graded as them (`FJS-D193`). Absent, it is the principal in scope — which
   // is the caller for the HTTP route and nobody for app code at boot. State
   // `null` to say *nobody* deliberately.
+  //
+  // It is made in the tenant in scope. In none, it receives from every tenant
+  // and its `subscriber` is looked up in each, so the id must name the same
+  // person in all of them: where each tenant keeps its own users, `7` is a
+  // different person's rows in every file.
   register:   (url: string, events: string[], secret?: string,
                subscriber?: string | number | null) => Promise<WebhookRegistration>
   unregister: (id: string)  => Promise<void>
@@ -642,7 +734,8 @@ export interface WebhookManager {
   // Manual delivery — bypasses the event listener, useful for testing
   deliver: (event: string, payload: unknown) => Promise<void>
 
-  // Retry a specific dead delivery
+  // Retry a specific dead delivery. A subscriber who may no longer read the row
+  // is sent nothing: the delivery is `cancelled` and `error` says why.
   retry: (deliveryId: string) => Promise<WebhookDeliveryResult | null>
 
   // Delivery history
@@ -660,7 +753,7 @@ export interface WebhookManager {
   unsubscribe:   (id: string) => Promise<void>
   subscriptions: () => Promise<WebhookSubscription[]>
 
-  // Internal — used by the retry scheduler job
+  // Internal — one retry, as the scheduler makes it
   _store: IWebhookStore
   _attemptAndRecord: (registration: WebhookRegistration, delivery: WebhookDelivery) => Promise<void>
 }
@@ -726,7 +819,8 @@ export function webhooks(opts: WebhookOptions): Plugin {
     // Synchronous: every await below lives inside a nested handler, not here.
     register(app: App): void {
 
-      const targets             = opts.targets ?? {}
+      const lookupTimeoutMs     = opts.targets?.lookupTimeoutMs ?? LOOKUP_TIMEOUT_MS
+      const targets             = { ...opts.targets, lookupTimeoutMs }
       const manageLevel         = opts.manage ?? 5           // ADMINISTRATOR
       const deactivateAfterDead = opts.deactivateAfterDead ?? 3
 
@@ -802,7 +896,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
         // subscriber that is merely flaky is not turned off.
         // Most recent first, and this delivery is already among them — it was
         // written 'dead' three lines up.
-        const recent = await store.getDeliveries(registration.id, deactivateAfterDead)
+        const recent = await store.getDeliveries({ webhookId: registration.id, limit: deactivateAfterDead })
         if (recent.length < deactivateAfterDead || !recent.every(d => d.status === 'dead')) return
         await store.setActive(registration.id, false)
         app.events.emit('webhook:deactivated', {
@@ -816,6 +910,33 @@ export function webhooks(opts: WebhookOptions): Plugin {
         delivery:     WebhookDelivery
       ): Promise<void> {
         await recordResult(registration, delivery, await attemptDelivery(registration, delivery, targets))
+      }
+
+      /** Every attempt after the first, whoever asked for it: the clock, a person, or a restart. */
+      async function retryDelivery(
+        registration: WebhookRegistration,
+        delivery:     WebhookDelivery,
+      ): Promise<WebhookDeliveryResult> {
+        // A ping carries no row, and its event names no service.
+        const answer = delivery.event === TEST_EVENT
+          ? { send: true as const }
+          : await mayStillRead(app, { ...delivery, subscriber: registration.subscriber })
+
+        if (answer.send) {
+          const result = await attemptDelivery(registration, delivery, targets)
+          await recordResult(registration, delivery, result)
+          return result
+        }
+
+        const result = { ok: false, statusCode: null, error: answer.reason, ms: 0 }
+        // A database that would not open refused nobody, so the ladder goes on.
+        if (answer.unanswered) {
+          await recordResult(registration, delivery, result)
+          return result
+        }
+        await store.updateDelivery(delivery.id, { status: 'cancelled', nextRetryAt: null, lastError: answer.reason })
+        refuse(delivery.event, registration, answer.reason)
+        return result
       }
 
       // ── Fan-out on event bus ───────────────────────────────────────
@@ -836,8 +957,53 @@ export function webhooks(opts: WebhookOptions): Plugin {
         payload:         unknown,
         waitForDelivery = false,
       ): Promise<void> {
-        const registrations = await store.findForEvent(eventName)
-        const inFlight: Promise<void>[] = []
+        const scope = tenantKey(app.tenant())
+        const found = await store.findForEvent(eventName)
+        if (!found.length) return
+
+        const boundary = await boundaryOf(app, eventName)
+        if ('reason' in boundary) {
+          for (const reg of found) refuse(eventName, reg, boundary.reason)
+          return
+        }
+        let attempts: Promise<void>[]
+        try {
+          const from = await tenantOfEvent(app, { db: boundary.db, event: eventName, payload, scope })
+          const registrations = found.filter(reg => receivesFrom(reg, from))
+          attempts = await fanOut(eventName, payload, { ...boundary, from, registrations })
+        }
+        finally { boundary.release() }
+        if (waitForDelivery) await Promise.all(attempts)
+      }
+
+      const tenantKey = (tenant: unknown): string | null => tenant == null ? null : String(tenant)
+
+      // Here and not in the store, whose own answer could forget to. Another
+      // tenant's event is no refusal, or each one would report every tenant.
+      function receivesFrom(reg: WebhookRegistration, from: string | null): boolean {
+        if (!isTenanted() || reg.tenant === null) return true
+        return from !== null && tenantKey(reg.tenant) === from
+      }
+
+      function isTenanted(): boolean {
+        return !!(app as { tenants?: unknown }).tenants || rowTenancyOf(app.db) !== null
+      }
+
+      // Not recorded as pending either: a payload this subscriber may not read
+      // must not sit in a retry table for a day waiting to be sent.
+      function refuse(event: string, reg: WebhookRegistration, reason: string): void {
+        app.events.emit('webhook:refused', { event, webhookId: reg.id, reason })
+      }
+
+      /** Shape, record and start every delivery. Answers the attempts, which need no client. */
+      async function fanOut(
+        eventName: string,
+        payload:   unknown,
+        { db, tenant, from, registrations }: {
+          db: unknown; tenant: string | null; from: string | null; registrations: WebhookRegistration[]
+        },
+      ): Promise<Promise<void>[]> {
+        const attempts: Promise<void>[] = []
 
         // One shaping per SUBSCRIBER rather than per registration — two
         // destinations registered by one person read the same rows, and
@@ -853,7 +1019,8 @@ export function webhooks(opts: WebhookOptions): Plugin {
           let answer = shaped.get(key)
           if (!answer) {
             answer = await shapeForSubscriber({
-              db:         app.db,
+              db,
+              tenant,
               app,
               event:      eventName,
               payload,
@@ -863,25 +1030,19 @@ export function webhooks(opts: WebhookOptions): Plugin {
           }
 
           if (!answer.deliver) {
-            // Not recorded as pending either: a payload this subscriber may not
-            // read must not sit in a retry table for a day waiting to be sent.
-            app.events.emit('webhook:refused', {
-              event: eventName, webhookId: reg.id, reason: answer.reason,
-            })
+            refuse(eventName, reg, answer.reason)
             continue
           }
 
           try {
-            const delivery = await store.createDelivery(reg.id, eventName, answer.payload)
-            const attempt  = attemptAndRecord(reg, delivery)
-            if (waitForDelivery) inFlight.push(attempt.catch(() => {}))
-            else                 attempt.catch(() => {})
+            const delivery = await store.createDelivery(reg.id, eventName, answer.payload, from)
+            attempts.push(attemptAndRecord(reg, delivery).catch(() => {}))
           } catch (err) {
             app.events.emit('webhook:error', { event: eventName, error: err })
           }
         }
 
-        if (waitForDelivery) await Promise.all(inFlight)
+        return attempts
       }
 
       // Subscribe to declared events
@@ -909,7 +1070,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
       app.scheduler.every(
         `${Math.floor(retryInterval / 1000)} seconds`,
         async () => {
-          const overdue = await store.pendingRetries(Date.now())
+          const overdue = await store.pendingRetries(Date.now(), undefined, attemptLimitMs(lookupTimeoutMs))
           if (!overdue.length) return
           // Batch registration lookups: one query per DISTINCT webhook, not
           // one per delivery (the old N+1 did up to `limit` sequential round
@@ -922,10 +1083,99 @@ export function webhooks(opts: WebhookOptions): Plugin {
               regCache.set(delivery.webhookId, reg)
             }
             if (!reg || !reg.active) continue
-            attemptAndRecord(reg, delivery).catch(() => {})
+            retryDelivery(reg, delivery).catch(() => {})
           }
         }
       )
+
+      // ── Whose registration ─────────────────────────────────────────
+
+      /**
+       * The tenant work is being done in, or null for none. Never read off a
+       * body: a caller naming their own would be naming anybody's.
+       *
+       * `app.tenant()` answers inside a service call. A raw route has resolved
+       * none, since under both strategies the data hook is what does.
+       */
+      async function tenantInScope(): Promise<string | null> {
+        const known = tenantKey(app.tenant())
+        if (known !== null) return known
+
+        const caller = app.principal()
+        if (!namesTenant(caller)) return null
+        return app.withDb((db, user) => tenantKey(app.tenant()) ?? claimedTenant(db, user))
+      }
+
+      /**
+       * The tenant a management route is limited to, or null for all of them.
+       *
+       * Naming no tenant is refused rather than read as *every tenant*: a shop's
+       * admin only has to leave a header out to do it. `createApp({ tenants })`
+       * has no claim that marks an operator, so there it is always refused, by
+       * the data hook, and the whole list is `app.webhooks.list()`.
+       */
+      async function managedTenant(): Promise<string | null> {
+        // Nobody passes the guard only in development, in an app with no auth.
+        if (!app.principal()) return tenantInScope()
+        if (!isTenanted()) return null
+
+        return app.withDb((db, user) => {
+          const no      = currentCall()?.locals[NO_CLAIM] as NoClaim | undefined
+          const tenancy = rowTenancyOf(db)
+          if (!tenancy) {
+            if (no) refuseUnnamed(no, 'tenant')
+            return tenantKey(app.tenant())
+          }
+
+          const held = heldTenants(user, tenancy)
+          if (held.length && held.every(tenant => tenant !== null && tenant === held[0])) return held[0]!
+          if (held.some(tenant => tenant !== null)) throw new Forbidden(
+            `Whoever is acting for you does not belong to the '${tenancy.claim}' this request names. ` +
+            `Add them there, or do this yourself.`)
+
+          // One the operator does not belong to is still one they named.
+          if (no?.reason !== 'refused' && user && holdsPlatform(user, tenancy)) return null
+          return refuseUnnamed(no, tenancy.claim!)
+        })
+      }
+
+      // 400 where the request is incomplete and 403 where it is refused, as a
+      // scoped service answers. Never 401, which a client answers by signing out.
+      function refuseUnnamed(no: NoClaim | undefined, claim: string): never {
+        if (no?.reason === 'unnamed') throw new BadRequest(
+          `This request names no '${claim}', and a webhook belongs to one` +
+          (no.namedBy ? ` — name one with ${no.namedBy}.` : '.'))
+        if (no) throw new Forbidden(`You do not belong to the '${claim}' this request names, and its webhooks are its own.`)
+        throw new Forbidden(`This session carries no '${claim}', and a webhook belongs to one.`)
+      }
+
+      /** The tenant each side of this caller holds: one, or two where a bot is acting for somebody. */
+      function heldTenants(user: object | null, { claim, admission }: ResolvedTenancy): Array<string | null> {
+        if (!user) return []
+        const sides = (standingsOf(user) ?? [user]) as Array<Record<string, unknown>>
+        return sides.map(side => tenantKey(side[claim!] ?? (admission ? side[admission] : undefined)))
+      }
+
+      // The data hook refuses a request that names no tenant of
+      // `createApp({ tenants })`, and an operator's names none.
+      function namesTenant(caller: unknown): boolean {
+        const registry = (app as { tenants?: TenantRegistryLike }).tenants
+        if (!registry) return caller !== null
+        const headers   = inheritedCaller().headers
+        const principal = caller ? toDataPrincipal(caller) : null
+        return registry.tenantFor?.({ host: headers.host ?? null, headers, principal }) != null
+      }
+
+      // A client the app was handed without `createApp({ db })` has no data hook
+      // to lift the claim, and reading that as *no tenant* would show everything.
+      function claimedTenant(db: unknown, user: object | null): string | null {
+        const tenancy = rowTenancyOf(db)
+        return tenancy && user ? heldTenants(user, tenancy)[0] ?? null : null
+      }
+
+      const manages = (tenant: string | null, hook: WebhookRegistration): boolean =>
+        tenant === null || tenantKey(hook.tenant) === tenant
+
       // ── Build WebhookManager public API ──────────────────────────
 
       const manager: WebhookManager = {
@@ -950,7 +1200,15 @@ export function webhooks(opts: WebhookOptions): Plugin {
             : subscriber
 
           if (who === null) sayUnowned(url, app.db)
-          return store.register(url, events, secret, who)
+
+          const tenant = await tenantInScope()
+          const made   = await store.register(url, events, secret, who, tenant)
+          // A store that dropped it made a registration that receives from every tenant.
+          if (tenant !== null && tenantKey(made.tenant) !== tenant) {
+            await store.unregister(made.id)
+            throw new GeneralError('The webhook store did not record the tenant of a registration')
+          }
+          return made
         },
 
         async unregister(id) {
@@ -970,15 +1228,11 @@ export function webhooks(opts: WebhookOptions): Plugin {
           if (!delivery) return null
           const reg = await store.getRegistration(delivery.webhookId)
           if (!reg) return null
-          const result = await attemptDelivery(reg, delivery, targets)
-          // Shares the recording path, so a manual retry dead-letters and
-          // reschedules exactly like a scheduled one.
-          await recordResult(reg, delivery, result)
-          return result
+          return retryDelivery(reg, delivery)
         },
 
         async deliveries(webhookId, limit) {
-          return store.getDeliveries(webhookId, limit)
+          return store.getDeliveries({ webhookId, limit })
         },
 
         async getDelivery(id) {
@@ -1003,7 +1257,7 @@ export function webhooks(opts: WebhookOptions): Plugin {
         },
 
         _store:            store,
-        _attemptAndRecord: attemptAndRecord,
+        _attemptAndRecord: async (reg, delivery) => { await retryDelivery(reg, delivery) },
       }
 
       // own() rather than a plain assignment: two plugins owning one
@@ -1046,11 +1300,33 @@ export function webhooks(opts: WebhookOptions): Plugin {
       // to forge signed deliveries.
       const redact = ({ secret: _secret, ...rest }: WebhookRegistration) => rest
 
+      // Another tenant's row and one that is not there are the same 404, or the
+      // status would say which ids exist.
+      const managed = async (ctx: RouteCtx, id: string): Promise<WebhookRegistration> => {
+        guard(ctx)
+        const tenant = await managedTenant()
+        const hook   = await store.getRegistration(id)
+        if (!hook || !manages(tenant, hook)) throw new NotFound()
+        return hook
+      }
+
+      const managedDelivery = async (ctx: RouteCtx): Promise<WebhookDelivery> => {
+        guard(ctx)
+        const tenant   = await managedTenant()
+        const delivery = await store.getDelivery(ctx.route.id)
+        if (!delivery) throw new NotFound()
+        if (tenant === null) return delivery
+        const hook = await store.getRegistration(delivery.webhookId)
+        if (!hook || !manages(tenant, hook)) throw new NotFound()
+        return delivery
+      }
+
       // Registration
       app.get(`/webhooks`, async (ctx) => {
         guard(ctx)
-        const hooks = await store.list()
-        return ctx.json(hooks.map(redact))
+        const tenant = await managedTenant()
+        const hooks  = await store.list()
+        return ctx.json(hooks.filter(hook => manages(tenant, hook)).map(redact))
       })
 
       app.post(`/webhooks`, async (ctx) => {
@@ -1062,31 +1338,25 @@ export function webhooks(opts: WebhookOptions): Plugin {
         // subscriber off the principal in scope. Registering through the store
         // here instead is how the route came to be the one registration path
         // with no subscriber on it.
+        await managedTenant()
         const hook = await manager.register(body.url, body.events, body.secret)
         return ctx.json(hook, 201)   // includes secret — the one and only time
       })
 
       app.get(`/webhooks/{id}`, async (ctx) => {
-        guard(ctx)
-        const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) throw new NotFound()
-        return ctx.json(redact(hook))
+        return ctx.json(redact(await managed(ctx, ctx.route.id)))
       })
 
       app.delete(`/webhooks/{id}`, async (ctx) => {
-        guard(ctx)
-        const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) throw new NotFound()
-        await store.unregister(ctx.route.id)
+        const hook = await managed(ctx, ctx.route.id)
+        await store.unregister(hook.id)
         return ctx.empty()
       })
 
       // Test ping
       app.post(`/webhooks/{id}/test`, async (ctx) => {
-        guard(ctx)
-        const hook = await store.getRegistration(ctx.route.id)
-        if (!hook) throw new NotFound()
-        const delivery = await store.createDelivery(hook.id, 'webhook:test', { test: true, ts: Date.now() })
+        const hook     = await managed(ctx, ctx.route.id)
+        const delivery = await store.createDelivery(hook.id, TEST_EVENT, { test: true, ts: Date.now() }, hook.tenant)
         const result   = await attemptDelivery(hook, delivery, targets)
         // A test ping is one-shot and never enters the retry pipeline, so a
         // failure is terminal ('dead'), not 'failed'. Marking it 'failed' with
@@ -1111,21 +1381,19 @@ export function webhooks(opts: WebhookOptions): Plugin {
         const raw        = ctx.query.webhookId
         const webhookId  = raw === undefined || raw === null ? undefined : String(raw)
         const limit      = Number(ctx.query.limit ?? 50) || 50
-        const deliveries = await store.getDeliveries(webhookId, limit)
+        const tenant     = await managedTenant() ?? undefined
+        const deliveries = await store.getDeliveries({ webhookId, limit, tenant })
         return ctx.json(deliveries)
       })
 
       app.get(`/webhook-deliveries/{id}`, async (ctx) => {
-        guard(ctx)
-        const d = await store.getDelivery(ctx.route.id)
-        if (!d) throw new NotFound()
-        return ctx.json(d)
+        return ctx.json(await managedDelivery(ctx))
       })
 
       // Manual retry
       app.post(`/webhook-deliveries/{id}/retry`, async (ctx) => {
-        guard(ctx)
-        const result = await manager.retry(ctx.route.id)
+        const delivery = await managedDelivery(ctx)
+        const result   = await manager.retry(delivery.id)
         if (!result) throw new NotFound()
         return ctx.json(result)
       })
@@ -1193,7 +1461,9 @@ export function webhooks(opts: WebhookOptions): Plugin {
             throw new GeneralError('not applied')
           }
           if (outcome !== 'parked') await store.markApplied(sub.id, ev.id, Date.now())
-          return ctx.json({ received: true, outcome })
+          // A sender retries on the status and never reads the body, so a 2xx
+          // here would lose the event. 503 because some senders give up on a 4xx.
+          return ctx.json({ received: true, outcome }, outcome === 'parked' ? 503 : 200)
         })
       }
     },

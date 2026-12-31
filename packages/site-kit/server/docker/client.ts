@@ -1,7 +1,6 @@
-// server/docker/client.ts — the docker client as the build box and the Ask box
-// use it.
+// server/docker/client.ts — the docker client as the build box uses it.
 //
-// Files are streamed, never shared: a tar into a volume and a tar back out. A
+// Files are streamed, never shared: a tar into a volume. A
 // bind mount fails twice where the daemon is not this machine's own root one. An
 // app in a container names a path the daemon does not have, and a rootless
 // daemon maps no user for the app's uid, so the app could not delete what a
@@ -9,7 +8,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 
-/** Who a container's process is: `node`, in both images. The app's own uid may be one the daemon cannot map. */
+/** Who a container's process is: `node`, in the image. The app's own uid may be one the daemon cannot map. */
 export const BOX_USER = '1000:1000'
 
 /** Marks a volume that belongs to one run, with the box's name as its value. */
@@ -88,16 +87,6 @@ export async function sendFiles(dir: string, args: string[], { exclude = [], ...
   const ran    = heard(child)
   tar.stdout.pipe(child.stdin)
   return both(await limited(child, ran, limits), await packed)
-}
-
-/** Unpack into `dir` the tar a container writes on its stdout. */
-export async function takeFiles(dir: string, args: string[], limits: RunLimits = {}): Promise<Ran> {
-  const child = spawn('docker', args, { env: { ...clientEnv(), ...limits.env }, stdio: ['ignore', 'pipe', 'pipe'] })
-  const tar   = spawn('tar', ['-C', dir, '--no-same-owner', '--no-same-permissions', '-x'], { env: clientEnv(), stdio: ['pipe', 'ignore', 'pipe'] })
-  const ran      = heard(child, { keepStdout: false })
-  const unpacked = heard(tar)
-  child.stdout.pipe(tar.stdin)
-  return both(await limited(child, ran, limits), await unpacked)
 }
 
 const both = (box: Ran, tar: Ran): Ran => ({ ...box, exitCode: box.exitCode || tar.exitCode, output: box.output + tar.output })

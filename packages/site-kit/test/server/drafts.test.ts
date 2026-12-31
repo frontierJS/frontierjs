@@ -3,7 +3,7 @@
 //
 // What an app decides (whose site, who is told, where it builds) is a stand-in
 // here and proven in each app's own tests. The builder records what it was
-// handed; `claude` is a script that edits the copy it is run in.
+// handed; Claude is conduit-anthropic's sink, answering what each test scripts.
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
@@ -17,10 +17,11 @@ import { createApp, createService } from '@frontierjs/junction'
 import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { auditDatabase } from '../../../auth/test/audit-trail-model.ts'
 import { GatePlugin, LEVELS } from '../../../litestone/src/index.js'
-import { askDraft, askPage, askStatuses, PAGE_MAX_CHARS, pageFiles, queueAsk } from '../../server/ask.ts'
+import { edit, replace, standInClaude } from './claude.ts'
+import { askDraft, askPage, askStatuses, gradeAsk, PAGE_MAX_CHARS, pageFiles, queueAsk } from '../../server/ask.ts'
 import { editableRules } from '../../server/editable.ts'
 import { createEngine, type SiteDraftsOptions } from '../../server/engine.ts'
-import { siteDrafts, type AskBox, type BuildRequest, type BuildResult, type Published, type Release, type Releases, type Sites } from '../../server/index.ts'
+import { siteDrafts, type BuildRequest, type BuildResult, type Published, type Release, type Releases, type Sites } from '../../server/index.ts'
 import { previewStatuses } from '../../server/previews.ts'
 
 const git = (dir: string, ...argv: string[]) => execFileSync('git', ['-C', dir, ...argv], { encoding: 'utf8' }).trim()
@@ -106,30 +107,12 @@ const builder = async (request: BuildRequest): Promise<BuildResult> => {
   return { outcome: 'succeeded', url: PREVIEW, seconds: 1, log: 'built', ...next }
 }
 
-const CREDENTIAL = 'not-a-real-credential'
-const claude = join(tmp, 'claude')
-writeFileSync(claude, [
-  '#!/bin/sh',
-  'prompt=$(cat)',
-  'ok() { echo \'{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":1}\'; }',
-  'case "$prompt" in',
-  '  *"take forever"*) sleep 30 ;;',
-  '  *"the component"*) mkdir -p content/blocks; echo "<p>x</p>" > content/blocks/new.mesa; ok ;;',
-  '  *) sed -i s/nine/eight/ content/routes/index.md; ok ;;',
-  'esac',
-].join('\n'), { mode: 0o755 })
-const stopped: string[] = []
-const box: AskBox = {
-  bin: claude,
-  credential: { name: 'ANTHROPIC_API_KEY', value: CREDENTIAL },
-  envFor: () => ({ PATH: process.env.PATH! }),
-  stop: (name) => { stopped.push(name) },
-}
+const claude = await standInClaude()
 
 const published: Published[] = []
 const options: SiteDraftsOptions = {
   sites, dir, env: {}, publicUrl: 'https://app.example', builder, addressWaitSeconds: 5,
-  ask: () => box,
+  ask: () => claude.stream,
   observers: {
     previewed: () => { throw new Error('the row could not be written') },
     published: (event) => { published.push(event) },
@@ -159,6 +142,7 @@ ${authSchemaFragments('main')}`,
 } as never) as any
 await env.app.jobs.start()
 afterAll(async () => {
+  await claude.stop()
   await env.close()
   address.stop(true)
   rmSync(tmp, { recursive: true, force: true })
@@ -290,16 +274,34 @@ describe('an ask', () => {
     return draft
   }
 
+  const HOURS = [replace(page, 'nine', 'eight')]
+  const file  = (draft: string, path = page) => git(remote, 'show', `draft/${draft}:${path}`)
+  const run   = async (name: string, turns: Parameters<typeof claude.answers>[0], opts = {}) => {
+    const draft = await queue(name, 'x')
+    const head  = git(remote, 'rev-parse', `draft/${draft}`)
+    await claude.answers(turns)
+    const status = await askDraft(engine, SITE, draft, who, opts)
+    return { draft, status, moved: git(remote, 'rev-parse', `draft/${draft}`) !== head }
+  }
+
   test('commits what passes as the asker, and previews it', async () => {
     await call(owner, 'open', { name: 'Asked' })
+    await claude.answers([{ toolUse: HOURS }, { text: 'The hours now say eight.' }])
     await call(owner, 'ask', { draft: 'asked', request: 'Change the hours' })
     const ask = await until('the ask', () => {
       const last = askStatuses(dir, SITE).asked
       return last?.state === 'kept' || last?.state === 'failed' ? last : null
     })
-    expect(ask).toMatchObject({ state: 'kept', error: null })
+    expect(ask).toMatchObject({ state: 'kept', error: null, reply: 'The hours now say eight.' })
+    expect(ask.cost).toBeGreaterThan(0)
+    expect(file('asked')).toContain('eight')
     expect(git(remote, 'log', '-1', '--format=%an|%s', 'draft/asked')).toBe('Owner|Asked: Change the hours')
     await until('its preview', () => previewStatuses(dir, SITE).asked?.built === ask.kept)
+
+    // What went out: the model and effort ruled, the two tools, and the request last.
+    const [sent] = await claude.requests()
+    expect(sent).toMatchObject({ model: 'claude-opus-5-6', output_config: { effort: 'low' }, tools: [{ name: 'str_replace_based_edit_tool' }, { name: 'search' }] })
+    expect(sent.messages[0].content).toEndWith('The change: Change the hours')
   })
 
   test('waits for the one before it', async () => {
@@ -307,31 +309,61 @@ describe('an ask', () => {
     expect((await refusal(call(owner, 'ask', { draft, request: 'And another' })))?.status).toBe(409)
   })
 
-  test('past its time is stopped by name, and nothing is kept', async () => {
-    const draft = await queue('Slow', 'take forever')
-    expect(await askDraft(engine, SITE, draft, who, { timeoutMs: 300 })).toMatchObject({ state: 'failed', error: 'the run ended without an answer' })
-    expect(stopped.at(-1)).toMatch(/^site-ask-[0-9a-f]{12}$/)
+  test('adds a page, and one that changes nothing is an answer and no commit', async () => {
+    const added = await run('Added', [{ toolUse: [edit('create', { path: '/content/routes/faq/new.md', file_text: 'Hello.\n' })] }, { text: 'Added.' }])
+    expect(added.status).toMatchObject({ state: 'kept', files: [{ path: 'content/routes/faq/new.md' }] })
+    expect(file(added.draft, 'content/routes/faq/new.md')).toBe('Hello.')
+    const same = await run('Same', [{ toolUse: [...HOURS, replace(page, 'eight', 'nine')] }, { text: 'Which hours?' }])
+    expect(same).toMatchObject({ status: { state: 'answered', files: [], reply: 'Which hours?', error: null }, moved: false })
   })
 
-  test('in a box that holds its own copy is kept from what comes back, and fails when nothing does', async () => {
-    const held = (back: (dir: string) => Promise<void>) => createEngine({ ...options, ask: () => ({ ...box, prepare: async (run) => () => back(run) }) })
-    const lost = await queue('Lost', 'Change the hours')
-    expect(await askDraft(held(async () => { throw new Error('the box went away') }), SITE, lost, who)).toMatchObject({ state: 'failed', error: 'nothing was kept: the box went away' })
-    expect(stopped.length).toBeGreaterThan(0)
-    const back = await queue('Back', 'Change the hours')
-    const ask = await askDraft(held(async (run) => writeFileSync(join(run, 'content/routes/index.md'), readFileSync(join(run, 'content/routes/index.md'), 'utf8').replace('eight', 'ten'))), SITE, back, who)
-    expect(ask).toMatchObject({ state: 'kept' })
-    expect(git(remote, 'show', 'draft/back:content/routes/index.md')).toContain('ten')
+  test('hears a refusal as it writes, and what else it changed is kept', async () => {
+    const { draft, status } = await run('Component', [
+      { toolUse: [edit('create', { path: 'content/blocks/new.mesa', file_text: '<p>x</p>' }), ...HOURS] },
+      { text: 'I changed the hours and could not add the component.' },
+    ])
+    expect(status).toMatchObject({ state: 'kept', files: [{ path: page }] })
+    expect(file(draft)).toContain('eight')
+    const [, second] = await claude.requests()
+    expect(second.messages[2].content).toMatchObject([{ is_error: true, content: expect.stringContaining('Not allowed, and the file is unchanged') }, { content: 'Successfully replaced text at exactly one location.' }])
   })
 
-  test('that writes a component is refused where the app does not open them', async () => {
-    const draft = await queue('Component', 'change the component')
-    expect(await askDraft(engine, SITE, draft, who)).toMatchObject({ state: 'failed', error: expect.stringMatching(/^nothing was kept: content\/blocks\/new\.mesa/) })
+  test.each([
+    ['cut off',        { reply: 'max_tokens' }, 'the answer was cut off before it finished: ask for less at once'],
+    ['declined',       { reply: 'refusal' },    'Claude declined this request: declined by safeguards'],
+    ['broken by them', { failNext: true },      /^Claude did not answer: An unexpected error/],
+  ])('that was %s keeps nothing, though it had changed a file', async (name, then, error) => {
+    const draft = await queue(name, 'x')
+    const head  = git(remote, 'rev-parse', `draft/${draft}`)
+    await claude.answers([{ toolUse: HOURS }])
+    // Armed from inside the run, so the second answer is the one that fails.
+    async function* stream(req: Parameters<typeof claude.stream>[0]) {
+      if ((req.body as { messages: unknown[] }).messages.length > 1) await claude.arm(then)
+      yield* claude.stream(req)
+    }
+    expect(await askDraft(createEngine({ ...options, ask: () => stream }), SITE, draft, who)).toMatchObject({ state: 'failed', files: [], error: typeof error === 'string' ? error : expect.stringMatching(error) })
+    expect(git(remote, 'rev-parse', `draft/${draft}`)).toBe(head)
   })
 
-  test('is refused, and nothing queued, where the app hands over no box', async () => {
+  test('past its time is stopped, and nothing is kept', async () => {
+    const draft = await queue('Slow', 'x')
+    await claude.arm({ lost: true })
+    expect(await askDraft(engine, SITE, draft, who, { timeoutMs: 300 })).toMatchObject({ state: 'failed', error: 'the ask ran out of time before it finished' })
+  })
+
+  test('is refused, and nothing queued, where the app hands over no connection', async () => {
     const draft = await queue('Unset', 'x')
     expect(await askDraft(createEngine({ ...options, ask: undefined }), SITE, draft, who)).toMatchObject({ state: 'failed', error: 'Ask is not set up yet' })
+  })
+
+  test('is graded again on the files it left, whatever the tools let past', async () => {
+    const left = mkdtempSync(join(tmp, 'left-'))
+    mkdirSync(join(left, 'content/settings'), { recursive: true })
+    writeFileSync(join(left, 'content/settings/theme.css'), 'b')
+    writeFileSync(join(left, 'notes.md'), 'x')
+    expect(gradeAsk(editableRules(), left, new Map([['content/settings/theme.css', 'a']]))).toEqual([
+      expect.stringContaining('content/settings/theme.css is not markdown'), expect.stringContaining('notes.md is outside content/'),
+    ])
   })
 
   test('is given its page whole until the budget is spent, then by name, and no address that adds a line to the prompt', () => {

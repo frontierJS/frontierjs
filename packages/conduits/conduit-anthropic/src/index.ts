@@ -24,13 +24,13 @@
 import { ConduitStreamError } from '@frontierjs/conduit'
 import type { ConduitChunk, ConduitError, ConduitRequest, ConduitResult, TargetDescriptor } from '@frontierjs/conduit'
 import { translate, type AnthropicFailure } from './errors.ts'
-import { billedPasses } from './prices.ts'
 import { pause, resendable, RESEND_WAIT_CAP_MS, RESEND_WAIT_MS } from './resend.ts'
-import type { AssistantBlock, CountTokensResponse, MessagesRequest, MessagesResponse, StreamEvent, ToolResultBlock, ToolUseBlock, Usage } from './types.ts'
+import type { AssistantBlock, CountTokensResponse, MessagesRequest, MessagesResponse, StreamEvent, ToolUseBlock, Usage } from './types.ts'
 
 export * from './types.ts'
 export * from './errors.ts'
 export * from './door.ts'
+export * from './loop.ts'
 export * from './prices.ts'
 
 export const ANTHROPIC_TARGET  = 'provider:anthropic'
@@ -172,78 +172,6 @@ export async function countTokens(send: Send, req: Omit<MessagesRequest, 'max_to
   const result = await send<CountTokensResponse>({ method: 'POST', path: '/v1/messages/count_tokens', ...wire(req), replayable: true, validate: isCount })
   if (result.error) return { error: translate(result.error, result.meta.status) }
   return { count: result.data }
-}
-
-// ─── The tool loop ───────────────────────────────────────────────────────────
-
-export type ToolTable = Record<string, (input: Record<string, unknown>) => Promise<unknown> | unknown>
-
-export interface ToolLoopResult {
-  /** The final message, where the loop ended on something other than `tool_use`. */
-  message?:  MessagesResponse
-  error?:    AnthropicFailure
-  /** Every turn's usage summed, including the turn that failed or was capped. */
-  usage:     UsageSum
-  turns:     number
-  /** The conversation as it stands, so a capped loop can be resumed with a larger budget. */
-  messages:  MessagesRequest['messages']
-}
-
-/** `Usage` with the vendor's `null`s read as zero, so it can be added to. */
-export type UsageSum = { [K in Exclude<keyof Usage, 'cache_creation' | 'iterations'>]-?: number }
-
-const zeroUsage = (): UsageSum => ({ input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 })
-
-function addUsage(sum: UsageSum, u: Partial<Usage> | undefined): void {
-  if (!u) return
-  sum.input_tokens                += u.input_tokens                ?? 0
-  sum.output_tokens               += u.output_tokens               ?? 0
-  sum.cache_creation_input_tokens += u.cache_creation_input_tokens ?? 0
-  sum.cache_read_input_tokens     += u.cache_read_input_tokens     ?? 0
-}
-
-/**
- * `stop_reason: 'tool_use'` → run every tool the turn asked for → append the
- * results → ask again, until the model stops or `maxTurns` is spent. A
- * `pause_turn` (a server tool's loop hit its limit) is asked again with the
- * paused turn as the last message and no user turn after it; that is how the
- * API resumes one. A tool
- * that throws, or a name the table lacks, is handed back as an `is_error`
- * result rather than ending the loop: the model asked, and the model can
- * recover. Each turn is a bill, so the cap is not optional and the sum is
- * reported whichever way the loop ends.
- */
-export async function runToolLoop(send: Send, req: MessagesRequest, tools: ToolTable, opts: { maxTurns?: number } = {}): Promise<ToolLoopResult> {
-  const maxTurns = opts.maxTurns ?? 10
-  const messages = [...req.messages]
-  const usage    = zeroUsage()
-  let   turns    = 0
-
-  while (turns < maxTurns) {
-    const { message, error } = await createMessage(send, { ...req, messages })
-    turns++
-    if (error) return { error, usage, turns, messages }
-    for (const pass of billedPasses(message!.usage)) addUsage(usage, pass)
-    messages.push({ role: 'assistant', content: message!.content })
-    if (message!.stop_reason === 'pause_turn') continue
-    if (message!.stop_reason !== 'tool_use') return { message, usage, turns, messages }
-
-    const asked = message!.content.filter((b): b is ToolUseBlock => b.type === 'tool_use')
-    const results: ToolResultBlock[] = []
-    for (const call of asked) {
-      const fn = Object.hasOwn(tools, call.name) ? tools[call.name] : undefined
-      if (!fn) { results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: `no tool named '${call.name}'` }); continue }
-      try {
-        const out = await fn(call.input)
-        results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) })
-      } catch (e) {
-        results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: (e as Error).message })
-      }
-    }
-    messages.push({ role: 'user', content: results })
-  }
-
-  return { error: { kind: 'turn_limit', message: `anthropic: the tool loop was still asking for tools after ${maxTurns} turn(s)`, retryable: false }, usage, turns, messages }
 }
 
 // ─── Streaming ───────────────────────────────────────────────────────────────

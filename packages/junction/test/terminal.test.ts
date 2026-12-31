@@ -41,7 +41,9 @@ describe('frames', () => {
       kill() {},
     }
   }) as never)
-  afterAll(() => spy.mockRestore())
+  // The session is already there as far as these care, so no tmux server is asked.
+  const sync = spyOn(Bun, 'spawnSync').mockImplementation((() => ({ exitCode: 0 })) as never)
+  afterAll(() => { spy.mockRestore(); sync.mockRestore() })
 
   const ctx = (query: Record<string, unknown>) => ({ query, route: {}, headers: {}, locals: {} as Record<string, unknown>, send() {}, close() {} })
 

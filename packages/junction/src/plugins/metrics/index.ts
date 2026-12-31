@@ -51,8 +51,8 @@ export interface MetricsPluginOptions {
   scrapeMs?: number
   /** How often complete hours are folded and redundant raw pruned. */
   rollupMs?: number
-  /** How long raw readings are kept. Anything older has an hour row covering
-   *  it and is redundant, not lost. */
+  /** How long raw readings are kept, at least: an hour is pruned whole, once all
+   *  of it is older than this. Anything pruned has an hour row covering it. */
   rawRetentionMs?: number
   /** Which series only ever go up. DECLARED, never guessed — see below. */
   counters?: RegExp[]
@@ -104,6 +104,7 @@ export function metrics(opts: MetricsPluginOptions = {}) {
   // itself through the same seam it is fed by — a cardinality explosion is
   // otherwise invisible until a disk fills.
   let series = 0, written = 0, folded = 0, pruned = 0, refused = 0
+  const saidRefused = new Set<string>()
 
   return {
     name: 'metrics-store',
@@ -129,6 +130,12 @@ export function metrics(opts: MetricsPluginOptions = {}) {
     // All of it is work(): a one-shot boot that scraped would write a
     // reading for a process nobody was serving from.
     async work(app: App): Promise<void> {
+      // Once, here: record() and every scrape would otherwise drop readings
+      // with nothing said.
+      if (!sys(app)) app.logger.warn(
+        'metrics() has nowhere to store points: createApp was given no `db`, so record() ' +
+        'and every scrape keep nothing.')
+
       // One reading before the first tick, so a short-lived process still
       // leaves a row rather than nothing. Not awaited: work() runs before
       // `listen`, and a first scrape costs basecamp ~100ms. shutdown() waits.
@@ -269,32 +276,43 @@ export function metrics(opts: MetricsPluginOptions = {}) {
           // moment those exist.
           const increase = s.type === 'counter' ? counterIncrease(readings) : null
           const figures  = { min: Math.min(...values), max: Math.max(...values), sum, count: values.length, increase }
+          const where    = { seriesId: s.id, hour }
 
-          await db.metricHour.upsert({
-            where: { seriesId: s.id, hour }, create: { seriesId: s.id, hour, ...figures }, update: figures,
-          })
-          folded++
-
-          const expired = readings.filter(p => p.at < Date.now() - retentionMs)
-          if (!expired.length) continue
+          // Pruned whole or not at all, so a refold reads every point of the
+          // hour. Past retention an existing row may be all that is left of it,
+          // and the raw beside it only what arrived late: refolding would
+          // replace sixty readings with one.
+          const past = hour + HOUR <= Date.now() - retentionMs
+          const kept = past ? await db.metricHour.findFirst({ where }) : null
+          if (!kept) {
+            await db.metricHour.upsert({ where, create: { ...where, ...figures }, update: figures })
+            folded++
+          }
+          if (!past) continue
 
           // Read the row BACK — not the variable just written — and compare it
-          // to the raw it claims to replace. A fold that lost a point fails
-          // here and the raw survives, which is the outcome worth having: a
-          // store that is too big is a nuisance, one that is wrong is worse
-          // than none.
-          const rolled = await db.metricHour.findFirst({ where: { seriesId: s.id, hour } })
-          if (!rolled || Math.abs(rolled.sum - sum) > EPSILON || rolled.count !== values.length) {
+          // to the raw it claims to replace. A fold that lost a point, or a
+          // reading that arrived after the row was made, fails here and the raw
+          // survives, which is the outcome worth having: a store that is too
+          // big is a nuisance, one that is wrong is worse than none.
+          const rolled = kept ?? await db.metricHour.findFirst({ where })
+          const covers = rolled && Math.abs(rolled.sum - sum) <= EPSILON && rolled.count === values.length
+            && rolled.min === figures.min && rolled.max === figures.max
+          if (!covers) {
             refused++
+            // The hour stays refused, so every later pass meets it again.
+            const key = `${s.id}:${hour}`
+            if (saidRefused.has(key)) continue
+            saidRefused.add(key)
             app.logger?.error?.('[Junction] metrics rollup refused to prune', {
               series: s.name, hour: new Date(hour).toISOString(),
               rolled: rolled?.sum, count: rolled?.count, raw: sum, rawCount: values.length,
             })
             continue
           }
-          const upTo = Math.max(...expired.map(p => p.at))
-          await db.metricPoint.deleteMany({ where: { seriesId: s.id, at: { lte: upTo } } })
-          pruned += expired.length
+          // Bounded below too, or this takes an earlier hour that was refused.
+          await db.metricPoint.deleteMany({ where: { seriesId: s.id, at: { gte: hour, lte: hour + HOUR - 1 } } })
+          pruned += values.length
         }
       }
     } catch (err) {

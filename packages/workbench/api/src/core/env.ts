@@ -95,6 +95,10 @@ export const spec = {
   // points it at a scratch repo, so the real one is never touched.
   CLERK_DIR: {},
 
+  // The reports skill's folder, which /research/ edits. Absent, `reportsDir()`
+  // takes ~/.claude/skills/reports. A test or drive points it at a copy.
+  REPORTS_DIR: {},
+
   // The job queue's own file. Absent, db/workbench-jobs.db beside the main one,
   // so a drive over a temp database does not queue into the owner's.
   JOBS_DATABASE_URL: {},
@@ -128,3 +132,6 @@ export const clerkDir = () => {
   if (set === '~') return homedir()
   return set.startsWith('~/') ? join(homedir(), set.slice(2)) : set
 }
+
+/** The reports skill's folder. `REPORTS_DIR`, else `~/.claude/skills/reports`. Read per call, like `workbenchDir()`. */
+export const reportsDir = () => process.env.REPORTS_DIR || join(homedir(), '.claude', 'skills', 'reports')

@@ -32,7 +32,7 @@ All three are the owner's, on 2026-11-22.
 | 3 | **Measuring.** terra-draw through an adapter over our renderer, area from `toolbelt/geo`. | after Stage 2 |
 | — | **Vendors.** Tiles, imagery and geocoding, behind a conduit target. | Q3, Q4, Q8 |
 
-The package is `@frontierjs/map-kit`, marked `private: true` while it is worked
+The package is `@frontierjs/map-kit`, admitted to releases by `FJS-D2654` once it was worked
 out (Q1).
 
 ## Why draw it ourselves

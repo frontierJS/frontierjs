@@ -2215,6 +2215,8 @@ app.configure(webhooks({
 
 The plugin listens for declared events, writes a `webhook_deliveries` row, fires the HTTP request immediately, and schedules retries on failure: 1m → 5m → 30m → 2h → 8h → 24h. After 7 attempts the delivery is marked `dead` and stays in the table permanently.
 
+Every retry first asks again whether the subscriber may read the row. One who may not is sent nothing and the delivery is `cancelled`; otherwise the stored payload goes out unchanged. A check that could not be made, such as a database that would not open, counts as a failed attempt.
+
 **Registering a subscriber:**
 
 ```typescript fragment
@@ -2243,7 +2245,7 @@ app.configure(webhooks({
     // whom the app decides; the route never mints one.
     await app.runAs(null, () => app.service('orders').call('record', null, ev.payload))
     return 'applied'          // or 'ignored' — both make a redelivery a duplicate
-                              // or 'parked' — the subject is not here yet; the sender's retry runs this again
+                              // or 'parked' — the subject is not here yet: answers 503, so the sender's retry runs this again
   },
 }))
 
@@ -2253,6 +2255,8 @@ const sub = await app.webhooks.subscribe({ to: 'shop' })
 ```
 
 The order is verify → receipt → `receive` → mark applied, and **dedupe means applied, not seen**: a `receive` that throws answers 500 and leaves the receipt unapplied, so the sender's retry gets a clean run — applying twice must be safe, which the subject's own unique key is for. A forgery, a stale clock, a replayed nonce and an unknown id are one 401, `not verified`, with the reason in the log and never the body. `secrets` is a list so a rotation is two valid keys for a while; `subscribe({ to, secrets })` states them, absent means one is minted. With no `receive` the route is not mounted.
+
+Under `createApp({ tenants })` an event is graded against the tenant it was emitted for, so one emitted with no tenant in scope, `app:ready` and `app:shutdown` included, is delivered to nobody and says so once. A delivery a dead process left `pending` is sent again by the retry timer once no attempt can still be running; a store of your own does that by honoring `pendingRetries`'s third argument.
 
 **Other API:**
 
@@ -2266,8 +2270,8 @@ const deliveryId = 'd-1', hookId = 'h-1'
 const { id: subId } = await app.webhooks.subscribe({ to: 'shop' })
 
 await app.webhooks.deliver('orders:created', payload)  // manual fan-out
-await app.webhooks.retry(deliveryId)                   // force-retry a dead delivery
-const list = await app.webhooks.list()                  // all registrations
+await app.webhooks.retry(deliveryId)                   // retry a dead delivery; cancelled if access was lost
+const list = await app.webhooks.list()                  // all registrations, every tenant's
 const log  = await app.webhooks.deliveries(hookId)     // delivery history
 const subs = await app.webhooks.subscriptions()         // what this app receives from
 await app.webhooks.unsubscribe(subId)
@@ -2286,6 +2290,10 @@ await app.webhooks.unsubscribe(subId)
 | `GET {apiPrefix}/webhook-deliveries/{id}` | one delivery |
 | `POST {apiPrefix}/webhook-deliveries/{id}/retry` | manually retry |
 
+**In an app with tenancy, a registration belongs to the tenant it was made in** (`FJS-D2663`). It receives only that tenant's events, and these routes manage only the caller's tenant: another tenant's id answers 404, and a request naming no tenant is refused. Under `strategy row` a caller holding `<claim>Platform` who names no tenant manages every one. Under `createApp({ tenants })` the full list is `app.webhooks.list()`, in server code.
+
+A registration made in no tenant receives from all of them, each event graded as its subscriber, so its subscriber id must name the same person in every tenant. One stored before tenants were recorded counts as made in none: remove it and register it again inside its tenant.
+
 **REPL commands:**
 
 ```
@@ -2297,7 +2305,7 @@ webhooks retry <delivery-id>              force-retry dead/failed
 webhooks test <webhook-id>                fire a test ping
 ```
 
-**Custom store** — `createSqliteWebhookStore` takes a raw `bun:sqlite` `Database`; implement `IWebhookStore` for Postgres, Redis, etc.:
+**Custom store** — `createSqliteWebhookStore` takes a raw `bun:sqlite` `Database`; implement `IWebhookStore` for Postgres, Redis, etc. A store must keep the `tenant` of a registration and of a delivery; one that drops it is refused at registration:
 
 ```typescript
 import { Database } from 'bun:sqlite'

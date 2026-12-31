@@ -11,7 +11,7 @@ the diff: a URL that changed without a change you meant to make is a link
 somebody else already published.
 
 ```
-37 routes · 2 layouts · target spa · trailing slash always
+38 routes · 2 layouts · target spa · trailing slash always
 ```
 
 ## Routes
@@ -53,6 +53,7 @@ column is what the page DECLARED, already merged down the layout chain.
 | `/notifications/` | `src/routes/notifications/index.mesa` | `src/routes/_module.mesa` | — |
 | `/prototypes/` | `src/routes/prototypes/index.mesa` | `src/routes/_module.mesa` | — |
 | `/recommended-services/` | `src/routes/recommended-services/index.mesa` | `src/routes/_module.mesa` | — |
+| `/research/` | `src/routes/research/index.mesa` | `src/routes/_module.mesa` | — |
 | `/scratchpad/` | `src/routes/scratchpad/index.mesa` | `src/routes/_module.mesa` | — |
 | `/security/` | `src/routes/security/index.mesa` | `src/routes/_module.mesa` | — |
 | `/servers/` | `src/routes/servers/index.mesa` | `src/routes/_module.mesa` | — |
@@ -98,6 +99,7 @@ this section exists to show.
 - `/notifications/` — siteName: `Workbench` · title: `Notifications`
 - `/prototypes/` — siteName: `Workbench` · title: `Prototypes`
 - `/recommended-services/` — siteName: `Workbench` · title: `Recommended services`
+- `/research/` — siteName: `Workbench` · title: `Research`
 - `/scratchpad/` — siteName: `Workbench` · title: `Scratchpad`
 - `/security/` — siteName: `Workbench` · title: `Security`
 - `/servers/` — siteName: `Workbench` · title: `Servers`
@@ -110,5 +112,5 @@ this section exists to show.
 Every `_module.mesa` reached by a route. One that is here and wraps nothing
 you expected is a directory boundary in the wrong place.
 
-- `src/routes/_module.mesa` — 25 routes: `/`, `/atlas/`, `/atlas/autopilot/`, `/atlas/decide/`, `/basecamps/`, `/basecamps/new/`, `/capture/`, `/captures/`, `/charter/`, `/charter/drill/`, `/clerk/`, `/clerk/recap/`, `/computer/`, `/git-activity/local/`, `/home/`, `/login/`, `/notifications/`, `/prototypes/`, `/recommended-services/`, `/scratchpad/`, `/security/`, `/servers/`, `/settings/`, `/terminal/`, `/workbench/`
+- `src/routes/_module.mesa` — 26 routes: `/`, `/atlas/`, `/atlas/autopilot/`, `/atlas/decide/`, `/basecamps/`, `/basecamps/new/`, `/capture/`, `/captures/`, `/charter/`, `/charter/drill/`, `/clerk/`, `/clerk/recap/`, `/computer/`, `/git-activity/local/`, `/home/`, `/login/`, `/notifications/`, `/prototypes/`, `/recommended-services/`, `/research/`, `/scratchpad/`, `/security/`, `/servers/`, `/settings/`, `/terminal/`, `/workbench/`
 - `src/routes/messages/_module.mesa` — 12 routes: `/messages/`, `/messages/:id/`, `/messages/activity/`, `/messages/browse/`, `/messages/catch-up/`, `/messages/drafts/`, `/messages/groups/`, `/messages/saved/`, `/messages/scheduled/`, `/messages/search/`, `/messages/threads/`, `/messages/waiting/`

@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type SessionAgent, sessionArgv, writeMcpConfig } from './argv.ts'
+import { type Gated, type SessionAgent, sessionArgv, writeMcpConfig } from './argv.ts'
 import { type Command, commandsOf, type Init, initOf, MODES, mergeCommands, type ModelChoice, modelsOf, type Usage, usageOf } from './catalog.ts'
 import { agentCall, agentEventOf, type AskEvent, readAskEvent } from './events.ts'
 import { askCard, askSummary, BadAnswer, type Card, decide, type Extra } from './permission.ts'
@@ -70,6 +70,8 @@ export type SessionOptions = {
    * a 0600 file removed when the process ends, never argv, where `ps` shows them.
    */
   agent?:          SessionAgent | null
+  /** Chosen built-in tools and no settings file; as for `agent`, mode `default` and no Always allow. */
+  gated?:          Gated | null
   onEvent:         (e: SessionEvent) => void
   /** Observer: each complete `assistant` and `user` message, never the echo of the host's own. A throw in it is dropped. */
   onMessage?:      (m: SessionMessage) => void
@@ -126,7 +128,7 @@ export class Session {
     this.o = o
     this.cwd = o.cwd
     this.host = o.host ?? 'host'
-    this.mode = o.agent ? 'default' : o.permissionMode ?? null
+    this.mode = o.agent || o.gated ? 'default' : o.permissionMode ?? null
     const command = o.command ?? 'claude'
     let mcpConfig: string | null = null
     if (o.agent) {
@@ -135,7 +137,7 @@ export class Session {
     }
     let argv: string[]
     try {
-      argv = sessionArgv({ session: o.session, permissionMode: o.permissionMode, model: o.model, effort: o.effort, allowBypass: o.allowBypass, agent: o.agent, mcpConfig })
+      argv = sessionArgv({ session: o.session, permissionMode: o.permissionMode, model: o.model, effort: o.effort, allowBypass: o.allowBypass, agent: o.agent, mcpConfig, gated: o.gated })
     } catch (e) {
       this.removeConfig()
       throw e
@@ -254,6 +256,7 @@ export class Session {
     if (!ask) throw new BadAnswer(`Claude is not waiting on request ${request.slice(0, 80)}`)
     // An agent's rule would skip every later prompt for that tool, and each one is a call the host must approve.
     if (this.o.agent && extra.always === true) throw new BadAnswer('an agent session takes no Always allow')
+    if (this.o.gated && extra.always === true) throw new BadAnswer('a gated session takes no Always allow')
     const decision = decide(ask, behavior, message, extra, this.host, this.o.deny)
     if (!decision) throw new BadAnswer('behavior is allow or deny')
     this.proto.answer(request, decision)
@@ -261,10 +264,17 @@ export class Session {
     return decision
   }
 
+  /** A deny the host's own rule made: the model reads `message` as it is, with no person named. */
+  refuse(request: string, message: string): void {
+    if (!this.proto.answer(request, { behavior: 'deny', message })) return
+    this.o.onEvent({ type: 'answered', request, behavior: 'deny' })
+  }
+
   /** `set_permission_mode`: the mode the CLI reports. */
   async setMode(mode: string): Promise<string> {
     // Any other mode lets a call the host must approve run without asking.
     if (this.o.agent && mode !== 'default') throw new BadAnswer('an agent session stays in default mode')
+    if (this.o.gated && mode !== 'default') throw new BadAnswer('a gated session stays in default mode')
     const r = (await this.proto.request('set_permission_mode', { mode })) as { mode?: unknown } | null
     return typeof r?.mode === 'string' ? r.mode : mode
   }
@@ -299,7 +309,7 @@ export class Session {
   }
 
   private cardOf(a: Ask): Card & Record<string, unknown> {
-    return { ...askCard(a), ...(this.o.card?.(a) ?? {}), ...(this.o.agent ? { always: false } : {}) }
+    return { ...askCard(a), ...(this.o.card?.(a) ?? {}), ...(this.o.agent || this.o.gated ? { always: false } : {}) }
   }
 
   private removeConfig() {

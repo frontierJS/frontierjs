@@ -6,7 +6,8 @@
 // starts a Claude run that may edit `journal/`, `wiki/` and `index.md` and never
 // commits; `keep` starts the same kind of run over a chat answer, with no
 // source; `accept` makes the one commit, `discard` leaves a clean tree. The chat
-// (`domain/clerk/chat.ts`) starts runs that cannot edit the repo; they can write to Basecamp.
+// (`domain/clerk/chat.ts`) starts runs that cannot edit the repo; a command that
+// changes something waits on the owner's answer (`FJS-D2652`).
 //
 // Gated at ADMINISTRATOR like the scratchpad: it is the owner's own files, and
 // a path or a URL comes from the browser.
@@ -32,6 +33,9 @@
 //   GET /clerk  browseFolder { path } a folder's subfolders for the picker, the home folder without a path -> { path, parent, dirs: [{ name, path }], refusal }
 //   POST /clerk addFolder    { path } let the chat read a folder -> { folders }; 400 for the home folder, a hidden one, or one already covered
 //   POST /clerk removeFolder { path } take it back -> { folders }
+//   POST /clerk answerAsk  { request, behavior: allow | deny } answer the command waiting in the chat -> the chat; 400 once it is no longer waiting
+//   GET /clerk  skills     the Claude Code skills and what the chat may do with each -> { skills: [{ name, description, mode, program, modes }] }
+//   POST /clerk setSkill   { name, mode: off | read | ask | free } -> { skills }; 400 for a skill not on disk or a mode it does not take
 //   POST /clerk keep       { turn } file that turn's answer: a run resuming its session proposes a journal line and maybe a wiki page -> the open proposal; reviewed and Accepted as an ingest; 400 for a dirty tree or a proposal already open
 //   GET /clerk  actions    the open action items, the last check of each source, the running check, and `me`, the caller's name -> { items, checks, status, me }; people's words, drawn as plain text
 //   POST /clerk checkActions  { source: messages | basecamp } start a check and answer at once -> { state, source, elapsedMs, ... }; 400 while one runs, 502 is a failure read from `actions.status`
@@ -49,6 +53,7 @@ import { neighbors, overview, readDay, readPage, readToday, search } from '../..
 import { createChat }                                                   from '../../domain/clerk/chat.ts'
 import { createIngest }                                                from '../../domain/clerk/ingest.ts'
 import { createFolders }                                               from '../../domain/clerk/folders.ts'
+import { createSkills }                                                from '../../domain/clerk/skills.ts'
 import { createActions, personName }                                    from '../../domain/clerk/actions.ts'
 import { createRecap }                                                 from '../../domain/clerk/recap.ts'
 import { permalinkOf }                                                  from '../../providers/chat/index.ts'
@@ -70,7 +75,9 @@ const WRITE = { gate: LEVELS.ADMINISTRATOR } as const
 
 const ingest = createIngest()
 const folders = createFolders()
+const skills = createSkills()
 const chat   = createChat({
+  skills: () => skills.enabled(),
   folders: () => folders.readable(),
   keep:   input => ingest.keep(input),
   filing: () => { const s = ingest.status(); return s.state !== 'idle' && s.kind === 'ask' },
@@ -116,6 +123,9 @@ export default createService({
     { method: 'openChat',     ...WRITE },
     { method: 'forgetChat',   ...WRITE },
     { method: 'keep',         ...WRITE },
+    { method: 'answerAsk',    ...WRITE },
+    { method: 'skills',       ...READ },
+    { method: 'setSkill',     ...WRITE },
     { method: 'folders',      ...READ },
     { method: 'browseFolder', ...READ },
     { method: 'addFolder',    ...WRITE },
@@ -151,6 +161,10 @@ export default createService({
   async openChat ()   { return answer(chat.open(arg('id'))) },
   async forgetChat () { return answer(await chat.forget(arg('id'))) },
   async keep ()    { return answer(await chat.keep(arg('turn')) as object) },
+
+  async answerAsk () { return answer(chat.answerAsk(arg('request'), arg('behavior'))) },
+  async skills ()    { return skills.list() },
+  async setSkill ()  { return answer(skills.set(arg('name'), arg('mode'))) },
 
   async folders ()      { return folders.list() },
   async browseFolder () { return answer(folders.browse(arg('path'))) },

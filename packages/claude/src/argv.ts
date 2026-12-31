@@ -163,6 +163,21 @@ export type SessionAgent = Agent & {
   system?: string | null
 }
 
+/**
+ * GATED is a run whose every other call the host decides: the built-in tools
+ * named and no more, no settings file, hooks or MCP server, mode `default`.
+ * Anything neither `allow` nor `deny` names (and the CLI does not run by
+ * itself) arrives as a permission prompt.
+ */
+export type Gated = {
+  tools:    readonly string[]
+  /** `--allowedTools` rules; a program named here is one the host never hears about. */
+  allow?:   readonly string[]
+  deny?:    readonly string[]
+  addDirs?: readonly string[]
+  budget?:  number
+}
+
 export type SessionArgvOptions = {
   session?:        string | null
   model?:          string | null
@@ -172,6 +187,7 @@ export type SessionArgvOptions = {
   agent?:          SessionAgent | null
   /** The PATH of the agent's `--mcp-config` file; never inline JSON. */
   mcpConfig?:      string | null
+  gated?:          Gated | null
 }
 
 // `allowBypass` is for a host whose mode picker offers bypassPermissions: Claude
@@ -182,7 +198,8 @@ export type SessionArgvOptions = {
 // AGENT drops every settings source, so no allow rule, hook or MCP server of
 // the account's reaches the app's agent, and pins `default`: under the
 // account's `auto` a call the host must approve would run without asking.
-export function sessionArgv({ session = null, model = null, effort = null, permissionMode = null, allowBypass = false, agent = null, mcpConfig = null }: SessionArgvOptions = {}): string[] {
+export function sessionArgv({ session = null, model = null, effort = null, permissionMode = null, allowBypass = false, agent = null, mcpConfig = null, gated = null }: SessionArgvOptions = {}): string[] {
+  if (agent && gated) throw new Error('sessionArgv: a session is an agent or gated, not both')
   // Without the file the server's headers are dropped and its calls go out unauthenticated.
   if (agent && !mcpConfig) throw new Error('sessionArgv: an agent is passed as an mcpConfig file')
   const argv = [
@@ -193,7 +210,7 @@ export function sessionArgv({ session = null, model = null, effort = null, permi
     '--permission-prompt-tool', 'stdio',
     '--include-partial-messages',
     '--include-hook-events',
-    '--setting-sources',        agent ? '' : 'user,project,local',
+    '--setting-sources',        agent || gated ? '' : 'user,project,local',
     '--replay-user-messages',
   ]
   if (agent && mcpConfig) {
@@ -203,10 +220,17 @@ export function sessionArgv({ session = null, model = null, effort = null, permi
     argv.push('--permission-mode', 'default')
     if (agent.system) argv.push('--system-prompt', String(agent.system))
   }
+  if (gated) {
+    argv.push('--strict-mcp-config', '--settings', JSON.stringify({ disableAllHooks: true }), '--tools', gated.tools.join(','), '--permission-mode', 'default')
+    if (gated.allow?.length) argv.push('--allowedTools', ...gated.allow)
+    if (gated.deny?.length) argv.push('--disallowedTools', ...gated.deny)
+    for (const d of gated.addDirs ?? []) argv.push('--add-dir', d)
+    argv.push('--max-budget-usd', String(Number(gated.budget) > 0 ? Number(gated.budget) : ASK_BUDGET_USD))
+  }
   if (model) argv.push('--model', String(model))
   if (effort && isEffort(effort)) argv.push('--effort', effort)
-  if (!agent && permissionMode && (MODES as readonly string[]).includes(permissionMode)) argv.push('--permission-mode', permissionMode)
-  if (!agent && allowBypass) argv.push('--allow-dangerously-skip-permissions')
+  if (!agent && !gated && permissionMode && (MODES as readonly string[]).includes(permissionMode)) argv.push('--permission-mode', permissionMode)
+  if (!agent && !gated && allowBypass) argv.push('--allow-dangerously-skip-permissions')
   if (session && SESSION_ID.test(String(session))) argv.push('--resume', String(session))
   return argv
 }

@@ -46,7 +46,7 @@ describe.skipIf(why !== null)('a build in the box', () => {
   let image: string
   beforeAll(async () => {
     process.env.SITE_KIT_TEST_SECRET = SECRET
-    image = await standIn('fake-wrangler', 'build-box', 'wrangler')
+    image = await standIn('fake-wrangler', 'wrangler')
     build = dockerBox({ name: NAME, buildImage: image, memory: '1500m' }).builder
   }, 600_000)
   afterAll(() => {
@@ -126,10 +126,9 @@ describe.skipIf(why !== null)('a build in the box', () => {
 })
 
 test('an image is named for what it is built from, so a changed box is one the daemon does not have', () => {
-  const { tag } = boxImage('spa', 'build-box')
+  const { tag } = boxImage('spa')
   expect(tag).toMatch(/^spa-build-box:[0-9a-f]{12}$/)
-  expect(boxImage('spa', 'build-box').tag).toBe(tag)
-  expect(boxImage('spa', 'ask-box').tag.split(':')[1]).not.toBe(tag.split(':')[1])
+  expect(boxImage('spa').tag).toBe(tag)
 })
 
 describe('what is refused before docker runs', () => {

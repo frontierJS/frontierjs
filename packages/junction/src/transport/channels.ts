@@ -527,11 +527,26 @@ function warnUndecidable(label: string, accessor: string, event: string): void {
   if (_undecidable.has(label)) return
   _undecidable.add(label)
   console.warn(
-    `[Junction] '${event}' reached no subscriber: the '${accessor}' row it names is gone, and the ` +
-    `announced copy lacks a column the model's read rule reads, so nobody could be graded for it. ` +
-    `A reader holding the row keeps it until a re-read. A soft delete is graded on ` +
-    `the stored row and is not affected.`
+    `[Junction] '${event}' reached no subscriber: nobody can be graded for the '${accessor}' row ` +
+    `it names (the row is gone and the announced copy lacks a column the read rule reads, or the ` +
+    `removal took children the rule counts), and the copy names no tenant to tell 'changed' in. ` +
+    `A reader holding the row keeps it until a re-read.`
   )
+}
+
+function removalMovesRead(db: unknown, accessor: string): boolean {
+  const c = db as { $removalMovesRead?: (a: string) => boolean }
+  return '$removalMovesRead' in c && typeof c.$removalMovesRead === 'function' && c.$removalMovesRead(accessor)
+}
+
+// The tenant a gone row was in, read off its own column: `[]` where the wire
+// has no tenants, `null` where it has and the row names none.
+function tenantsOfGone(db: unknown, accessor: string, row: Record<string, unknown>, scoped: boolean): unknown[] | null {
+  if (!scoped || !rowTenancyClaim(db)) return []
+  const client = db as { $tenancy?: { column?: string } | null; $tenantPath?: (a: string) => string[] | null }
+  const path   = '$tenantPath' in client && typeof client.$tenantPath === 'function' ? client.$tenantPath(accessor) : null
+  const column = path?.at(-1) ?? client.$tenancy?.column
+  return column && row[column] != null ? [row[column]] : null
 }
 
 /**
@@ -871,12 +886,27 @@ export async function gradeRecipients(
   // What goes out is the payload's own keys, plus a column withheld from the
   // writer that this recipient's own field policy admits.
   const given  = payload as Record<string, unknown>
-  const stored = mode === 'row' ? await storedForGrading(db, accessor, given) : null
-  // No row to ask and a copy the rule cannot be asked of: refused to everyone, never widened.
-  if (stored === UNDECIDABLE) {
-    if (live > 0 && src.label) warnUndecidable(src.label, accessor, event)
-    return []
+  const toldAsCount = async (): Promise<Cohort[]> => {
+    const tenants = tenantsOfGone(db, accessor, given, !!claimsFor)
+    if (!tenants) {
+      if (live > 0 && src.label) warnUndecidable(src.label, accessor, event)
+      return []
+    }
+    const changed = `${event.slice(0, event.lastIndexOf(' ') + 1)}changed`
+    const detail  = { model: accessor.charAt(0).toUpperCase() + accessor.slice(1), operation: 'remove', count: 1 }
+    const cohorts = await gradeRecipients(targets, changed, detail, { ...src, tenants }, 'gate', claimsFor, channelsOf, resolverFor)
+    return cohorts ?? [{ conns: [...seen.keys()], frame: encodeEventFrame(changed, detail) }]
   }
+  // A removal that took the children the read rule counts is asked of a row
+  // with none: `some()` turns false and `every()` true, and a socket the row
+  // never admitted is told its key (`FJS-5154`). Told as the same count.
+  if (removing && mode === 'row' && !removalsOnly && removalMovesRead(db, accessor)) return toldAsCount()
+  const stored = mode === 'row' ? await storedForGrading(db, accessor, given) : null
+  // No row to ask and a copy the rule cannot be asked of: nobody is sent the row
+  // or its key. A reader holding the row would keep it, so a removal goes out as
+  // the count a bulk delete sends, graded by the gate, and the holder re-reads
+  // (`FJS-D2655`). Any other write to a gone row is followed by that removal.
+  if (stored === UNDECIDABLE) return removing && !removalsOnly ? toldAsCount() : []
   const graded = stored?.row ?? given
   const framed = (seen: unknown): unknown => {
     if (!stored) return seen

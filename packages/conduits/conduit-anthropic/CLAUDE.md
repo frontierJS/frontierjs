@@ -2,7 +2,7 @@
 
 The Messages API's dialect: `x-api-key`, a required version header, a billed
 POST that must not be replayed, SSE read through `conduit.stream()`.
-`src/index.ts` (target, calls, tool loop, the stream) · `src/resend.ts` (the one resend rule) · `src/door.ts`
+`src/index.ts` (target, calls, the stream) · `src/loop.ts` (`runToolLoop`) · `src/resend.ts` (the one resend rule) · `src/door.ts`
 (`anthropicDoor`, the Messages API as `@frontierjs/toolbelt/ask`'s one-answer
 door) · `src/prices.ts` (the one price table: the door prices its replies, Workbench its
 spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
@@ -51,6 +51,11 @@ spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
 - **An unpriced model costs `null`, never 0.** A model `PRICES` does not name is
   unpriced, and a zero would read as free in a host's total. A new model owes a
   row in `src/prices.ts` and a new `PRICES_READ_ON`.
+- **`runToolLoop` ends six ways that are not an answer**, and `ending` tells them
+  apart; only `finished` is kept. `cut_off` and `refused` carry a `message` and no
+  `error`, so a caller that tests `error` alone keeps half an answer.
+  `assemble()` skips the vendor's `error` event, so `readTurn` looks at the last
+  event itself (`toolLoop.theVendorsErrorEventIsFailed`).
 - **`betas` never reaches the body.** `wire()` lifts it into `anthropic-beta`
   for `createMessage`, `streamMessage` and `countTokens` alike; the API 400s a
   `betas` field, and the sink refuses one so a call that skipped `wire()` fails
@@ -69,4 +74,4 @@ spend) · `src/errors.ts` (the one reader of `error.raw` and `meta.status`) ·
 
 ## Proving a change
 
-`bun run drive`. Green means 62 rows (32 for the connector, 9 `host.*`, 21 `door.*`); there is no fixture.
+`bun run drive`. Green means 77 rows (47 for the connector, 9 `host.*`, 21 `door.*`); there is no fixture.

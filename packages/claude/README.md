@@ -13,6 +13,7 @@ prototype depends on it directly.
 | ------ | ---------- |
 | `askArgv(profile)` | the `claude -p` command line for one profile, below |
 | `sessionArgv(opts)` | a long-lived chat a host drives over stdin: stream-json both ways, every prompt to the host (`--permission-prompt-tool stdio`) |
+| `sessionArgv({ gated })` | the same with chosen built-in tools, allow and deny rules, add-dirs and a budget, no settings source, hooks off, strict MCP, mode `default` and no Always allow: every other call is the host's to answer (`Session.answer`, or `refuse` with its own words) |
 | `claudeDoor(opts)` | the one-answer door (`@frontierjs/toolbelt/ask`): a question in, a `Reply` out, never a throw; `mcpConfigOf(agent)` is the `--mcp-config` JSON it and the `agent` profile share |
 | `runAsk(opts)` | starts one `askArgv` run detached in `root`, the prompt on stdin, and calls `onEvent` per drawn event (`onFrame` per raw line); takes the `work` profile; with `log` the child writes that file itself and outlives the caller, `onExit` hearing its code and signal; `{ error }` for a bad session id, effort or agent |
 | `readAskEvent(line)` | one parsed stream-json line → `AskEvent[]` (`session`, `status`, `delta`, `text`, `tool`, `read`/`edit`/`write`, `landed`/`refused`, `result`) |

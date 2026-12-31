@@ -1,5 +1,13 @@
 # Changes — @frontierjs/site-kit
 
+## 2026-12-31 — an ask runs on the Claude API (`FJS-D2657`)
+
+- **`siteDrafts({ ask })` answers a connection**, `bindStream(conduit)` on an Anthropic target, or `{ refused }`. It answered an `AskBox`, which is gone.
+- **`dockerBox()` is a builder alone.** `askBox`, `askImage` and the `ask-box` image are gone, and `boxImage(name)` takes no second argument. An ask needs no docker.
+- **`@frontierjs/conduit-anthropic` is an optional peer** and `@frontierjs/claude` stops being one.
+- **An app that ran asks on a Claude Code login needs an API key** from platform.claude.com. The login does not work here.
+- **An ask that writes a file it may not is told as it writes**, and what else it changed is kept. Before, the whole run was dropped after it ended. An ask can no longer delete a file.
+
 ## 2026-12-28 — `site-kit dev` picks up edits to `site.css`
 
 - **An edit to `content/settings/site.css` now reaches the open page.** The dev server watched `site.md` by name, which left the rest of `content/settings/` unwatched, so it kept serving the stylesheet it first read.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import vocabulary from '../../css/vocabulary.json' with { type: 'json' }
-import { mapModel, pathData, resolveView, TONES } from '../src/draw.js'
+import { mapModel, pathData, resolveView, MAP_TONES } from '../src/draw.js'
 import { fit, project, view } from '../src/projection.js'
 
 const basemap = { tiles: '/tiles/{z}/{x}/{y}{r}.svg', attribution: 'Fixture tiles', maxZoom: 19 }
@@ -10,10 +10,10 @@ const lot = {
   coordinates: [[[-74.0062, 40.7126], [-74.0058, 40.7126], [-74.0058, 40.713], [-74.0062, 40.713], [-74.0062, 40.7126]]],
 }
 
-describe('TONES', () => {
+describe('MAP_TONES', () => {
   test('is the css vocabulary, the file a tone is added to', () => {
-    expect(TONES).toEqual(vocabulary.notATerm.tone)
-    expect(TONES).toContain('danger')
+    expect(MAP_TONES).toEqual(vocabulary.notATerm.tone)
+    expect(MAP_TONES).toContain('danger')
   })
 })
 

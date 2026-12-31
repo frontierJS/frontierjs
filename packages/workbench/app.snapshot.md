@@ -11,7 +11,7 @@ an option key and a method look identical, `apiPrefix` moves every route, and
 a plugin mounts paths nobody wrote. Regenerate after a change and read the diff.
 
 ```
-32 services · 26 routes · 10 plugins · prefix (none)
+33 services · 33 routes · 11 plugins · prefix (none)
 ```
 
 ## Custom methods whose body writes as the app
@@ -178,8 +178,8 @@ name when it declares none.
 
 ### `chat`
 
-- **methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
-- **custom methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
+- **methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `post`, `permalink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
+- **custom methods** — `todoConnect`, `status`, `connect`, `disconnect`, `view`, `readThread`, `pin`, `markUnread`, `mute`, `follow`, `browse`, `openDirect`, `saveDraft`, `deleteDraft`, `save`, `saved`, `favorite`, `setStatus`, `setCustomStatus`, `statuses`, `search`, `activity`, `waiting`, `catchUp`, `recap`, `editHistory`, `remind`, `todoProjects`, `todoLists`, `todoNotes`, `makeTodo`, `callLink`, `post`, `permalink`, `createSection`, `renameSection`, `deleteSection`, `reorderSections`, `moveToSection`
 - **who may call** —
   - `todoConnect` — standing 5 or above — declared `gate: 5`
   - `status` — standing 3 or above — declared `gate: 3`
@@ -213,6 +213,8 @@ name when it declares none.
   - `todoNotes` — standing 3 or above — declared `gate: 3`
   - `makeTodo` — standing 3 or above — declared `gate: 3`
   - `callLink` — standing 3 or above — declared `gate: 3`
+  - `post` — standing 3 or above — declared `gate: 3`
+  - `permalink` — standing 3 or above — declared `gate: 3`
   - `createSection` — standing 3 or above — declared `gate: 3`
   - `renameSection` — standing 3 or above — declared `gate: 3`
   - `deleteSection` — standing 3 or above — declared `gate: 3`
@@ -295,8 +297,8 @@ name when it declares none.
 
 ### `clerk` · model `clerk`
 
-- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
-- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
+- **methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `answerAsk`, `skills`, `setSkill`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
+- **custom methods** — `overview`, `today`, `day`, `page`, `search`, `neighbors`, `ingest`, `ingestStatus`, `review`, `accept`, `discard`, `ask`, `chat`, `newChat`, `chats`, `openChat`, `forgetChat`, `keep`, `answerAsk`, `skills`, `setSkill`, `folders`, `browseFolder`, `addFolder`, `removeFolder`, `actions`, `checkActions`, `settleAction`, `actionToJournal`, `actionTodoPlaces`, `actionTodoLists`, `actionTodo`, `recap`, `writeRecap`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `today` — standing 5 or above — declared `gate: 5`
@@ -316,6 +318,9 @@ name when it declares none.
   - `openChat` — standing 5 or above — declared `gate: 5`
   - `forgetChat` — standing 5 or above — declared `gate: 5`
   - `keep` — standing 5 or above — declared `gate: 5`
+  - `answerAsk` — standing 5 or above — declared `gate: 5`
+  - `skills` — standing 5 or above — declared `gate: 5`
+  - `setSkill` — standing 5 or above — declared `gate: 5`
   - `folders` — standing 5 or above — declared `gate: 5`
   - `browseFolder` — standing 5 or above — declared `gate: 5`
   - `addFolder` — standing 5 or above — declared `gate: 5`
@@ -589,6 +594,31 @@ name when it declares none.
 | before | `get` | `autoFilter` |
 | before | `aggregate` | `autoFilter` |
 
+### `research` · model `research`
+
+- **methods** — `reports`, `read`, `test`, `saveFocus`, `check`, `search`, `triage`, `mute`, `add`
+- **custom methods** — `reports`, `read`, `test`, `saveFocus`, `check`, `search`, `triage`, `mute`, `add`
+- **who may call** —
+  - `reports` — standing 5 or above — declared `gate: 5`
+  - `read` — standing 5 or above — declared `gate: 5`
+  - `test` — standing 5 or above — declared `gate: 5`
+  - `saveFocus` — standing 5 or above — declared `gate: 5`
+  - `check` — standing 5 or above — declared `gate: 5`
+  - `search` — standing 5 or above — declared `gate: 5`
+  - `triage` — standing 5 or above — declared `gate: 5`
+  - `mute` — standing 5 or above — declared `gate: 5`
+  - `add` — standing 5 or above — declared `gate: 5`
+
+| Phase | Method | Chain |
+| --- | --- | --- |
+| around | `all` | `gateAuth` |
+| before | `find` | `autoFilter` → `autoSort` |
+| before | `get` | `autoFilter` |
+| before | `aggregate` | `autoFilter` |
+| before | `create` | `autoValidate` |
+| before | `patch` | `autoValidate` |
+| before | `update` | `autoValidate` |
+
 ### `restoreDrills` · model `restoreDrills`
 
 - **methods** — `state`, `fleet`, `run`
@@ -787,6 +817,8 @@ once; everything else was registered by hand or by a plugin.
 | Method | Path | Kind |
 | --- | --- | --- |
 | GET | `/_services` | raw |
+| GET | `/.well-known/oauth-protected-resource/*` | raw |
+| GET | `/.well-known/oauth-protected-resource/mcp` | raw |
 | DELETE | `/{service}` | service |
 | GET | `/{service}` | service |
 | PATCH | `/{service}` | service |
@@ -809,6 +841,11 @@ once; everything else was registered by hand or by a plugin.
 | GET | `/health` | raw |
 | GET | `/health/live` | raw |
 | GET | `/health/ready` | raw |
+| DELETE | `/mcp` | raw |
+| GET | `/mcp` | raw |
+| POST | `/mcp` | raw |
+| GET | `/mcp/calls` | raw |
+| GET | `/mcp/levels` | raw |
 | GET | `/metrics` | raw |
 | GET | `/profiles/{id}/image` | raw |
 | GET | `/todos-connected` | raw |
@@ -826,4 +863,5 @@ In configure order, which is what `requires:` is checked against.
 7. `chat-sync`
 8. `anonymous`
 9. `terminalRoute`
-10. `corsPlugin`
+10. `mcp`
+11. `corsPlugin`

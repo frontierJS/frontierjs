@@ -17,14 +17,14 @@ The door and `streamMessage` send once more on a 429 or a 529 and nothing else
 | --- | --- |
 | target builder | `anthropicTarget({ ref?, address?, id?, perCaller? })` — `api_key` under `x-api-key`; `perCaller` asks the resolver `getFor(ref, who)`, so each customer spends their own key; `anthropic-version: 2023-06-01` on the target, `resilience.timeout_ms: 120_000` |
 | calls | `createMessage(send, req)` (unkeyed, unreplayable), `countTokens(send, req)` (`replayable: true`); `req.betas` goes out as the `anthropic-beta` header on all three calls |
-| tool loop | `runToolLoop(send, req, tools, { maxTurns })` — `tool_use` → run → `tool_result` → again, and `pause_turn` → ask again with the paused turn last; usage summed across turns; `turn_limit` when capped, with the conversation so far |
+| tool loop | `runToolLoop(bindStream(conduit), req, tools, { maxTurns, maxCostUsd, signal })` — see § The tool loop |
 | streaming | `streamMessage(bindStream(conduit), req)` — the vendor's events through `conduit.stream()`; `assemble(events)` rebuilds the turn as the API built it, plus `invalidInput` for a tool input that is not JSON |
 | payload types | `MessagesRequest`, `MessagesResponse`, `ContentBlock`, `Usage`, `StreamEvent`, `AnthropicErrorBody` |
 | error mapping | `translate(ConduitError, status) → AnthropicFailure` — the table below |
 | sink | `sink.ts`, `startAnthropicSink()` on `port: 0` |
 | door | `anthropicDoor({ send, model?, maxTokens?, effort? })` — one question, one `Reply`, priced from the table below it |
 | prices | `PRICES`, `priceOf(model)`, `costOf({ model, input, cacheWrite, cacheWrite1h?, cacheRead, output })`, `pricedUsage(model, usage)`, `PRICES_SOURCE_URL`, `PRICES_READ_ON` — list prices per million tokens; an unnamed model is `null` |
-| drive | `bun run drive` — 63 rows, sink only |
+| drive | `bun run drive` — 77 rows, sink only |
 
 `send` is `bindSend(conduit)`: the connector never holds an app.
 
@@ -40,7 +40,6 @@ The door and `streamMessage` send once more on a 429 or a 529 and nothing else
 | `rate_limit_error` | 429 | `rate_limited` | `rate_limited`, `retryAfterMs` from `retry-after` | yes, after the wait |
 | `overloaded_error` | 529 | `server_error` | `server_error` — refused at the door, nothing billed | yes |
 | `api_error` | 500 | `server_error` | `server_error`, `indeterminate: true` — may have run | no |
-| — | — | — | `turn_limit` — the loop hit `maxTurns`; local | no |
 
 The 403 and the 404 are read off the status, since conduit folds each into a
 neighbor. The 529 is the one place the connector reopens a `retryable` conduit
@@ -90,6 +89,35 @@ which ends the stream as an `aborted` `stream_error` with no second request. A
 500, a dropped socket, or a failure after any event has been yielded is never
 resent: it may have run and been billed.
 
+## The tool loop
+
+`runToolLoop` streams a turn, runs the tools it named, sends the results and
+asks again. Read `ending` before anything else; **only `finished` is an answer
+to keep**.
+
+| `ending` | What happened |
+| --- | --- |
+| `finished` | the model was done |
+| `cut_off` | `max_tokens` or the context window ended the answer part way |
+| `refused` | the safeguards declined; `message.stop_details` says why |
+| `stopped` | your `signal` fired |
+| `over_budget` | `maxCostUsd` was spent before the model was done |
+| `turn_limit` | `maxTurns` (default 10) was spent before the model was done |
+| `failed` | `error` says why |
+
+`usage` and `costUsd` cover every turn, however it ended. An answer that broke
+off counts what the vendor had reported by then, so both are a floor. `costUsd`
+is `null` when a model that answered has no published price, and a loop with
+`maxCostUsd` refuses such a model before sending. The cap is read between turns,
+so the total can pass it by one answer. A loop ended by a limit is resumed by
+sending its `messages` again.
+
+Each request carries `cache_control: { type: 'ephemeral' }`, so a turn reads back
+the prompt the one before it wrote. It takes one of the four cache marks a
+request may hold; four of your own beside it is a 400. A tool that throws, a
+name the table lacks and an input that is not JSON are told to the model as an
+error result, and the loop goes on.
+
 ## Sending a turn back
 
 A host that keeps a conversation sends each assistant turn back next request,
@@ -115,7 +143,9 @@ a string, and the sink's 400 says the same, from the one `systemNoteProblem`.
 ## Chaos the sink owns
 
 `/_sink/arm` with `{ lost }`, `{ rateLimit: { retryAfter, times } }`, `{ overloaded }`,
-`{ failNext }`, `{ dieMidStream }`, `{ chop }` (the next stream in two reads cut
+`{ failNext }`, `{ dieMidStream }`, `{ errorMidStream }` (the vendor's `error` event
+after the answer began), `{ badInput }` (a streamed tool input that is not JSON),
+`{ turns: [{ text?, toolUse?: [{ name, input }] }] }` (the next answers, in order), `{ chop }` (the next stream in two reads cut
 mid-frame), `{ reply: 'pause' }` (a web search stopped at `pause_turn`). A model id starting `retired-` is the 404, a
 body over 32 MiB (the real limit) the 413, a key the sink knows and refuses is the 403. A missing
 `anthropic-version` is refused by name — the drive's negative control. A

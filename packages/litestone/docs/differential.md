@@ -100,7 +100,7 @@ own answer to a probe, with no document behind it.
 | a `where` naming a read-ruled field is ANDed with its predicate | `access-control.md` § Field-level policies (*A `where` narrows*) |
 | a field write rule is graded against the STORED row | `access-control.md` § Delegating (*graded against the STORED row, like any write predicate*) |
 | `@guarded`: stripped from every read, refused on every write naming it (an explicit `null` too), refused in a `where`, unless `asSystem()` | `schema.md` § Visibility & security; `access-control.md` § Field-level policies |
-| `box.column`: the parent's stored value; an absent parent is NULL; on create a parent the caller cannot read answers as missing; a hop does not skip a soft-deleted parent | `access-control.md` § `relation.column` |
+| `box.column`: the parent's stored value; an absent parent is NULL; on create a parent the caller cannot read answers as missing, and one the row itself opens is read as it stood before the row; a hop does not skip a soft-deleted parent | `access-control.md` § `relation.column` |
 | `docs.some/every/none(…)`: an EXISTS over the children by their key; a soft-deleted child is not one; `every` fails on a NULL condition; over no children `some` is false and the other two true, on create too | `access-control.md` § `relation.some(condition)` |
 | `check(box[, op])`: the parent's row policy for the rule's operation or the named one, and nothing else (no gate); a parent with no policy for it admits | `access-control.md` § Delegating to another model |
 | nested writes: `box: { create }` makes the parent first, `box: { connect: { id } }` uses an existing one, `docs: { create: [...] }` makes children after the parent | `relations.md` § Nested writes |
@@ -161,8 +161,7 @@ or the foreign key's.
 | `@updatedBy` named in a create payload, or `@createdBy` in an update payload, by a signed-in caller | *cannot forge* does not say refused or overwritten |
 | a stamp from a principal that carries claims and no `id` | not said |
 | `asSystem()` carrying a version | `FJS-5034` |
-| a create rule delegating by `check()` to a parent rule that holds only once the new row is counted among the parent's children | the second look is described for a parent the row OPENED; litestone grades before the row lands |
-| a create rule whose verdict on the parent its row opens turns on how that parent is read: as missing, as it stood before the row, or counting the row | `FJS-5159`: *answers as missing* and *graded again* are all the docs say; litestone reads it as it stood before the row |
+| a create rule delegating by `check()` to a parent rule that holds only once the new row is counted among the parent's children | *the row is not counted* is said of a parent the row OPENED; litestone grades before the row lands |
 | `restore` of a soft-deleted template; a quantifier over a template child; `check()` through a soft-deleted or template parent | not said |
 | a field write rule that reads the row, on a create | there is no stored row and the docs say the predicate is never asked of the payload |
 | a negated `check()` | documented for a `@@deny` and a field rule only |

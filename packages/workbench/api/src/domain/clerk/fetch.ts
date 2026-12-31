@@ -94,8 +94,13 @@ function turndown () {
   return td
 }
 
-/** The main text of `html`, fetched from `url`, as markdown; or why that is refused. */
-export function extract (html: string, url: string): Extracted | Refused {
+/**
+ * The main text of `html`, fetched from `url`, as markdown; or why that is refused.
+ * `enough` is a word count that passes whatever its share of the page: a Google
+ * help page is 1,400 words of article among 48,000 of embedded data, and a
+ * watcher that refused it could never see it change.
+ */
+export function extract (html: string, url: string, { enough = Infinity }: { enough?: number } = {}): Extracted | Refused {
   let base: URL
   try { base = new URL(url) } catch { return { refused: 'That is not a URL' } }
   const { document } = parseHTML(html)
@@ -115,7 +120,7 @@ export function extract (html: string, url: string): Extracted | Refused {
   const markdown = turndown().turndown(clone.outerHTML).replace(/\n{3,}/g, '\n\n').trim()
   const count = words(markdown)
   if (count < MIN_WORDS) return { refused: `Only ${count} words could be read from that page; it may need a browser to render` }
-  if (count < pageWords * MIN_KEPT_SHARE)
+  if (count < enough && count < pageWords * MIN_KEPT_SHARE)
     return { refused: `The page holds ${pageWords} words and only ${count} were found in its main text; not saving a part as if it were the whole` }
   return { title: titleOf(document, pick, base), markdown, words: count, picked: describe(pick), pageWords }
 }

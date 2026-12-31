@@ -24,7 +24,8 @@ import { createTestEnv, sessionContext } from '@frontierjs/testing'
 import { auditDatabase } from '../../../../auth/test/audit-trail-model.ts'
 import { GatePlugin, LEVELS } from '../../../../litestone/src/index.js'
 import { findChrome, openChrome, type Chrome } from '../../../../mesa/src/drive.js'
-import { siteDrafts, siteModels, type AskBox, type BuildRequest, type BuildResult, type SiteDb } from '../../../server/index.ts'
+import { replace, standInClaude } from '../claude.ts'
+import { siteDrafts, siteModels, type BuildRequest, type BuildResult, type SiteDb } from '../../../server/index.ts'
 import { BUNDLE, editorSource, KIT, RECORD } from './freeze.mjs'
 
 const frozen = JSON.parse(readFileSync(RECORD, 'utf8')) as { version: string, source: string }
@@ -59,6 +60,7 @@ describe.skipIf(!chrome)(`the editor of ${frozen.version}`, () => {
   let page: Chrome
   let app: ReturnType<typeof Bun.serve>
   let preview: ReturnType<typeof Bun.serve>
+  let claude: Awaited<ReturnType<typeof standInClaude>>
   let site = ''
   let tree = ''
   let role: 'edit' | null = 'edit'
@@ -82,13 +84,7 @@ describe.skipIf(!chrome)(`the editor of ${frozen.version}`, () => {
       return new Response(draw(), { headers: { 'content-type': 'text/html' } })
     } })
 
-    const claude = join(tmp, 'claude')
-    writeFileSync(claude, `#!/bin/sh
-cat > /dev/null
-sed -i s/ten/eight/ ${HOME}
-echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":1}'
-`, { mode: 0o755 })
-    const box: AskBox = { bin: claude, credential: { name: 'ANTHROPIC_API_KEY', value: 'not-a-real-credential' }, envFor: () => ({ PATH: process.env.PATH! }), stop: () => {} }
+    claude = await standInClaude()
 
     let builds = 0
     const builder = async (request: BuildRequest): Promise<BuildResult> => {
@@ -115,7 +111,7 @@ ${readFileSync(join(KIT, 'db/site.lite'), 'utf8')}`,
       api: ({ db }: { db: any }) => {
         // Started first, so its address is known to the app it answers for.
         app = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (req) => answer(req) })
-        const drafts  = siteDrafts({ sites, dir: join(tmp, 'sites'), env: {}, publicUrl: origin(app), builder, components: true, addressWaitSeconds: 5, ask: () => box })
+        const drafts  = siteDrafts({ sites, dir: join(tmp, 'sites'), env: {}, publicUrl: origin(app), builder, components: true, addressWaitSeconds: 5, ask: () => claude.stream })
         const created = createApp({ db, auth: createLitestoneAuth(db, { encryptionKey: KEY }), config: { apiPrefix: '/api', http: { cors: { origins: (o: string) => drafts.isPreviewOrigin(o) } } } } as never)
         created.configure(caravan({ db: join(tmp, 'jobs.db') }))
         created.configure(drafts)
@@ -145,6 +141,7 @@ ${readFileSync(join(KIT, 'db/site.lite'), 'utf8')}`,
   }, 600_000)
 
   afterAll(async () => {
+    await claude?.stop()
     await page?.close()
     await env?.close()
     app?.stop(true)
@@ -298,6 +295,7 @@ ${element('h3', STEP, /^title: (.*)$/)}
   test('asks for a change, shows its lines, and undoes it', async () => {
     await visit()
     await press('#fjs-ask-open')
+    await claude.answers([{ toolUse: [replace(HOME, 'ten', 'eight')] }, { text: 'Now eight.' }])
     await fill('#fjs-ask', 'Open at eight')
     await press('#fjs-ask-send')
     await see('#fjs-ask-kept')

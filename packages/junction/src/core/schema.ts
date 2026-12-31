@@ -197,8 +197,9 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
 
         let value = rawValue
 
-        // Default
-        if (value === undefined || value === null) {
+        // Default. An explicit null on a nullable field is the caller clearing
+        // it, and a default there would store what they asked to remove.
+        if (value === undefined || (value === null && !def.nullable)) {
           if (def.default !== undefined) {
             value = typeof def.default === 'function'
               ? (def.default as () => unknown)()
@@ -327,7 +328,10 @@ function buildCompiledSchema(schema: Schema, opts: SchemaOptions = {}): Compiled
     partial(): CompiledSchema {
       const partialSchema: Schema = {}
       for (const [key, def] of Object.entries(schema)) {
-        partialSchema[key] = { ...def, required: false }
+        // No default either: on a patch it would overwrite the stored value
+        // of a field the caller never sent.
+        const { default: _default, ...rest } = def
+        partialSchema[key] = { ...rest, required: false }
       }
       return buildCompiledSchema(partialSchema, opts)
     },

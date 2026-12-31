@@ -686,8 +686,8 @@
         "acorn": "^8.0.0",
       },
       "peerDependencies": {
-        "@frontierjs/css": "^0.16.0",
-        "@frontierjs/mesa": "^0.1.0",
+        "@frontierjs/css": "workspace:^",
+        "@frontierjs/mesa": "workspace:^",
       },
     },
     "packages/mcp": {
@@ -908,8 +908,8 @@
       "devDependencies": {
         "@frontierjs/auth": "workspace:*",
         "@frontierjs/caravan": "workspace:*",
-        "@frontierjs/claude": "workspace:*",
         "@frontierjs/conduit": "workspace:*",
+        "@frontierjs/conduit-anthropic": "workspace:*",
         "@frontierjs/conduit-cloudflare": "workspace:*",
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/testing": "workspace:*",
@@ -917,8 +917,8 @@
       },
       "peerDependencies": {
         "@frontierjs/caravan": "workspace:^",
-        "@frontierjs/claude": "workspace:^",
         "@frontierjs/conduit": "workspace:^",
+        "@frontierjs/conduit-anthropic": "workspace:^",
         "@frontierjs/conduit-cloudflare": "workspace:^",
         "@frontierjs/css": "workspace:^",
         "@frontierjs/junction": "workspace:^",
@@ -930,8 +930,8 @@
       },
       "optionalPeers": [
         "@frontierjs/caravan",
-        "@frontierjs/claude",
         "@frontierjs/conduit",
+        "@frontierjs/conduit-anthropic",
         "@frontierjs/conduit-cloudflare",
         "@frontierjs/junction",
       ],
@@ -996,6 +996,7 @@
         "@frontierjs/css": "workspace:*",
         "@frontierjs/junction": "workspace:*",
         "@frontierjs/litestone": "workspace:*",
+        "@frontierjs/mcp": "workspace:*",
         "@frontierjs/mesa": "workspace:*",
         "@frontierjs/notifications": "workspace:*",
         "@frontierjs/sierra": "workspace:*",

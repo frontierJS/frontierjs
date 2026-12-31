@@ -57,6 +57,8 @@ export type ToolChoice = { type: 'auto' | 'any' | 'none'; disable_parallel_tool_
 export interface MessagesRequest {
   model:           string
   max_tokens:      number
+  /** One cache mark on the last block that can carry one, wherever that is this turn. Counts as one of the four a request may carry. */
+  cache_control?:  CacheControl
   messages:        (Message | SystemMessage)[]
   system?:         string | TextBlock[]
   tools?:          (Tool | ServerTool)[]
@@ -90,7 +92,7 @@ export interface OutputConfig {
   effort?: string
 }
 
-export type StopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'pause_turn' | 'refusal' | 'model_context_window_exceeded'
+export type StopReason = 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | 'pause_turn' | 'refusal' | 'model_context_window_exceeded' | 'schema_enforcement_failed'
 
 export interface Usage {
   input_tokens:                 number
@@ -145,7 +147,7 @@ export type StreamEvent =
   | { type: 'content_block_start'; index: number; content_block: AssistantBlock }
   | { type: 'content_block_delta'; index: number; delta: ContentDelta }
   | { type: 'content_block_stop';  index: number }
-  | { type: 'message_delta';       delta: { stop_reason: StopReason | null; stop_sequence: string | null }; usage: Partial<Usage> & { output_tokens: number } }
+  | { type: 'message_delta';       delta: { stop_reason: StopReason | null; stop_sequence: string | null; stop_details?: MessagesResponse['stop_details'] }; usage: Partial<Usage> & { output_tokens: number } }
   | { type: 'message_stop' }
   | { type: 'ping' }
   | { type: 'error';               error: AnthropicErrorBody['error'] }

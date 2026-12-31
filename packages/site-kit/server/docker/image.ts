@@ -1,5 +1,5 @@
-// server/docker/image.ts — the two images, built on the daemon when it has none
-// that matches this version of site-kit.
+// server/docker/image.ts — the build box's image, built on the daemon when it has
+// none that matches this version of site-kit.
 //
 // An image is tagged by the hash of the folder it is built from, so a site-kit
 // that changed one asks for a tag the daemon does not have. A step somebody
@@ -21,12 +21,12 @@ export interface BoxImage {
 /** An image the app names and builds itself. */
 export const givenImage = (tag: string): BoxImage => ({ tag, ready: async () => null })
 
-/** `<name>-<box>`, built from the folder beside this file. It is also tagged `latest`, for a person at a shell. */
-export function boxImage(name: string, box: 'build-box' | 'ask-box'): BoxImage {
-  const folder = join(import.meta.dirname, box)
+/** `<name>-build-box`, built from the folder beside this file. It is also tagged `latest`, for a person at a shell. */
+export function boxImage(name: string): BoxImage {
+  const folder = join(import.meta.dirname, 'build-box')
   const hash = createHash('sha256')
   for (const file of readdirSync(folder).sort()) hash.update(`${file}\0`).update(readFileSync(join(folder, file))).update('\0')
-  const repo = `${name}-${box}`
+  const repo = `${name}-build-box`
   const tag  = `${repo}:${hash.digest('hex').slice(0, 12)}`
 
   const make = async () => {

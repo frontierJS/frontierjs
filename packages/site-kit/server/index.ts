@@ -5,7 +5,7 @@
 export { siteDrafts } from './plugin.ts'
 export type { SiteDraftsPlugin } from './plugin.ts'
 export type {
-  AskBox, AskFor, Builder, BuildRequest, BuildResult, DraftWaiting, Previewed, Published, SiteDraftsOptions,
+  AskFor, Builder, BuildRequest, BuildResult, DraftWaiting, Previewed, Published, SiteDraftsOptions,
 } from './engine.ts'
 export type {
   Caller, Person, Release, ReleaseEnd, ReleaseOutcome, Releases, Site, SiteCloudflare, SiteRole, Sites, SystemSite,

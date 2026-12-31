@@ -362,18 +362,19 @@ Done when: the same three proofs as Phase 1, for `--through frames`.
   - Fixed 2026-12-30, with `FJS-5153`: the grading re-read finds a template, a
     soft-deleted and an expired row, and a row that is gone is graded on the
     writer's copy only where it carries every column the rule reads. All three
-    excuses are deleted. A hard delete on such a model now tells nobody, which
-    is `FJS-5160`, open and excused.
+    excuses are deleted. A hard delete on such a model told nobody (`FJS-5160`);
+    ruled 2026-12-31 (`FJS-D2655`), it is told as a count, and the run grades it.
   - The closing sweeps found three more at about one case in 30,000: a
     transaction's upsert on a parent the translation did not count as a write of
     one, and `FJS-5159`, a create whose verdict turns on how the parent its own
-    row opens is read, which no document says and litestone's model now skips.
+    row opens is read, which no document said. Stated 2026-12-31 in
+    `access-control.md`, and litestone's model grades it.
 
 **Done 2026-12-30.** Every write's frames are graded on ten sockets against the
 model's read and field rules, with no sleep in the barrier; eight sweeps of 60
 seconds in four shards from fresh seeds are clean after the last change (about
 14,000 cases through frames and 37,000 through HTTP). It filed eight rows,
-`FJS-5152` to `FJS-5159`; four are still excused by id in `owed.ts`. One is an S1
+`FJS-5152` to `FJS-5159`; one is still excused by id in `owed.ts` (`FJS-5156`; `FJS-5154` was ruled and fixed 2026-12-31, `FJS-D2658`). One is an S1
 leak, and it was found only after the exam pointed at a rule nobody generated:
 the same lesson as Phase 1, from the other side. To carry forward: a transaction
 is graded only where the documents say which image a frame holds, which leaves

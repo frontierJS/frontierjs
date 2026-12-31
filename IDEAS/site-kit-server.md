@@ -62,7 +62,7 @@ app.configure(siteDrafts({
   sites,                       // the seam below
   dir, env, publicUrl,         // the clones, the secrets git must not inherit, where Edit goes
   builder,                     // one commit built and uploaded; answers its address
-  ask: (site) => box,          // where Claude runs and on which key, or why not
+  ask: (site) => stream,       // a connection to Claude on the app's key, or why not
   components: true,            // admit .mesa; Basecamp leaves it off
   formKit: { package, guide }, // a kit whose guide an ask about a form is given
   draftWaiting: (event) => n,  // who is told a draft is ready; absent, `ready` refuses

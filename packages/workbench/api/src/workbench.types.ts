@@ -7,6 +7,7 @@ import type { PushServer } from './push.ts'
 import type { Basecamp }   from './domain/peer/basecamp.ts'
 import type { SendFor }    from './domain/servers/servers.ts'
 import type { Chat }       from './providers/chat/index.ts'
+import type { Research }   from './domain/research/research.ts'
 
 declare module '@frontierjs/junction' {
   interface App {
@@ -19,5 +20,7 @@ declare module '@frontierjs/junction' {
     servers:   { sendFor: SendFor }
     /** The team chat server's address and the client its sync writes through. */
     chat:      Chat
+    /** The recurring reports' focus, sources and finds, over the skill's own files. */
+    research:  Research
   }
 }

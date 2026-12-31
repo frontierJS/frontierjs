@@ -32,6 +32,7 @@ export function makeIntrospection(ctx?: any, { schemaFilePath, asSystem, readFor
     $readGrading: (accessor: any) => "open" | "graded";
     $readReach: (accessor: any) => any[];
     $readColumns: (accessor: any) => {};
+    $removalMovesRead: (accessor: any) => boolean;
     $fromReach: (accessor: any) => any[];
     $fromColumns: (accessor: any) => {};
     $levelOfAs: (ownCtx: any) => (/** @type {any} */ accessor: any, ...principal: any[]) => any;

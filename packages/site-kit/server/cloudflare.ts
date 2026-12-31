@@ -2,7 +2,7 @@
 // once, before an app stores it.
 //
 // An entry of its own (`@frontierjs/site-kit/server/cloudflare`), so an app that
-// takes tokens another way installs no conduit for it.
+// takes tokens another way installs no conduit-cloudflare for it.
 //
 // The token is one site's and must not join the app's own credentials, so each
 // check builds a conduit in memory whose only credential is this token, and

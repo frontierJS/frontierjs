@@ -16,7 +16,7 @@ release moves sixteen at once, and a file that changes every release is a file
 nobody reads on the release that matters.
 
 ```
-30 publishable package(s) · 0 problem(s)
+35 publishable package(s) · 0 problem(s)
 ```
 
 ## Unpublished entry points
@@ -90,6 +90,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 - `postMessage` — `@frontierjs/conduit-37signals:.` · `@frontierjs/conduit-mattermost:.` · `@frontierjs/conduit-slack:.`
 - `powerOff` — `@frontierjs/conduit-digitalocean:.` · `@frontierjs/conduit-hetzner:.` (FJS-D2515)
 - `preview` — `@frontierjs/litestone:./transform` · `@frontierjs/toolbelt:./json`
+- `project` — `@frontierjs/map-kit:./projection` · `@frontierjs/conduit-37signals:.` (FJS-D2668)
 - `RATE_LIMIT_FALLBACK_MS` — `@frontierjs/conduit-gmail:.` · `@frontierjs/conduit-google:./maps`
 - `resolveComponent` — `@frontierjs/email-kit:./render` · `@frontierjs/sierra:./islands`
 - `runToolLoop` — `@frontierjs/conduit-anthropic:.` · `@frontierjs/conduit-openai:.`
@@ -222,6 +223,17 @@ lists the pair, and a rename that removes one drops it on the next write.
 
 - peers — `@frontierjs/conduit`: `^0.1.15`
 
+## `@frontierjs/conduit-esri`
+
+`packages/conduit-esri` · ships `README.md` `package.json` `sink.ts` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `.` | `src/index.ts` | yes |
+| exports | `./sink` | `sink.ts` | yes |
+
+- peers — `@frontierjs/conduit`: `^0.1.15`
+
 ## `@frontierjs/conduit-github`
 
 `packages/conduit-github` · ships `README.md` `package.json` `sink.ts` `src/`
@@ -233,9 +245,44 @@ lists the pair, and a rename that removes one drops it on the next write.
 
 - peers — `@frontierjs/conduit`: `^0.1.15`
 
+## `@frontierjs/conduit-google`
+
+`packages/conduit-google` · ships `README.md` `package.json` `sink.ts` `sink/` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `.` | `src/index.ts` | yes |
+| exports | `./maps` | `src/maps/index.ts` | yes |
+| exports | `./fcm` | `src/fcm/index.ts` | yes |
+| exports | `./sink` | `sink.ts` | yes |
+
+- peers — `@frontierjs/conduit`: `^0.1.15`
+
 ## `@frontierjs/conduit-plausible`
 
 `packages/conduit-plausible` · ships `README.md` `package.json` `sink.ts` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `.` | `src/index.ts` | yes |
+| exports | `./sink` | `sink.ts` | yes |
+
+- peers — `@frontierjs/conduit`: `^0.1.15`
+
+## `@frontierjs/conduit-stripe`
+
+`packages/conduit-stripe` · ships `README.md` `package.json` `sink.ts` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `.` | `src/index.ts` | yes |
+| exports | `./sink` | `sink.ts` | yes |
+
+- peers — `@frontierjs/conduit`: `^0.1.15`
+
+## `@frontierjs/conduit-telnyx`
+
+`packages/conduit-telnyx` · ships `README.md` `package.json` `sink.ts` `src/`
 
 | Kind | Name | Target | Published |
 | --- | --- | --- | --- |
@@ -419,6 +466,21 @@ lists the pair, and a rename that removes one drops it on the next write.
 | bin | `litestone` | `src/tools/cli.js` | yes |
 | main | `main` | `src/index.js` | yes |
 | types | `types` | `src/index.d.ts` | yes |
+
+## `@frontierjs/map-kit`
+
+`packages/map-kit` · ships `README.md` `package.json` `src/`
+
+| Kind | Name | Target | Published |
+| --- | --- | --- | --- |
+| exports | `./projection (types)` | `src/projection.d.ts` | yes |
+| exports | `./projection (default)` | `src/projection.js` | yes |
+| exports | `./draw (types)` | `src/draw.d.ts` | yes |
+| exports | `./draw (default)` | `src/draw.js` | yes |
+| exports | `./StaticMap.mesa` | `src/StaticMap.mesa` | yes |
+| exports | `./package.json` | `package.json` | yes |
+
+- peers — `@frontierjs/css`: `^0.16.18` · `@frontierjs/mesa`: `^0.1.23`
 
 ## `@frontierjs/mcp`
 
@@ -635,7 +697,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | exports | `./package.json` | `package.json` | yes |
 | bin | `site-kit` | `bin/site-kit.js` | yes |
 
-- peers — `@frontierjs/caravan`: `^0.1.15` · `@frontierjs/claude`: `^0.0.5` · `@frontierjs/conduit`: `^0.1.15` · `@frontierjs/conduit-cloudflare`: `^0.1.4` · `@frontierjs/css`: `^0.16.18` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/sierra`: `^0.1.23` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/ui`: `^0.1.20`
+- peers — `@frontierjs/caravan`: `^0.1.15` · `@frontierjs/conduit`: `^0.1.15` · `@frontierjs/conduit-anthropic`: `^0.0.5` · `@frontierjs/conduit-cloudflare`: `^0.1.4` · `@frontierjs/css`: `^0.16.18` · `@frontierjs/junction`: `^0.1.23` · `@frontierjs/mesa`: `^0.1.23` · `@frontierjs/sierra`: `^0.1.23` · `@frontierjs/toolbelt`: `^0.1.21` · `@frontierjs/ui`: `^0.1.20`
 
 ## `@frontierjs/testing`
 

@@ -39,6 +39,12 @@ CI runs the same engine.
 
 ## Naming & vocabulary
 
+### <a id="fjs-d2668"></a>2026-12-31 · `FJS-D2668` — Do `@frontierjs/map-kit` and `@frontierjs/conduit-37signals` both keep an export named `project` — Both keep it, as `FJS-D2366` kept four such names.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (map-kit's becomes `toWorld`, and `unproject` `fromWorld`. Cost: ELA's `LotMap.mesa` moves in the same change), **C** (conduit-37signals' becomes `readProject`. Cost: a released name moves).
+
+The paper's recommendation, taken as written: `project` is the word every map library uses, each package has one meaning for it, and no file has a reason to import both.
+
 ### <a id="fjs-d2627"></a>2026-12-30 · `FJS-D2627` — What is the reserved prop in question 7 called — `file`.
 
 Asked in [`IDEAS/site-kit-structure.md`](IDEAS/site-kit-structure.md) § Open questions. **B** was picked over **A** (`markdownFile`, beside `markdownBody`, the name the same wrapper already reserves), **C** (`source`).
@@ -2044,6 +2050,16 @@ read→create→update→delete, read defaults to STRANGER.
 *Lives in:* `packages/litestone/docs/access-control.md`, parser `parseGateArg()`.
 
 ## Access control
+
+### <a id="fjs-d2661"></a>2026-12-31 · `FJS-D2661` — `runAs` for the person already in scope keeps their support episode, and a job queued from it records it.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G047`). An operator inside a customer's episode ran code that called `runAs` with that customer's id, and the work read as the customer's alone. The episode is carried as a bot's delegate is. Lost: refusing `runAs` inside an episode, which breaks ordinary code for operators only.
+
+### <a id="fjs-d2660"></a>2026-12-31 · `FJS-D2660` — An API key that names scopes is refused by both export routes; a key that names none exports what its owner may read.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G159`). A key scoped `tickets:read` downloaded every row its owner can read, because a raw route asks no scope. [`FJS-D916`](#fjs-d916) already refuses a scoped key to anything that names no scope, and an export names none. Refused with the same words a method uses. Lost: `exporter({ scope })`, an option no app would use today; it comes back with the first app that needs a scoped key to export. GitLab refuses its fine-grained tokens on a route that has not decided.
+
+- **Not answered here:** an app's own raw routes ask no scope either.
 
 ### <a id="fjs-d2632"></a>2026-12-30 · `FJS-D2632` — What status does a caller with no principal get from a gate the service's hook did not grade — Litestone's gate refusal carries `status: 401` when the client has no principal, as `refuseAnonymousAuthDefault` in `packages/litestone/src/core/write-data.js` already does for a create. A policy refusal stays 403.
 
@@ -10361,6 +10377,59 @@ generated BLOCKED (commented out, with fix options); `autoMigrate` reports
 tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
+
+### <a id="fjs-d2667"></a>2026-12-31 · `FJS-D2667` — What a paused job, a tenant calendar, an unknown backfill, an hourly counter, an optional variable and the default API server do.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G116, G139, G155, G209, G212, G064, G203, G193`). Eight small answers from one hunt, kept together.
+
+- **A `once()` job** never fires while paused; if its time has passed, it runs on resume.
+- **Commitments under `strategy row`** widen the due query and grade each row in its own tenant's zone.
+- **A backfill this replica does not declare** fails its job so the queue retries it, and is never marked done.
+- **A counter's hour** starts from the last reading before it, which outlives the prune.
+- **`metrics()` with nowhere to write** warns once at startup.
+- **An attachment key marked `required: false`** never decides whether its group is bound.
+- **The default OpenAPI server** is `/`; an explicit `servers` still wins.
+- **Devtools keeps accepting `same-site`.** Recommended against, since every local port is same-site; the owner kept it.
+
+### <a id="fjs-d2666"></a>2026-12-31 · `FJS-D2666` — An invalidated tenant config stays readable until its reload settles, and one never loaded is refused by name.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G066`). Both answered the app-wide floor in silence, so a call read another value half way through. LaunchDarkly and TanStack Query also keep the old value on an invalidate. Lost: refusing until reloaded, and pinning the value to the call.
+
+### <a id="fjs-d2665"></a>2026-12-31 · `FJS-D2665` — `configure()` refuses a plugin whose `register()` answers a promise, and names `boot()`.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G050`). It warned and went on, so a `register()` that rejected later left the app half set up. Lost: awaiting it at `start()`, which is what Fastify and Rollup do, because a plugin configured after it has already run by then.
+
+### <a id="fjs-d2664"></a>2026-12-31 · `FJS-D2664` — A bulk call is one row in the call trail, naming the ids it changed; the row-by-row detail is `@@trail(audit)`.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G145`). A bulk patch or remove filed one row with the subject `unknown`. The row stays one per call, which is [`FJS-D873`](#fjs-d873), and now lists the ids and what was set. Before and after for every row is the write trail's, declared on the model. Lost: a plugin setting for per-row entries, a second owner of what `@@trail(audit)` records.
+
+### <a id="fjs-d2663"></a>2026-12-31 · `FJS-D2663` — A webhook registration belongs to the tenant it was made in, and a retry asks again whether its subscriber may read the row.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G185, G178`). Under `strategy row` any admin listed every tenant's registrations and read the rows in their delivery logs. A registration records its tenant, and every management route is limited to it. Lost: closing the routes to tenants.
+
+- **A retry** re-checks access with the principal rebuilt, which is [`FJS-D193`](#fjs-d193), cancels the delivery where the answer is no, and otherwise sends the stored payload unchanged. Rebuilding the payload would send two versions of one event.
+- **A caller who names no tenant** is refused, with `tenantClaimGuard`'s statuses. As first ruled they saw every registration, and a tenant's own admin could do that by leaving out the header. Under `strategy row` a caller holding `<claim>Platform` ([`FJS-D2320`](#fjs-d2320)) who names no tenant manages all of them, the one place an ordinary read spans tenants. Under `strategy database` there is no such claim, so the full list is `app.webhooks.list()` in server code.
+- **A registration made in a tenant** receives only that tenant's events, and one made in none receives from every tenant, each graded as its subscriber. Under `strategy row` a row's own tenant column says whose event it is, so a job's write still reaches its tenant. Where each tenant keeps its own users, user 7 of one had been sent the rows of another's user 7. Lost: limiting this to `strategy database`.
+- **Prior art** (excerpts, read 2026-12-31): OWASP says to fail closed on a missing tenant and not fall back to an unscoped query ([cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html)). GitLab gives instance-wide hooks their own admin-only endpoint ([docs](https://docs.gitlab.com/api/system_hooks)), and Kubernetes asks for a cluster-wide grant to list every namespace ([RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)). Svix isolates webhooks per customer application ([overview](https://docs.svix.com/overview)).
+
+### <a id="fjs-d2662"></a>2026-12-31 · `FJS-D2662` — The browser client says that the caller changed in one event, from `_identityChanged`, and Sierra's lists listen to that alone.
+
+Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `SIERRA, G008`). Sierra listened to `token`, so a cookie sign-out, another person's cookie sign-in and `setWorkspace` left the last caller's rows on screen. One event covers a path added later. Lost: Sierra listening to `logout`, `authenticated` and `workspace`, which fire when nobody changed.
+
+- **Accepted:** a workspace switch now also clears toasts and closes open dialogs, as a sign-out does.
+- **Presence meta** is cleared on a sign-out, when another person signs in, and when a support episode begins or ends, and kept through the same person's token refresh.
+
+### <a id="fjs-d2658"></a>2026-12-31 · `FJS-D2658` — What does a removal announce when its cascade took the children its read rule counts — Tell it as the count `FJS-D2655` sends, wherever litestone's `$removalMovesRead` says the removal takes children the read rule counts. Cost: readers re-read the list instead of dropping one row; on a `channel:` service the regrade already makes them.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (grade against the children litestone reads before the DELETE (`cascadeDoomed`), so each reader gets an exact `removed`. Cost: `$readAs` gains a way to grade against rows that are gone), **C** (document it and leave the behavior. Cost: the key still reaches a socket that never could read the row).
+
+The paper's recommendation, taken as written: no key reaches anyone, it reuses one frame and one ruling, and B stays open as the exact answer if the re-read proves too coarse.
+
+### <a id="fjs-d2655"></a>2026-12-31 · `FJS-D2655` — What does a hard delete announce when nobody can be graded for its `removed` frame — Send `<service> changed` with a count of one, graded by the gate alone, as a bulk delete does. Cost: every reader at the gate re-reads, and one who never saw the row learns that something moved.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **C** was picked over **A** (litestone's remove event carries the deleted row whole, as an update's `before` does, and the removal is graded exactly. Cost: a column the writer may not read rides an in-process event on every delete), **B** (tell nobody. Cost: the row stays in an open list until a re-read).
+
+The paper's recommendation, taken as written: a holder is corrected, no key reaches anyone, and it reuses a frame the client already answers with a re-read.
 
 ### <a id="fjs-d2643"></a>2026-12-30 · `FJS-D2643` — A signed request names who it is for: the audience is the last line of every signed string, empty when the request names nobody, and a verifier told its own name refuses any other.
 
@@ -19976,6 +20045,18 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2653"></a>2026-12-31 · `FJS-D2653` — Q19 — Who may send team chat messages as the owner through Workbench — Any session, through a `workbench` CLI built like `bcamp`.
+
+Asked in [`IDEAS/workbench-memory.md`](IDEAS/workbench-memory.md) § Open questions. **B** was picked over **A** (Only Clerk, through tools that exist inside its run), **C** (Drafts only; the owner presses send).
+
+the owner picked it over tools only Clerk has, so any Claude Code session can send. Amends FJS-D2211: an agent may write to the live chat server through the workbench CLI when the owner asks for the message; drives still run on the sink, and no build or test writes to the live server.
+
+### <a id="fjs-d2652"></a>2026-12-31 · `FJS-D2652` — Q18 — What Clerk may change without asking — A mode per skill, set on a control screen: Off, Read only, Ask me or Don't ask.
+
+Asked in [`IDEAS/workbench-memory.md`](IDEAS/workbench-memory.md) § Open questions. **B** was picked over **A** (Ask on every change: reading runs freely, a change waits on a card), **C** (Never ask).
+
+the owner picked it over asking on every change: they want to loosen the skills they trust. Reads are an allow-list, so a command nobody classed counts as a change, and the modes bind Clerk's runs only.
+
 ### <a id="fjs-d2647"></a>2026-12-30 · `FJS-D2647` — Q2 — Is an entry made self-contained before another reader is built on it — Yes: each entry says who conforms (a host, a client, a transport), and `spec/errors` lists every fault kind itself.
 
 Asked in [`IDEAS/specifications.md`](IDEAS/specifications.md) § Open questions. **A** was picked over **B** (later, when a second implementation is attempted).
@@ -25262,6 +25343,30 @@ the file puts the judgement where judgement lives.
 
 ## Dependencies & the ecosystem
 
+### <a id="fjs-d2654"></a>2026-12-31 · `FJS-D2654` — Are `conduit-esri`, `conduit-google`, `conduit-stripe`, `conduit-telnyx` and `map-kit` admitted to releases, so an app can pin them — Admit all five: the four conduits join `ADMITTED` (`FJS-D2365`'s path) and `map-kit` drops `private`. Cost: five more packages to version and keep compatible, and all five go out unproved against a vendor: the four conduits have driven only their sinks (telnyx's source ran against the live carrier in serpgrid), and map-kit's Google image framing is untested with a real key. Admission only; the first release stays the owner's to run, as in `FJS-D2386`. `map-kit` also needs a `files` list, or its tests and demo ship.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (keep holding them out. An app goes on linking, and its typecheck and its deploy go on reading the framework's working tree).
+
+The paper's recommendation, taken as written: ELA is a live caller of all five, and 19 of its 23 type errors are gone once they are installed as tarballs.
+
+### <a id="fjs-d2659"></a>2026-12-31 · `FJS-D2659` — Q4 — Does site-kit keep Claude Code as a second way to ask — No: the API is the only one.
+
+Asked in [`IDEAS/ask-on-the-api.md`](IDEAS/ask-on-the-api.md) § Open questions. **A** was picked over **B** (yes, an app picks).
+
+As recommended: the owner, 2026-12-31: Mojo moves in the same change, so no caller is left on the old one.
+
+### <a id="fjs-d2657"></a>2026-12-31 · `FJS-D2657` — Q5 — Does the owner's editor get an engine of its own, amending `FJS-D1242` — Yes, if Phase 0 meets Q1's bar.
+
+Asked in [`IDEAS/ask-on-the-api.md`](IDEAS/ask-on-the-api.md) § Open questions. **A** was picked over **B** (no: one engine stays, and a site's owner asks only on a key of their own).
+
+As recommended: the owner, 2026-12-31. Who may pay differs, which FJS-D1242 did not have to weigh: Claude Code may run only on the end user's own login or key, and the API may be part of a client's plan. Phase 0 found the edits as good, 45 of 45 on Opus 5.6 against Claude Code's 45. FJS-D1242's draft, grade and scope stand; only its one engine for both is amended.
+
+### <a id="fjs-d2656"></a>2026-12-31 · `FJS-D2656` — Q2 — Which model edits a client's words — Claude Opus 5.6, $4 and $20 per million tokens in and out.
+
+Asked in [`IDEAS/ask-on-the-api.md`](IDEAS/ask-on-the-api.md) § Open questions. **A** was picked over **B** (Claude Sonnet 5.6, half that price).
+
+As recommended: the owner, 2026-12-31, on 0.3's table: Opus 5.6 passed 45 of 45 asks and Sonnet 5.6 43 or 44, each miss an owner's request that was dropped or done in a way they cannot maintain. An everyday ask costs about seven cents on Opus.
+
 ### <a id="fjs-d2604"></a>2026-12-24 · `FJS-D2604` — Q3 — What does a newcomer install first, and from where — `fli`, by `curl -fsSL https://frontierjs.com/install.sh | sh`, from the newest release on the package host, and an installed `fli new` defaults to `--source url`.
 
 Asked in [`IDEAS/package-host.md`](IDEAS/package-host.md) § Open questions. **A** was picked over **B** (`npm create frontier@latest`, from npm, with `fli` a devDependency of the app it makes).
@@ -26408,6 +26513,8 @@ Precedent: Spring Boot Actuator's readiness group holds only `readinessState` by
 Asked in [`IDEAS/owner-editing.md`](IDEAS/owner-editing.md) § Open questions. **B** was picked over **A** (rewrite one field. The owner clicks an element as in 2.2 and asks for a change ("shorter", "friendlier", or their own words). Basecamp sends the field's text and the page's text to the Messages API with no tools, and returns variations. The pick is saved as a typed edit would be: the same grant, the same `locateText` swap or front-matter write, and the same commit on the draft. The model never sees a path, and what it returns cannot be anything but text for one field), **C** (none. Model edits stay with the developer and the ask panel. An owner types every change).
 
 one agent engine for the developer's ask panel and the owner's editor, differing only in scope, is one thing to build and to learn rather than two.
+
+**Amended by `FJS-D2657` (2026-12-31):** the owner's editor gets an engine of its own on the Claude API. The draft, the grade and the scope here stand.
 
 ### <a id="fjs-d1224"></a>2026-10-18 · `FJS-D1224` — Where does the app-level browser drive live, and what does a verify file call — Split by owner, one call: `waitFor`, `fill`, `shot` and a `failed` list of responses of 400 and above grow `@frontierjs/mesa/drive`, the page's owner by `FJS-D554`; `@frontierjs/testing/drive` is `drive(options, steps)`, owning the port refusal (`FJS-740`), each server as a process group, the checks and the exit code. `mesa` is an optional peer of testing.
 

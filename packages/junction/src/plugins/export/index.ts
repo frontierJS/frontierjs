@@ -42,7 +42,8 @@
 
 import { splitParams } from '@frontierjs/toolbelt/directives'
 import type { App } from '../../core/app.ts'
-import { BadRequest, NotFound, TooManyRequests, Unauthorized } from '../../core/errors.ts'
+import { BadRequest, NotFound, TooManyRequests, Unauthorized, Forbidden } from '../../core/errors.ts'
+import { scopeRefusal } from '../../core/service.ts'
 
 /** Options for `exporter()`. */
 export interface ExportPluginOptions {
@@ -193,9 +194,17 @@ export function exporter(opts: ExportPluginOptions = {}) {
         return { client: resolved ?? db, principal: toDataPrincipal(user) }
       }
 
+      // A raw route asks no scope, so without this a key issued for one thing
+      // downloads everything its owner can read.
+      const refuseScopedKey = (ctx: RouteCtx, method: string): void => {
+        const refused = scopeRefusal({ name: 'exports' }, method, (ctx as any).user)
+        if (refused) throw new Forbidden(refused)
+      }
+
       // ── What may leave ───────────────────────────────────────────────
       app.get(path, async (ctx) => {
         if (!(ctx as any).user) throw new Unauthorized()
+        refuseScopedKey(ctx, 'list')
         const { reserved } = splitQuery(((ctx as any).query ?? {}) as Record<string, unknown>)
         const { client } = await resolveCaller(ctx, reserved, {})
         return ctx.json(datasets(client).map(d => ({
@@ -213,6 +222,7 @@ export function exporter(opts: ExportPluginOptions = {}) {
         // No session, no standing, and there is no default caller to be. The
         // system path is not reachable from here at all.
         if (!(ctx as any).user) throw new Unauthorized()
+        refuseScopedKey(ctx, 'download')
 
         const q = ((ctx as any).query ?? {}) as Record<string, unknown>
         const { dollar, filter, reserved } = splitQuery(q)

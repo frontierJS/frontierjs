@@ -222,6 +222,22 @@ Done when: two releases each have a rehearsal record.
 - [ ] 1.2 Repeat at the next release; compare the two records for the change
   file's real fields
 
+**An early record: ELA, 2026-12-30.** Not 1.1, which starts from a scaffold on
+npm: this is a real app moved by hand from the `17c91afda` release to tarballs
+packed at `8f2960c9b`, uncommitted in `fjs-prototypes/ela-next`.
+
+- Mechanical: every `@frontierjs/*` pin raised twice, in the dependencies and in
+  the overrides; `db/schema.d.ts` and `web/src/lib/db.d.ts` regenerated;
+  `bun-types` and the `oven/bun` tags raised. `widgets/deploy/Dockerfile` was
+  missed and still names 1.4.4.
+- Behavior no snapshot diff shows: a write by id keeps its query as a filter, so
+  an unknown query key answers 400 where it was ignored; `{#key}` keeps the old
+  copy on the page, inert and first, while it fades (`FJS-5161`).
+- What found them: the app's own tests and drives. Of 8 ELA drives that failed a
+  check on the new version, 1 was a regression, told apart by rerunning each on
+  the old one. A release that ran a real app's tests this way would have met
+  `{#key}` before the app did; CI's `scaffold` phase holds only a fresh one.
+
 ### Phase 2 — Change files and the report
 
 Goal: consumer-facing changes are recorded with the change, and missing ones are

@@ -44,6 +44,9 @@
 //   callLink    { channelExternalId } -> { url }: the room's call, CALL_URL with the
 //               channel's name for {room}; 503 when CALL_URL is unset
 //   makeTodo    { postExternalId, projectId, listId, title } -> { id, appUrl }; 503 when Basecamp is not configured
+//   post        { channelExternalId, message, rootExternalId?, pendingPostId }, into a room the
+//               caller is in -> { postExternalId, channelExternalId, url }; `/mcp`'s way to post
+//   permalink   { postExternalId } -> { url }, the post's address on the server
 //   createSection   { teamExternalId, name, channelExternalIds? } -> the ChatSection row
 //   renameSection   { sectionExternalId, name } -> the row
 //   deleteSection   { sectionExternalId }; a system section is the server's 400
@@ -215,6 +218,8 @@ export default createService({
     { method: 'todoNotes',    gate: LEVELS.CREATOR, read: true },
     { method: 'makeTodo',     gate: LEVELS.CREATOR },
     { method: 'callLink',     gate: LEVELS.CREATOR, read: true },
+    { method: 'post',       gate: LEVELS.CREATOR },
+    { method: 'permalink',  gate: LEVELS.CREATOR, read: true },
     { method: 'createSection',   gate: LEVELS.CREATOR },
     { method: 'renameSection',   gate: LEVELS.CREATOR },
     { method: 'deleteSection',   gate: LEVELS.CREATOR },
@@ -516,6 +521,26 @@ export default createService({
     const r = await makeTodo(ctx.app, { projectId, listId, title, notes: link })
     if (!r.row) throw todoRefused('makeTodo', r.error)
     return r.row
+  },
+
+  // What `/mcp` posts with (`FJS-D2653`). The derived `posts create` tool takes no
+  // `pendingPostId`, and would let a caller set `props`, which the server draws.
+  async post (ctx: Ctx) {
+    serverOn(ctx)
+    const profile = await callerProfile(ctx)
+    const channel = idOf(ctx, 'channelExternalId')!, root = idOf(ctx, 'rootExternalId', true)
+    const message = textOf(ctx, 'message', 16383)
+    const pendingPostId = textOf(ctx, 'pendingPostId', 64)
+    if (!message.trim() || !pendingPostId) throw fail(400, 'chat.post takes { channelExternalId, message, pendingPostId }')
+    if (!await $.db.channelMember.findFirst({ where: { channelExternalId: channel, profileExternalId: profile }, select: { id: true } }))
+      throw fail(403, 'chat.post: you are not in that room')
+    const post = await ctx.app.service('posts').create({ channelExternalId: channel, ...(root ? { rootExternalId: root } : {}), message, pendingPostId }) as { externalId: string }
+    return { postExternalId: post.externalId, channelExternalId: channel, url: await permalinkOf(ctx.app, { externalId: post.externalId, channelExternalId: channel }) }
+  },
+
+  async permalink (ctx: Ctx) {
+    serverOn(ctx)
+    return { url: await permalinkOf(ctx.app, await readablePost(ctx)) }
   },
 
   async createSection (ctx: Ctx) {

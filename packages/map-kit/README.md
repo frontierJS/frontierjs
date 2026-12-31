@@ -1,7 +1,7 @@
 # @frontierjs/map-kit
 
 A map FrontierJS draws itself, with no map library and no script on the page.
-Private until its first release; the plan is `IDEAS/map-kit.md`.
+Not released yet; the plan is `IDEAS/map-kit.md`.
 
 Stage 1 is a static map: tiles, markers and shapes as SVG that Mesa renders on
 the server. `@frontierjs/map-kit/projection` is its pure half:

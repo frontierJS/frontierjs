@@ -1,0 +1,514 @@
+---
+title: Research
+---
+<script>
+  // What each recurring report covers, where it looks and what turned up
+  // (api services/research). The point of the screen is the gaps: a source that
+  // failed, never ran or is old is drawn as that, never as nothing new.
+  //
+  // An editor keeps the file stamps it was opened against (`base`), not the ones
+  // the last poll brought, or a save would overwrite a change made meanwhile.
+  import { research } from '../../resources/Research.mesa'
+  import { ago, at }  from '../../lib/datetime.js'
+
+  import Badge      from '@frontierjs/ui/components/display/Badge.mesa'
+  import Button     from '@frontierjs/ui/components/forms/Button.mesa'
+  import EmptyState from '@frontierjs/ui/components/display/EmptyState.mesa'
+  import Input      from '@frontierjs/ui/components/forms/Input.mesa'
+  import Select     from '@frontierjs/ui/components/forms/Select.mesa'
+  import Textarea   from '@frontierjs/ui/components/forms/Textarea.mesa'
+  import Tabs       from '@frontierjs/ui/components/layout/Tabs.mesa'
+  import TabList    from '@frontierjs/ui/components/layout/TabList.mesa'
+  import Tab        from '@frontierjs/ui/components/layout/Tab.mesa'
+  import TabPanel   from '@frontierjs/ui/components/layout/TabPanel.mesa'
+
+  const POLL = 3000
+
+  let list    = null
+  let name    = ''
+  let view    = null
+  let error   = null
+  let working = ''
+  let tab     = 'inbox'
+  let shown   = 'new'
+  const SHOWN = 5       // finds a question shows before "Show all"
+  let opened  = {}      // question id -> true once "Show all" is pressed
+
+  // The find being muted, and the phrase typed for it.
+  let muting     = ''
+  let mutePhrase = ''
+
+  // Add something by hand.
+  let adding = false
+  let aTitle = '', aUrl = '', aNote = '', aTopic = ''
+
+  // One editor at a time: '' closed, 'new', or an id.
+  let sourceEdit = ''
+  let sName = '', sUrl = '', sKind = 'feed', sTopic = '', sBase = null, tested = null
+
+  let topicEdit = ''
+  let qName = '', qQuestion = '', qSearch = '', qPart = '', qBase = null
+
+  let missing = false
+  let mName = '', mQuestion = '', mPart = '', mUrl = '', mKind = 'page', mBase = null
+
+  let guideText = null, guideBase = null
+  let ignoreText = null, ignoreBase = null
+
+  const call = (method, data) => research.service.invoke(method, null, data)
+
+  async function run(label, method, data) {
+    working = label
+    try {
+      const out = await call(method, { report: name, ...data })
+      error = null
+      return out
+    } catch (err) {
+      error = err.status === 409 ? `${err.message}. Close the editor, open it again and redo the change.` : err.message
+      if (err.status === 409) await load()
+      return null
+    } finally {
+      working = ''
+    }
+  }
+
+  // Answers true when the change landed, so a form stays open with its text when it did not.
+  async function apply(label, method, data) {
+    const out = await run(label, method, data)
+    if (out) view = out
+    return !!out
+  }
+
+  async function load() {
+    try {
+      list = await call('reports', {})
+      if (!name) name = list.reports[0]?.name ?? ''
+      if (name) view = await call('read', { report: name })
+      error = null
+    } catch (err) {
+      view = null
+      error = err.message
+    }
+  }
+
+  function pick(next) {
+    name = next
+    view = null
+    closeEditors()
+    load()
+  }
+
+  function closeEditors() {
+    muting = ''; adding = false; sourceEdit = ''; topicEdit = ''; missing = false; guideText = null; ignoreText = null
+  }
+
+  $.every(POLL, () => { if (view?.busy) load() })
+  load()
+
+  // ─── derived ─────────────────────────────────────────────────────────────
+
+  const SOURCE = {
+    failed: { tone: 'danger',  label: 'failed' },
+    never:  { tone: 'warning', label: 'never checked' },
+    stale:  { tone: 'warning', label: 'not checked lately' },
+    new:    { tone: 'info',    label: 'found new things' },
+    first:  { tone: 'success', label: 'first check done' },
+    quiet:  { tone: 'success', label: 'nothing new' },
+  }
+  const TOPIC = {
+    gap:      { tone: 'danger',  label: 'gap: nothing looks here' },
+    failed:   { tone: 'danger',  label: 'last search failed' },
+    stale:    { tone: 'warning', label: 'searched a while ago' },
+    watched:  { tone: 'success', label: 'watched by a source' },
+    searched: { tone: 'success', label: 'searched' },
+  }
+  const WORST = ['gap', 'failed', 'never', 'stale', 'new', 'first', 'watched', 'searched', 'quiet']
+  const worstFirst = (rows) => [...rows].sort((a, b) => WORST.indexOf(a.state) - WORST.indexOf(b.state))
+
+  const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, '') } catch { return '' } }
+  const link = (url) => /^https?:\/\//i.test(url) ? url : null
+  const topicName = (v, id) => v.topics.find(t => t.id === id)?.name ?? ''
+  const topicOptions = (v) => [{ value: '', label: 'No question' }, ...v.topics.map(t => ({ value: t.id, label: t.name }))]
+  const partOptions = (v) => v.parts.map(p => ({ value: p.id, label: p.name }))
+  const KINDS = [{ value: 'feed', label: 'Feed' }, { value: 'page', label: 'Page' }]
+
+  // A day with no time is stored as midnight UTC, which reads as the day before
+  // anywhere west of it; and an undated page must not pass its find time off as its date.
+  const day = (iso, timeZone) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone })
+  const dated = (f) => f.publishedAt ? day(f.publishedAt, f.publishedAt.endsWith('T00:00:00.000Z') ? 'UTC' : undefined) : `no date, found ${day(f.foundAt)}`
+
+  function groupsOf(v, status) {
+    // A feed offers whatever its site wrote; a search says why each find matters, so those lead.
+    const when = f => f.publishedAt ?? f.foundAt
+    const finds = v.finds.filter(f => f.status === status).sort((a, b) => !!b.why - !!a.why || when(b).localeCompare(when(a)))
+    const ids = [...new Set(finds.map(f => topicName(v, f.topic) ? f.topic : ''))]
+    return ids.map(id => ({ id, label: topicName(v, id) || 'No question yet', finds: finds.filter(f => (topicName(v, f.topic) ? f.topic : '') === id) }))
+  }
+
+  const counts = (v) => ({
+    inbox:    v.finds.filter(f => f.status === 'new').length,
+    coverage: v.coverage.gaps + v.coverage.failing,
+    sources:  v.watch.length,
+    focus:    v.topics.length,
+  })
+
+  // ─── actions ─────────────────────────────────────────────────────────────
+
+  const triage = (id, patch) => apply(id, 'triage', { id, ...patch })
+
+  function openMute(find) {
+    muting = find.id
+    mutePhrase = hostOf(find.url)
+  }
+  async function mute() {
+    if (await apply('mute', 'mute', { phrase: mutePhrase })) muting = ''
+  }
+
+  function openAdd() {
+    adding = true
+    aTitle = ''; aUrl = ''; aNote = ''; aTopic = ''
+  }
+  async function add() {
+    if (await apply('add', 'add', { title: aTitle, url: aUrl, note: aNote, topic: aTopic })) adding = false
+  }
+
+  function openSource(w) {
+    sourceEdit = w?.id ?? 'new'
+    sName = w?.name ?? ''; sUrl = w?.url ?? ''; sKind = w?.kind ?? 'feed'; sTopic = w?.topic ?? ''
+    sBase = view.updatedAt
+    tested = null
+  }
+  async function testSource() {
+    tested = null
+    const out = await run('test', 'test', { url: sUrl })
+    if (!out) return
+    tested = out
+    if (out.kind) { sKind = out.kind; sUrl = out.url }
+    if (!sName) sName = out.title
+  }
+  function useFeed() {
+    sUrl = tested.feed
+    testSource()
+  }
+  async function saveSource() {
+    const entry = { id: sourceEdit === 'new' ? '' : sourceEdit, name: sName, url: sUrl, kind: sKind, topic: sTopic }
+    const watch = sourceEdit === 'new' ? [...view.watch, entry] : view.watch.map(w => w.id === sourceEdit ? entry : w)
+    if (await apply('source', 'saveFocus', { watch, base: sBase })) sourceEdit = ''
+  }
+  async function removeSource(id) {
+    await apply('source', 'saveFocus', { watch: view.watch.filter(w => w.id !== id), base: view.updatedAt })
+  }
+
+  function openTopic(t) {
+    topicEdit = t?.id ?? 'new'
+    qName = t?.name ?? ''; qQuestion = t?.question ?? ''; qSearch = (t?.search ?? []).join('\n'); qPart = t?.part ?? view.parts[0]?.id ?? ''
+    qBase = view.updatedAt
+  }
+  async function saveTopic() {
+    const entry = { id: topicEdit === 'new' ? '' : topicEdit, name: qName, question: qQuestion, part: qPart, search: qSearch.split('\n') }
+    const topics = topicEdit === 'new' ? [...view.topics, entry] : view.topics.map(t => t.id === topicEdit ? entry : t)
+    if (await apply('topic', 'saveFocus', { topics, base: qBase })) topicEdit = ''
+  }
+  async function removeTopic(id) {
+    await apply('topic', 'saveFocus', { topics: view.topics.filter(t => t.id !== id), base: view.updatedAt })
+  }
+
+  function openMissed() {
+    missing = true
+    mName = ''; mQuestion = ''; mPart = view.parts[0]?.id ?? ''; mUrl = ''; mKind = 'page'; mBase = view.updatedAt
+  }
+  // The question's id is made by the server, so the source is a second save that names it.
+  async function saveMissed() {
+    const before = new Set(view.topics.map(t => t.id))
+    const topics = [...view.topics, { id: '', name: mName, question: mQuestion, part: mPart, search: [] }]
+    if (!await apply('missed', 'saveFocus', { topics, base: mBase })) return
+    if (mUrl.trim()) {
+      const added = view.topics.find(t => !before.has(t.id))
+      const watch = [...view.watch, { id: '', name: mName, url: mUrl, kind: mKind, topic: added?.id }]
+      if (!await apply('missed', 'saveFocus', { watch, base: view.updatedAt })) {
+        error = `The question was saved, but the source was not: ${error}`
+      }
+    }
+    missing = false
+  }
+
+  function openGuide() { guideText = view.guide; guideBase = view.updatedAt }
+  async function saveGuide() {
+    if (await apply('guide', 'saveFocus', { guide: guideText, base: guideBase })) guideText = null
+  }
+  function openIgnore() { ignoreText = view.ignore.join('\n'); ignoreBase = view.updatedAt }
+  async function saveIgnore() {
+    if (await apply('ignore', 'saveFocus', { ignore: ignoreText.split('\n'), base: ignoreBase })) ignoreText = null
+  }
+</script>
+
+<div class="section-header">
+  <h1>Research</h1>
+  <Button treatment="outlined" onclick={load}>Refresh</Button>
+</div>
+
+{#if error}
+  <article class="alert danger" id="research-error"><div class="alert-content">{error}</div></article>
+{/if}
+
+{#if list && !list.reports.length}
+  <EmptyState title="No reports found">Add a folder with a report.json under {list.dir}.</EmptyState>
+{/if}
+
+{#if list && list.reports.length}
+  <div class="cluster" id="research-picker">
+    {#each list.reports as r (r.name)}
+      <Button treatment={r.name === name ? 'solid' : 'outlined'} onclick={() => pick(r.name)}>
+        {r.title}{r.error ? ' (broken)' : r.fresh ? ` (${r.fresh} new)` : ''}
+      </Button>
+    {/each}
+  </div>
+{/if}
+
+{#if view}
+  <p id="research-summary"><strong>{view.coverage.line}</strong></p>
+  {#if view.searching}
+    <p class="text-sm text-muted" id="research-searching">Searching “{topicName(view, view.searching)}”. This takes a few minutes.</p>
+  {/if}
+
+  <Tabs activeId={tab} onchange={(id) => tab = id}>
+    <TabList>
+      <Tab id="inbox">Inbox ({counts(view).inbox})</Tab>
+      <Tab id="coverage">Coverage ({counts(view).coverage})</Tab>
+      <Tab id="sources">Sources ({counts(view).sources})</Tab>
+      <Tab id="focus">Focus ({counts(view).focus})</Tab>
+    </TabList>
+
+    <TabPanel id="inbox">
+      <div class="stack">
+        <div class="cluster">
+          <Button treatment={shown === 'new' ? 'solid' : 'outlined'} onclick={() => shown = 'new'}>New</Button>
+          <Button treatment={shown === 'kept' ? 'solid' : 'outlined'} onclick={() => shown = 'kept'}>Kept</Button>
+          <Button treatment={shown === 'skipped' ? 'solid' : 'outlined'} onclick={() => shown = 'skipped'}>Skipped</Button>
+          <Button treatment="outlined" id="research-add" onclick={openAdd}>Add something</Button>
+        </div>
+
+        {#if adding}
+          <div class="card stack gap-sm" id="research-add-form">
+            <Input id="research-add-title" label="What is it" bind:value={aTitle} />
+            <Input id="research-add-url" label="Link (optional)" bind:value={aUrl} />
+            <Textarea id="research-add-note" label="Note" rows={3} bind:value={aNote} />
+            <Select id="research-add-topic" label="Question" placeholder="" options={topicOptions(view)} bind:value={aTopic} />
+            <div class="cluster">
+              <Button onclick={add} loading={working === 'add'}>Keep it</Button>
+              <Button treatment="outlined" onclick={() => adding = false}>Cancel</Button>
+            </div>
+          </div>
+        {/if}
+
+        {#each groupsOf(view, shown) as g (g.id)}
+          <h2 class="h4">{g.label}</h2>
+          <ul class="rows stack gap-sm">
+            {#each (opened[g.id] ? g.finds : g.finds.slice(0, SHOWN)) as f (f.id)}
+              <li class="card stack gap-sm" data-find={f.title}>
+                <strong class="wrap">
+                  {#if link(f.url)}<a href={link(f.url)} target="_blank" rel="noopener noreferrer">{f.title}</a>{:else}{f.title}{/if}
+                </strong>
+                <span class="text-sm text-muted">{hostOf(f.url) || 'added by hand'} · {dated(f)}</span>
+                {#if f.why || f.excerpt}<span class="text-sm wrap">{f.why || f.excerpt}</span>{/if}
+                {#if !topicName(view, f.topic)}
+                  <Select label="Question" placeholder="" options={topicOptions(view)} value="" onchange={(e) => e.target.value && triage(f.id, { topic: e.target.value })} />
+                {/if}
+                <div class="cluster">
+                  {#if f.status !== 'kept'}<Button onclick={() => triage(f.id, { status: 'kept' })}>Keep</Button>{/if}
+                  {#if f.status !== 'skipped'}<Button treatment="outlined" onclick={() => triage(f.id, { status: 'skipped' })}>Skip</Button>{/if}
+                  {#if f.status !== 'new'}<Button treatment="outlined" onclick={() => triage(f.id, { status: 'new' })}>Back to new</Button>{/if}
+                  <Button treatment="outlined" onclick={() => openMute(f)}>Mute</Button>
+                </div>
+                {#if muting === f.id}
+                  <div class="stack gap-sm">
+                    <Input label="Never show anything containing" hint="A site or a phrase" bind:value={mutePhrase} />
+                    <div class="cluster">
+                      <Button tone="danger" onclick={mute}>Mute it</Button>
+                      <Button treatment="outlined" onclick={() => muting = ''}>Cancel</Button>
+                    </div>
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <div class="cluster">
+            {#if g.finds.length > SHOWN && !opened[g.id]}
+              <Button treatment="outlined" onclick={() => opened = { ...opened, [g.id]: true }}>Show all {g.finds.length}</Button>
+            {/if}
+            {#if shown === 'new' && g.finds.length > 1}
+              <Button treatment="outlined" onclick={() => triage('all', { ids: g.finds.map(f => f.id), status: 'skipped' })}>Skip all {g.finds.length}</Button>
+            {/if}
+          </div>
+        {:else}
+          <EmptyState title={shown === 'new' ? 'No new finds' : `Nothing ${shown}`}>
+            {shown === 'new' ? 'This says nothing about gaps: see Coverage for what was actually checked.' : ''}
+          </EmptyState>
+        {/each}
+      </div>
+    </TabPanel>
+
+    <TabPanel id="coverage">
+      <div class="stack">
+        <div class="cluster">
+          <Button onclick={() => apply('all', 'check', {})} loading={working === 'all'} disabled={!view.watch.length}>Check all sources</Button>
+        </div>
+        <h2 class="h4">Questions</h2>
+        <ul class="rows stack gap-sm">
+          {#each worstFirst(view.coverage.topics) as t (t.id)}
+            <li class="card stack gap-sm" data-topic={t.id} data-state={t.state}>
+              <div class="cluster">
+                <Badge tone={view.searching === t.id ? 'info' : TOPIC[t.state].tone}>{view.searching === t.id ? 'searching now' : TOPIC[t.state].label}</Badge>
+                <strong class="wrap">{t.name}</strong>
+              </div>
+              <span class="text-sm text-muted">{t.searchedAt ? `searched ${ago(t.searchedAt)}` : 'never searched'} · {t.kept} kept · {t.watches} {t.watches === 1 ? 'source' : 'sources'}</span>
+              {#if t.error && view.searching !== t.id}<span class="text-sm wrap">{t.error}</span>{/if}
+              <div class="cluster">
+                <Button treatment="outlined" disabled={view.busy} loading={view.searching === t.id} onclick={() => apply(t.id, 'search', { topic: t.id })}>Search</Button>
+              </div>
+            </li>
+          {:else}
+            <li><EmptyState title="No questions yet">Add one on the Focus tab.</EmptyState></li>
+          {/each}
+        </ul>
+        <h2 class="h4">Sources</h2>
+        <ul class="rows stack gap-sm">
+          {#each worstFirst(view.coverage.sources) as s (s.id)}
+            <li class="card stack gap-sm" data-source={s.name} data-state={s.state}>
+              <div class="cluster">
+                <Badge tone={SOURCE[s.state].tone}>{SOURCE[s.state].label}</Badge>
+                <strong class="wrap">{s.name}</strong>
+              </div>
+              <span class="text-sm text-muted">{s.okAt ? `last good check ${ago(s.okAt)}` : 'never checked successfully'}</span>
+              {#if s.error}<span class="text-sm wrap">{s.error}</span>{/if}
+              <div class="cluster">
+                <Button treatment="outlined" loading={working === s.id} onclick={() => apply(s.id, 'check', { watch: s.id })}>Check</Button>
+              </div>
+            </li>
+          {:else}
+            <li><EmptyState title="No sources yet">Add one on the Sources tab.</EmptyState></li>
+          {/each}
+        </ul>
+      </div>
+    </TabPanel>
+
+    <TabPanel id="sources">
+      <div class="stack">
+        <div class="cluster"><Button id="research-source-add" onclick={() => openSource(null)}>Add a source</Button></div>
+        {#if sourceEdit}
+          <div class="card stack gap-sm" id="research-source-form">
+            <Input id="research-source-url" label="Address" placeholder="https://" bind:value={sUrl} />
+            <div class="cluster"><Button treatment="outlined" id="research-source-test" loading={working === 'test'} onclick={testSource}>Test</Button></div>
+            {#if tested}
+              <p class="text-sm wrap" id="research-tested">
+                {tested.kind === 'feed' ? `A feed with ${tested.count} items: ${tested.title}` : tested.kind === 'page' ? `A page with ${tested.count} passages: ${tested.title}` : tested.note}
+              </p>
+              {#if tested.feed}
+                <div class="cluster"><Button treatment="outlined" onclick={useFeed}>Use its feed instead</Button></div>
+              {/if}
+            {/if}
+            <Input id="research-source-name" label="Name" bind:value={sName} />
+            <Select id="research-source-kind" label="Kind" placeholder="" options={KINDS} bind:value={sKind} />
+            <Select id="research-source-topic" label="Question it answers" placeholder="" options={topicOptions(view)} bind:value={sTopic} />
+            <div class="cluster">
+              <Button id="research-source-save" onclick={saveSource} loading={working === 'source'}>Save</Button>
+              <Button treatment="outlined" onclick={() => sourceEdit = ''}>Cancel</Button>
+            </div>
+          </div>
+        {/if}
+        <ul class="rows stack gap-sm">
+          {#each view.watch as w (w.id)}
+            <li class="card stack gap-sm">
+              <strong class="wrap">{w.name}</strong>
+              <span class="text-sm text-muted wrap">{w.kind} · {w.url}{topicName(view, w.topic) ? ` · ${topicName(view, w.topic)}` : ''}</span>
+              <div class="cluster">
+                <Button treatment="outlined" onclick={() => openSource(w)}>Edit</Button>
+                <Button treatment="outlined" tone="danger" onclick={() => removeSource(w.id)}>Remove</Button>
+              </div>
+            </li>
+          {:else}
+            <li><EmptyState title="No sources yet">Add the pages and feeds this report should look at every time.</EmptyState></li>
+          {/each}
+        </ul>
+      </div>
+    </TabPanel>
+
+    <TabPanel id="focus">
+      <div class="stack">
+        <div class="cluster">
+          <Button tone="warning" id="research-missed" onclick={openMissed}>Missed something?</Button>
+        </div>
+        {#if missing}
+          <div class="card stack gap-sm" id="research-missed-form">
+            <Input id="research-missed-name" label="What was missed" bind:value={mName} />
+            <Textarea id="research-missed-question" label="The question to ask every time" rows={2} bind:value={mQuestion} />
+            <Select id="research-missed-part" label="Part" placeholder="" options={partOptions(view)} bind:value={mPart} />
+            <Input id="research-missed-url" label="Where it was (optional)" placeholder="https://" bind:value={mUrl} />
+            <Select id="research-missed-kind" label="Watch it as" placeholder="" options={KINDS} bind:value={mKind} />
+            <div class="cluster">
+              <Button id="research-missed-save" onclick={saveMissed} loading={working === 'missed'}>Add it</Button>
+              <Button treatment="outlined" onclick={() => missing = false}>Cancel</Button>
+            </div>
+          </div>
+        {/if}
+
+        <h2 class="h4">Questions</h2>
+        <div class="cluster"><Button treatment="outlined" onclick={() => openTopic(null)}>Add a question</Button></div>
+        {#if topicEdit}
+          <div class="card stack gap-sm" id="research-topic-form">
+            <Input label="Name" bind:value={qName} />
+            <Textarea label="Question" rows={2} bind:value={qQuestion} />
+            <Textarea label="Saved searches, one per line" rows={4} bind:value={qSearch} />
+            <Select label="Part" placeholder="" options={partOptions(view)} bind:value={qPart} />
+            <div class="cluster">
+              <Button onclick={saveTopic} loading={working === 'topic'}>Save</Button>
+              <Button treatment="outlined" onclick={() => topicEdit = ''}>Cancel</Button>
+            </div>
+          </div>
+        {/if}
+        <ul class="rows stack gap-sm">
+          {#each view.topics as t (t.id)}
+            <li class="card stack gap-sm">
+              <strong class="wrap">{t.name}</strong>
+              <span class="text-sm wrap">{t.question}</span>
+              <div class="cluster">
+                <Button treatment="outlined" onclick={() => openTopic(t)}>Edit</Button>
+                <Button treatment="outlined" tone="danger" onclick={() => removeTopic(t.id)}>Remove</Button>
+              </div>
+            </li>
+          {/each}
+        </ul>
+
+        <h2 class="h4">Who it is for and how to judge</h2>
+        {#if guideText === null}
+          <p class="text-sm prewrap">{view.guide || 'No guide yet.'}</p>
+          <div class="cluster"><Button treatment="outlined" onclick={openGuide}>Edit guide</Button></div>
+        {:else}
+          <Textarea label="Guide" rows={14} bind:value={guideText} />
+          <div class="cluster">
+            <Button onclick={saveGuide} loading={working === 'guide'}>Save</Button>
+            <Button treatment="outlined" onclick={() => guideText = null}>Cancel</Button>
+          </div>
+        {/if}
+
+        <h2 class="h4">Ignore</h2>
+        {#if ignoreText === null}
+          <p class="text-sm prewrap">{view.ignore.join('\n') || 'Nothing is ignored.'}</p>
+          <div class="cluster"><Button treatment="outlined" onclick={openIgnore}>Edit ignore list</Button></div>
+        {:else}
+          <Textarea label="One phrase or site per line" rows={6} bind:value={ignoreText} />
+          <div class="cluster">
+            <Button onclick={saveIgnore} loading={working === 'ignore'}>Save</Button>
+            <Button treatment="outlined" onclick={() => ignoreText = null}>Cancel</Button>
+          </div>
+        {/if}
+      </div>
+    </TabPanel>
+  </Tabs>
+{/if}
+
+<style>
+  .rows { list-style: none; padding: 0; margin: 0; }
+  .wrap { overflow-wrap: anywhere; }
+  .prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

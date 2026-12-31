@@ -79,20 +79,21 @@ export function protect(...fields: string[]): Hook {
   return markFrameHook((ctx: ServiceContext): void => {
     if (!ctx.result) return
 
-    function stripField(obj: Record<string, unknown>, path: string): void {
+    function stripField(value: unknown, path: string): void {
+      // A to-many relation is a list, and each element holds its own copy.
+      if (Array.isArray(value)) {
+        for (const item of value) stripField(item, path)
+        return
+      }
+      if (!value || typeof value !== 'object') return
+
+      const obj = value as Record<string, unknown>
       const dot = path.indexOf('.')
       if (dot === -1) {
-        // Top-level field
         delete obj[path]
-      } else {
-        // Nested — recurse into the sub-object
-        const key  = path.slice(0, dot)
-        const rest = path.slice(dot + 1)
-        const sub  = obj[key]
-        if (sub && typeof sub === 'object' && !Array.isArray(sub)) {
-          stripField(sub as Record<string, unknown>, rest)
-        }
+        return
       }
+      stripField(obj[path.slice(0, dot)], path.slice(dot + 1))
     }
 
     const strip = (obj: Record<string, unknown>) => {

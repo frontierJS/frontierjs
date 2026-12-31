@@ -14,7 +14,7 @@ import { fit, imageUrl, project, tileUrl, view } from './projection.js'
 
 // The tone set is css's, read from its vocabulary, so a tone added there is
 // valid here with no edit. A bare copy would drift and refuse a tone css ships.
-export const TONES = /** @type {string[]} */ (vocabulary.notATerm.tone)
+export const MAP_TONES = /** @type {string[]} */ (vocabulary.notATerm.tone)
 
 // Stage 1 draws a shape one of two ways: a translucent toned fill, or `outlined`.
 export const TREATMENTS = ['outlined']
@@ -153,8 +153,8 @@ const classes = (...names) => names.filter(Boolean).join(' ')
 
 /** @param {string} what @param {unknown} tone @param {unknown} treatment */
 function checkLook(what, tone, treatment) {
-  if (tone && !TONES.includes(/** @type {string} */ (tone))) {
-    throw new Error(`StaticMap: unknown tone "${String(tone)}" on a ${what}; the tones are ${TONES.join(', ')}`)
+  if (tone && !MAP_TONES.includes(/** @type {string} */ (tone))) {
+    throw new Error(`StaticMap: unknown tone "${String(tone)}" on a ${what}; the tones are ${MAP_TONES.join(', ')}`)
   }
   if (treatment && !TREATMENTS.includes(/** @type {string} */ (treatment))) {
     throw new Error(`StaticMap: unknown treatment "${String(treatment)}" on a ${what}; the treatments are ${TREATMENTS.join(', ')}`)

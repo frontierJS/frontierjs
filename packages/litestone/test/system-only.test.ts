@@ -120,7 +120,7 @@ describe('every system method is on one side of the line', () => {
 const SHARED = [
   '$transaction', '$search', '$hold', '$lock', '$locks', '$close', '$checkWhere', '$checkOrderBy',
   '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules',
-  '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns',
+  '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead',
   '$fromColumns', '$fromReach', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$scopes',
   '$audit', '$enums', '$plugins', '$files', '$tenancy', '$schema', '$setAuth', '$scopedBy',
 ]

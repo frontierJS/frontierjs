@@ -48,6 +48,7 @@ export function writeClaims(field?: any): {};
 export function createChains(modelName?: any, ctx?: any): any[];
 export function readReach(modelName?: any, ctx?: any, op?: string): any[];
 export function readColumns(modelName?: any, ctx?: any, op?: string): {};
+export function readChildren(modelName?: any, ctx?: any): Set<any>;
 export function fromReach(modelName?: any, ctx?: any): any[];
 export function fromColumns(modelName?: any, ctx?: any): {};
 export function atOneInstant(ctx?: any): any;

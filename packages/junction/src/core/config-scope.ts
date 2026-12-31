@@ -90,15 +90,18 @@ export function readOnlyConfig<T extends object>(cfg: T, path = ''): T {
  * `$.config` reads it off the ambient call and `app.configFor(tenant)` is the
  * same question asked from a job, a boot task or a script, which hold no call.
  *
- * Today it answers the floor for every tenant, so an app that adopts it is
- * making a statement about WHEN the value is read and none at all about what it
- * is. The tenant id is taken and ignored on purpose rather than being absent
- * from the signature: adding a parameter later means changing every call site,
- * and every call site is exactly what this exists to stop having to change.
+ * With no `tenantConfig` declared every tenant reads the floor. With one, a
+ * tenant that was never loaded is refused (`FJS-D2666`).
  */
 export function configFor(host: ConfigHost, tenantId: string | null = null): AppConfig {
-  const resolved = tenantId != null ? host.tenantConfig?.peek(tenantId) : null
-  return readOnlyConfig(resolved ?? host.config)
+  const store = tenantId != null ? host.tenantConfig : null
+  if (!store) return readOnlyConfig(host.config)
+  const resolved = store.peek(tenantId as string)
+  // The floor here is another value under the tenant's name, answered in silence.
+  if (!resolved) throw new Error(
+    `[Junction] configFor('${tenantId}') — this tenant's config has not been loaded. ` +
+    `await app.loadTenantConfig('${tenantId}') first, or run the work with app.runAs(…, { tenant }).`)
+  return readOnlyConfig(resolved)
 }
 
 // ─── the source ───────────────────────────────────────────────────────────────
@@ -245,8 +248,8 @@ export interface TenantConfigStore {
   peek:       (tenantId: string) => AppConfig | null
   /** Resolve and memoize. Called by the hook that established the tenant. */
   load:       (tenantId: string) => Promise<AppConfig>
-  /** Forget one tenant, or all of them. The explicit invalidation, because a
-   *  memo with no way out is a config change that needs a restart. */
+  /** Resolve one tenant, or all of them, again on the next load. The value held
+   *  stays readable until that load succeeds, so a call never loses it half way. */
   invalidate: (tenantId?: string) => void
   keys:       string[]
 }
@@ -263,25 +266,25 @@ export function createTenantConfigStore(floor: () => AppConfig, opts: TenantConf
     load(tenantId) {
       const hit = memo.get(tenantId)
       if (hit) return hit
-      const p = Promise.resolve(opts.resolve(tenantId))
+      const p: Promise<AppConfig> = Promise.resolve(opts.resolve(tenantId))
         .then(overrides => {
           const merged = mergeTenantConfig(floor(), overrides ?? {}, opts.keys, tenantId)
-          done.set(tenantId, merged)
+          // A load an invalidate overtook must not replace a newer answer.
+          if (memo.get(tenantId) === p || !done.has(tenantId)) done.set(tenantId, merged)
           return merged
         })
         .catch(err => {
           // A failed resolve must not be memoized as a failure for the life of
           // the process — the row it reads may be a second away from existing.
-          memo.delete(tenantId)
+          if (memo.get(tenantId) === p) memo.delete(tenantId)
           throw err
         })
       memo.set(tenantId, p)
       return p
     },
     invalidate(tenantId) {
-      if (tenantId === undefined) { memo.clear(); done.clear(); return }
+      if (tenantId === undefined) { memo.clear(); return }
       memo.delete(tenantId)
-      done.delete(tenantId)
     },
   }
 }

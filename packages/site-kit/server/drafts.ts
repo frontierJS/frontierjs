@@ -72,7 +72,7 @@ import { parseFrontmatter, splitFrontmatter } from '@frontierjs/toolbelt/frontma
 import { locateText } from '@frontierjs/toolbelt/textedit'
 import { byOrder } from '../src/collection.js'
 import { ACTS, applyEdit, applyPhoto, arrangeCollection, collectionOf, formOf, mediaFolder, photoName } from '../src/editable.js'
-import { ASK_MAX_REQUEST, askBoxFor, askBusy, askMessage, askPage, askStatuses, dropAsk, markAsk, queueAsk, type AskStatus } from './ask.ts'
+import { ASK_MAX_REQUEST, askBusy, askMessage, askPage, askStatuses, askStreamFor, dropAsk, markAsk, queueAsk, type AskStatus } from './ask.ts'
 import { CheckoutError, StaleDraft, type Author, type FileChange } from './checkout.ts'
 import type { Engine } from './engine.ts'
 import type { SiteJobs } from './jobs.ts'
@@ -462,8 +462,8 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       if (request.length > ASK_MAX_REQUEST) throw new BadRequest(`An ask is at most ${ASK_MAX_REQUEST} characters`)
       const page = askPage(rules, (($.data ?? {}) as { page?: unknown }).page)
       if (page && 'refused' in page) throw new BadRequest(page.refused)
-      const box = await askBoxFor(engine, site.id)
-      if ('refused' in box) throw new BadRequest(box.refused)
+      const stream = await askStreamFor(engine, site.id)
+      if ('refused' in stream) throw new BadRequest(stream.refused)
       const found = await draftOf(site)
       if (askBusy(askStatuses(dir, site.id)[found.name])) throw new Conflict('an ask is already running on this draft — wait for it to finish')
       const ask = queueAsk(dir, site.id, found.name, { request, by: caller().id, commit: found.head, page })

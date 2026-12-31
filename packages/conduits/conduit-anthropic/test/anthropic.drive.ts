@@ -24,7 +24,7 @@ import { createCallerResolver, createConduit, createStaticResolver } from '@fron
 import { results, report, control, DRIVE_RESILIENCE } from '@frontierjs/conduit/testing'
 import { startAnthropicSink, MAX_BODY_BYTES } from '../sink.ts'
 import { checkReply, type Question, type Reply } from '@frontierjs/toolbelt/ask'
-import { ANTHROPIC_TARGET, anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
+import { ANTHROPIC_TARGET, anthropicTarget, anthropicDoor, normalizeSchema, bindSend, bindStream, createMessage, countTokens, runToolLoop, streamMessage, assemble, costOf, type AssistantBlock, type MessagesRequest, type StreamEvent } from '../src/index.ts'
 
 const { got, t } = results()
 const sink = startAnthropicSink({ otherKeys: ['sk-ant-acme'] })
@@ -167,22 +167,70 @@ try {
   // ── the tool loop ──────────────────────────────────────────────────────
   await ctl.reset()
   const calls: unknown[] = []
-  const loop = await runToolLoop(send, ask('Paris', { tools: [weather] }), { get_weather: async input => { calls.push(input); return 'sunny, 21C' } }, { maxTurns: 5 })
+  const loop = await runToolLoop(link, ask('Paris', { tools: [weather] }), { get_weather: async input => { calls.push(input); return 'sunny, 21C' } }, { maxTurns: 5 })
   const requests = await count()
   // The sink is deterministic, so each turn re-run alone gives the number the loop must have added.
   const turn1 = await createMessage(send, ask('Paris', { tools: [weather] }))
   const turn2 = await createMessage(send, { ...ask('Paris', { tools: [weather] }), messages: loop.messages.slice(0, 3) })
-  t('toolLoop.runsTwoTurnsAndSumsUsage', { turns: loop.turns, requests, toolCalledWith: calls, text: loop.message?.content[0]?.type === 'text' ? loop.message.content[0].text : null,
-    inputIsSum:  loop.usage.input_tokens  === turn1.message!.usage.input_tokens  + turn2.message!.usage.input_tokens,
+  t('toolLoop.runsTwoTurnsAndSumsUsage', { turns: loop.turns, requests, toolCalledWith: calls, ending: loop.ending, text: loop.message?.content[0]?.type === 'text' ? loop.message.content[0].text : null,
+    promptIsSum: loop.usage.input_tokens + loop.usage.cache_creation_input_tokens + loop.usage.cache_read_input_tokens === turn1.message!.usage.input_tokens  + turn2.message!.usage.input_tokens,
     outputIsSum: loop.usage.output_tokens === turn1.message!.usage.output_tokens + turn2.message!.usage.output_tokens,
     secondTurnLonger: turn2.message!.usage.input_tokens > turn1.message!.usage.input_tokens, messages: loop.messages.map(m => m.role) })
 
   await ctl.reset()
-  const capped = await runToolLoop(send, ask('Paris', { tools: [weather] }), { get_weather: async () => 'sunny' }, { maxTurns: 1 })
-  t('toolLoop.cappedAtMaxTurns', { kind: capped.error?.kind, turns: capped.turns, requests: await count(), usageKept: capped.usage.input_tokens > 0, resumable: capped.messages.length })
+  const capped = await runToolLoop(link, ask('Paris', { tools: [weather] }), { get_weather: async () => 'sunny' }, { maxTurns: 1 })
+  t('toolLoop.cappedAtMaxTurns', { ending: capped.ending, error: capped.error ?? null, turns: capped.turns, requests: await count(), usageKept: capped.usage.output_tokens > 0, resumable: capped.messages.length })
 
-  const unknown = await runToolLoop(send, ask('Paris', { tools: [weather] }), {}, { maxTurns: 3 })
-  t('toolLoop.unknownToolIsAnErrorResult', { turns: unknown.turns, ok: !unknown.error, secondTurnCarriesError: JSON.stringify(unknown.messages[2]?.content).includes('"is_error":true') })
+  const unknown = await runToolLoop(link, ask('Paris', { tools: [weather] }), {}, { maxTurns: 3 })
+  t('toolLoop.unknownToolIsAnErrorResult', { turns: unknown.turns, ending: unknown.ending, secondTurnCarriesError: JSON.stringify(unknown.messages[2]?.content).includes('"is_error":true') })
+
+  const OPUS = 'claude-opus-5-6'
+  const sunny = { get_weather: () => 'sunny' }
+  const onOpus = (text: string, extra: Partial<MessagesRequest> = {}) => ask(text, { model: OPUS, tools: [weather], ...extra })
+
+  await ctl.reset()
+  const warm = await runToolLoop(link, onOpus('Oslo in the morning'), sunny)
+  const bodies = (await seen()).requests.map(r => JSON.parse(r.body))
+  t('toolLoop.streamsAndSecondTurnReadsTheCache', { ending: warm.ending, streamed: bodies.map(b => b.stream), marked: bodies.map(b => b.cache_control?.type), read: warm.usage.cache_read_input_tokens > 0,
+    // Per turn and over the sum differ in the last binary digit.
+    priced: warm.costUsd?.toFixed(9) === costOf({ model: OPUS, input: warm.usage.input_tokens, cacheWrite: warm.usage.cache_creation_input_tokens, cacheRead: warm.usage.cache_read_input_tokens, output: warm.usage.output_tokens })?.toFixed(9) })
+
+  await ctl.reset()
+  const over = await runToolLoop(link, onOpus('Lima'), sunny, { maxCostUsd: 0.000001 })
+  const overSent = await count()
+  const more = await runToolLoop(link, { ...onOpus('Lima'), messages: over.messages }, sunny, { maxCostUsd: 1 })
+  t('toolLoop.overBudgetSendsNoMoreAndResumes', { ending: over.ending, requests: overSent, spent: (over.costUsd ?? 0) > 0, last: over.messages.at(-1)?.role, resumed: more.ending })
+
+  await ctl.reset()
+  const noPrice = await runToolLoop(link, ask('Lima', { model: 'claude-unlisted-9' }), {}, { maxCostUsd: 1 })
+  const noCap   = await runToolLoop(link, onOpus('Lima'), sunny, { maxCostUsd: NaN })
+  t('toolLoop.aCapThatCannotHoldIsRefusedBeforeSending', { unpriced: [noPrice.ending, noPrice.error?.kind], notANumber: [noCap.ending, noCap.error?.kind], requests: await count() })
+  const free = await runToolLoop(link, ask('Lima', { model: 'claude-unlisted-9' }), {})
+  t('toolLoop.unpricedWithNoCapRunsAndCostsNull', { ending: free.ending, costUsd: free.costUsd })
+
+  const endingOf = async (arm: Record<string, unknown>) => {
+    await ctl.reset(); await ctl.arm(arm)
+    let ran = 0
+    const r = await runToolLoop(link, onOpus('Kyiv'), { get_weather: () => { ran++; return 'sunny' } })
+    return { ending: r.ending, error: r.error?.kind ?? null, requests: await count(), ran, billed: (r.costUsd ?? 0) > 0, ...(r.message?.stop_details ? { why: r.message.stop_details.explanation } : {}) }
+  }
+  t('toolLoop.cutOffIsNotFinished',     await endingOf({ reply: 'max_tokens' }))
+  t('toolLoop.refusedCarriesTheReason', await endingOf({ reply: 'refusal' }))
+  t('toolLoop.aBrokenAnswerIsFailedAndCounted',  await endingOf({ dieMidStream: true }))
+  t('toolLoop.theVendorsErrorEventIsFailed',     await endingOf({ errorMidStream: true }))
+  t('toolLoop.aServerErrorIsFailed',             await endingOf({ failNext: true }))
+  t('toolLoop.inputThatIsNotJsonNeverRuns',      await endingOf({ badInput: true, toolUse: { name: 'get_weather', input: { location: 'Kyiv' } } }))
+
+  await ctl.reset()
+  const early = await runToolLoop(link, onOpus('Kyiv'), sunny, { signal: AbortSignal.abort() })
+  const beforeAny = await count()
+  const mid = new AbortController()
+  const midLoop = await runToolLoop(link, onOpus('Kyiv'), { get_weather: () => { mid.abort(); return 'sunny' } }, { signal: mid.signal })
+  const midSent = await count()
+  await ctl.reset(); await ctl.arm({ lost: true })
+  const hung = new AbortController(); setTimeout(() => hung.abort(), 100)
+  const hungLoop = await runToolLoop(link, onOpus('Kyiv'), sunny, { signal: hung.signal })
+  t('toolLoop.aSignalStopsIt', { early: early.ending, beforeAny, duringATool: midLoop.ending, midSent, last: midLoop.messages.at(-1)?.role, waiting: hungLoop.ending, error: hungLoop.error ?? null })
 
   // ── a long-running host: what it sends back next turn ──────────────────
   const FB = ['server-side-fallback-2026-07-01']
@@ -229,9 +277,9 @@ try {
   const answerWith = (content: AssistantBlock[]): MessagesRequest => ({ ...thinkReq, messages: [...thinkReq.messages, { role: 'assistant', content }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: thought.toolUse[0]!.id, content: 'sunny' }] }] })
   const back   = await createMessage(send, answerWith(thought.content))
   const edited = await createMessage(send, answerWith(thought.content.map(b => b.type === 'thinking' ? { ...b, thinking: `${b.thinking}!` } : b)))
-  const thinkingLoop = await runToolLoop(send, thinkReq, { get_weather: () => 'sunny' }, { maxTurns: 3 })
+  const thinkingLoop = await runToolLoop(link, thinkReq, { get_weather: () => 'sunny' }, { maxTurns: 3 })
   t('host.thinkingSentBackUnchanged', { accepted: back.message?.content[0]?.type === 'text' ? back.message.content[0].text : back.error?.message, edited: edited.error?.kind, status: edited.error?.status,
-    namesIt: (edited.error?.message ?? '').includes('thinking blocks cannot be modified'), loopTurns: thinkingLoop.turns, loopOk: !thinkingLoop.error })
+    namesIt: (edited.error?.message ?? '').includes('thinking blocks cannot be modified'), loopTurns: thinkingLoop.turns, loopEnding: thinkingLoop.ending })
 
   const searchReq = ask('plumbers in Boise', { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 3 }] })
   await ctl.arm({ reply: 'pause' })
@@ -244,8 +292,8 @@ try {
   t('host.pauseTurnResumedUnchanged', { resumed: resumed.message?.content[0]?.type === 'text' ? resumed.message.content[0].text : resumed.error?.message, stop: resumed.message?.stop_reason, altered: altered.error?.kind })
 
   await ctl.reset(); await ctl.arm({ reply: 'pause' })
-  const pauseLoop = await runToolLoop(send, searchReq, {}, { maxTurns: 3 })
-  t('toolLoop.resumesPauseTurn', { turns: pauseLoop.turns, requests: await count(), ok: !pauseLoop.error, text: pauseLoop.message?.content[0]?.type === 'text' ? pauseLoop.message.content[0].text : null, roles: pauseLoop.messages.map(m => m.role) })
+  const pauseLoop = await runToolLoop(link, searchReq, {}, { maxTurns: 3 })
+  t('toolLoop.resumesPauseTurn', { turns: pauseLoop.turns, requests: await count(), ending: pauseLoop.ending, text: pauseLoop.message?.content[0]?.type === 'text' ? pauseLoop.message.content[0].text : null, roles: pauseLoop.messages.map(m => m.role) })
 
   await ctl.arm({ chop: true })
   const chopped = assemble(await collect(streamMessage(link, ask('Paris', { tools: [weather] }))))
@@ -414,19 +462,30 @@ process.exit(report(got, {
   'stream.droppedAfterEventsIsNotResent':  { deltas: 1, starts: 1, last: 'stream_error', requests: 1 },
   'stream.retryAfterOverTheCapIsNotWaited': { type: 'stream_error', status: 429, requests: 1, quick: true },
   'stream.abortWhileWaitingSendsNoSecondRequest': { events: 1, type: 'stream_error', kind: 'aborted', requests: 1, quick: true },
-  'toolLoop.runsTwoTurnsAndSumsUsage':     { turns: 2, requests: 2, toolCalledWith: [{ location: 'Paris' }], text: 'The weather is sunny, 21C.', inputIsSum: true, outputIsSum: true, secondTurnLonger: true, messages: ['user', 'assistant', 'user', 'assistant'] },
-  'toolLoop.cappedAtMaxTurns':             { kind: 'turn_limit', turns: 1, requests: 1, usageKept: true, resumable: 3 },
-  'toolLoop.unknownToolIsAnErrorResult':   { turns: 2, ok: true, secondTurnCarriesError: true },
+  'toolLoop.runsTwoTurnsAndSumsUsage':     { turns: 2, requests: 2, toolCalledWith: [{ location: 'Paris' }], ending: 'finished', text: 'The weather is sunny, 21C.', promptIsSum: true, outputIsSum: true, secondTurnLonger: true, messages: ['user', 'assistant', 'user', 'assistant'] },
+  'toolLoop.cappedAtMaxTurns':             { ending: 'turn_limit', error: null, turns: 1, requests: 1, usageKept: true, resumable: 3 },
+  'toolLoop.streamsAndSecondTurnReadsTheCache': { ending: 'finished', streamed: [true, true], marked: ['ephemeral', 'ephemeral'], read: true, priced: true },
+  'toolLoop.overBudgetSendsNoMoreAndResumes':   { ending: 'over_budget', requests: 1, spent: true, last: 'user', resumed: 'finished' },
+  'toolLoop.aCapThatCannotHoldIsRefusedBeforeSending': { unpriced: ['failed', 'refused'], notANumber: ['failed', 'refused'], requests: 0 },
+  'toolLoop.unpricedWithNoCapRunsAndCostsNull': { ending: 'finished', costUsd: null },
+  'toolLoop.cutOffIsNotFinished':         { ending: 'cut_off', error: null, requests: 1, ran: 0, billed: true },
+  'toolLoop.refusedCarriesTheReason':     { ending: 'refused', error: null, requests: 1, ran: 0, billed: true, why: 'declined by safeguards' },
+  'toolLoop.aBrokenAnswerIsFailedAndCounted': { ending: 'failed', error: 'stream_error', requests: 1, ran: 0, billed: true },
+  'toolLoop.theVendorsErrorEventIsFailed': { ending: 'failed', error: 'server_error', requests: 1, ran: 0, billed: true },
+  'toolLoop.aServerErrorIsFailed':        { ending: 'failed', error: 'server_error', requests: 1, ran: 0, billed: false },
+  'toolLoop.inputThatIsNotJsonNeverRuns': { ending: 'finished', error: null, requests: 2, ran: 0, billed: true },
+  'toolLoop.aSignalStopsIt':              { early: 'stopped', beforeAny: 0, duringATool: 'stopped', midSent: 1, last: 'user', waiting: 'stopped', error: null },
+  'toolLoop.unknownToolIsAnErrorResult':   { turns: 2, ending: 'finished', secondTurnCarriesError: true },
   'host.betasReachEveryCallAsAHeader':     { ok: [true, true, true], paths: ['/v1/messages', '/v1/messages', '/v1/messages/count_tokens'], header: ['server-side-fallback-2026-07-01', 'server-side-fallback-2026-07-01', 'server-side-fallback-2026-07-01'], betasInBody: false, fallbacks: ['default', 'default', null] },
   'host.fallbacksWithoutTheBetaIsRefused': { kind: 'refused', status: 400, namesIt: true },
   'host.fallbackAnswersADeclineOnAnotherModel': { without: 'refusal', with: 'end_turn', model: 'claude-opus-5-5' },
   'host.systemNoteAfterTheMessageIsNotTheEcho': { text: 'You said: hello', roles: ['user', 'system'] },
   'host.systemNoteThatLeadsOrIsNotTextIsRefused': { leads: ['refused', true], notText: ['refused', true], sent: 0, sink: [400, true, 400, true] },
   'host.thinkingStreamsWithItsSignature':  { types: ['thinking', 'text', 'tool_use'], thinking: 'The person asked about Paris; get_weather answers that.', signed: true, input: { location: 'Paris' } },
-  'host.thinkingSentBackUnchanged':        { accepted: 'The weather is sunny.', edited: 'refused', status: 400, namesIt: true, loopTurns: 2, loopOk: true },
+  'host.thinkingSentBackUnchanged':        { accepted: 'The weather is sunny.', edited: 'refused', status: 400, namesIt: true, loopTurns: 2, loopEnding: 'finished' },
   'host.pauseTurnStreamsServerToolInput':  { stop: 'pause_turn', types: ['server_tool_use', 'web_search_tool_result'], query: 'plumbers in Boise', resultKept: true },
   'host.pauseTurnResumedUnchanged':        { resumed: 'Searched.', stop: 'end_turn', altered: 'refused' },
-  'toolLoop.resumesPauseTurn':             { turns: 2, requests: 2, ok: true, text: 'Searched.', roles: ['user', 'assistant', 'assistant'] },
+  'toolLoop.resumesPauseTurn':             { turns: 2, requests: 2, ending: 'finished', text: 'Searched.', roles: ['user', 'assistant', 'assistant'] },
   'stream.frameCutAcrossReadsAssembles':   { text: 'Let me check.', input: { location: 'Paris' }, stop: 'tool_use' },
   'stream.truncatedToolInputIsKeptNotThrown': { stop: 'max_tokens', input: {}, raw: { toolu_cut: '{"location":"Par' } },
   'target.deadlineCoversTheTimeout':       { covers: true },

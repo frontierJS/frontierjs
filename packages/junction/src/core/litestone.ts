@@ -3229,7 +3229,7 @@ export async function announcementPayload(
  * `UNDECIDABLE` when the row the payload names is gone and the payload lacks
  * a column the read verdict reads: graded as it is, a rule over that column
  * sees NULL and admits every socket to a row it hid from all of them
- * (`FJS-5157`, `FJS-5158`).
+ * (`FJS-5157`, `FJS-5158`). The fan-out tells such a removal as a count.
  */
 export const UNDECIDABLE = Symbol('undecidable')
 export async function storedForGrading(
@@ -3661,7 +3661,25 @@ function _gateLevels(
  * names — change one and ask whether the other needs it.
  */
 export function readGateLevel(client: unknown, accessor: string): number | null {
-  return _gateLevels(client, accessor)?.read ?? null
+  const declared = _gateLevels(client, accessor)?.read
+  if (declared != null) return declared
+  return declaresNoAccess(client, accessor) ? SYSTEM_LEVEL : null
+}
+
+/**
+ * A model with no gate and no row policy, in a schema that declares access
+ * rules: SYSTEM on every operation at the Data boundary (`FJS-D1212`). Read as
+ * ungated, its count went to every socket while its rows reached nobody
+ * (`FJS-5152`).
+ */
+function declaresNoAccess(client: unknown, accessor: string): boolean {
+  type Ruled = { name: string; attributes?: { kind: string }[] }
+  const c = client as { $schema?: { models?: Ruled[]; views?: Ruled[] }; $declaresAccessRules?: () => boolean } | null
+  if (!c || typeof c !== 'object' || !c.$schema || !('$declaresAccessRules' in c)) return false
+  if (typeof c.$declaresAccessRules !== 'function' || !c.$declaresAccessRules()) return false
+  const found = modelNamedBy(c.$schema.models ?? [], accessor)
+  const model = (c.$schema.views ?? []).find(v => v.name === found?.name) ?? found
+  return !!model && !(model.attributes ?? []).some(a => a.kind === 'gate' || a.kind === 'allow' || a.kind === 'deny')
 }
 
 /**
@@ -4181,7 +4199,7 @@ const RESOLVED = 'principal.resolved'
 const HELD_CLAIMS = 'principal.claims'
 // The bot's own, where one is acting for the caller.
 const DELEGATE_CLAIMS = 'principal.delegateClaims'
-const NO_CLAIM = 'principal.noClaim'
+export const NO_CLAIM = 'principal.noClaim'
 
 /**
  * The claims this request proved, guest or session, as `applyClaims` merged
@@ -6185,6 +6203,18 @@ function isRowScoped(client: unknown, accessor: string): boolean {
 }
 
 /**
+ * Is this caller an operator of the app, under `strategy row` (`FJS-D2320`)? A
+ * level cannot say: the gate grades a tenant's own admin as high. Where a bot
+ * is acting for somebody, both must hold the claim.
+ */
+export function holdsPlatform(user: object, tenancy: Pick<ResolvedTenancy, 'platform'>): boolean {
+  const claim = tenancy.platform
+  if (!claim) return false
+  const sides = standingsOf(user) ?? [user]
+  return sides.every(side => !!(side as Record<string, unknown>)[claim])
+}
+
+/**
  * before hook: a signed-in caller with no tenant claim sees nothing, loudly.
  *
  * Under `tenancy { strategy row }` every scoped model compiles the claim into
@@ -6209,8 +6239,7 @@ export function tenantClaimGuard(db: unknown): (ctx: ServiceContext) => void {
     // platform's operator (`FJS-D2320`). Both sides of a pair must hold it.
     if (ctx.locals.platformCall) {
       if (!user) throw new Unauthorized('Authentication required')
-      const sides = standingsOf(user) ?? [user as unknown as Record<string, unknown>]
-      if (sides.every(side => (side as Record<string, unknown>)[tenancy.platform!])) return
+      if (holdsPlatform(user, tenancy)) return
       throw new Forbidden(
         `'${ctx.service}.${ctx.method}' spans every tenant, and this caller does not hold ` +
         `'${tenancy.platform}'. A standing inside one tenant does not admit to it, however high.`)

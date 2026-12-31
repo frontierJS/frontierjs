@@ -153,6 +153,14 @@ Links are quoted wikilinks by file name (`"[[ssh-keys]]"`).
   - Not taken: lists with no Claude call; a recap written by a job every morning.
 - ~~**Q17 — What a reminder may be about.**~~ **Answered 2026-12-23 (owner): A — an action item or a free note; it rings the bell and the phone.**
   - Not taken: action items only; no reminders yet.
+- ~~**Q18 — What Clerk may change without asking.**~~ **Answered 2026-12-31 (`FJS-D2652`): B — A mode per skill, set on a control screen: Off, Read only, Ask me or Don't ask.**
+  - **A** — Ask on every change: reading runs freely, a change waits on a card.
+  - **B** — A mode per skill, set on a control screen: Off, Read only, Ask me or Don't ask.
+  - **C** — Never ask.
+- ~~**Q19 — Who may send team chat messages as the owner through Workbench.**~~ **Answered 2026-12-31 (`FJS-D2653`): B — Any session, through a `workbench` CLI built like `bcamp`.** Amends `FJS-D2211`, which says no agent writes to the live server.
+  - **A** — Only Clerk, through tools that exist inside its run.
+  - **B** — Any session, through a `workbench` CLI built like `bcamp`.
+  - **C** — Drafts only; the owner presses send.
 
 ---
 
@@ -263,3 +271,21 @@ paragraph after a reload; a test shows a due reminder raising one notification a
 - [x] 8.3 `/clerk/recap/`: counts (overdue, on you, on others, looks done), Needs you, Waiting on others, Reminders with a box for a free note (the pending chat follow-ups listed beside them, read and never copied), and the last days' journal; the two checks can be pressed from here, and each list says how old its check is — Built 2026-12-23
 - [x] 8.4 Remind me on an action item, in the recap and in Clerk's action-item pane: later today, tomorrow morning, next Monday, or a time picked — Built 2026-12-23
 - [x] 8.5 Write recap: one tool-less `claudeDoor` call over the saved items, reminders and recent journal, never a direct message; its opening line and bullets by section are a row with its time, drawn as plain text; code, not the model, says which items are the reader's — Built 2026-12-23
+
+### Phase 9 — Skills, and changes that ask first
+
+Goal: the owner picks which of their Claude Code skills Clerk may use and what each may change, and Clerk can
+send a team chat message (`Q18`, `Q19`).
+Done when: `verify:clerk`, over stand-in programs, turns a skill on, sees a read run with no card, a change wait
+on one, Deny stop it and Allow run it, and a Read only skill's change refused; and `verify:chat` sends a message
+through the `workbench` CLI to the connector's sink.
+
+- [x] 9.1 A `Session` profile in `packages/claude` for a run with chosen tools, folders and allow rules, whose other calls come back as prompts
+  - Measured 2026-12-31 on 2.1.358: with `--permission-prompt-tool stdio`, `--permission-mode default` and no settings sources, an allowed command ran, `a; b` with only harmless parts ran, and every other command arrived as `can_use_tool`. Allowing `Skill(tpm)` does not hold back other skills, so a run is given the chosen skills' folders to read instead of the `Skill` tool
+  - Probed live 2026-12-31: the CLI runs `ls`, `cat` in the folders, `git status` and `echo` by itself, and puts to the host every write tried (`git diff --output`, `rg --pre`, `sort -o`, a redirect) and every read outside the folders
+- [x] 9.2 The verdict: one pure function reads a command strictly and answers run, ask or refuse from the skill's mode; anything it cannot read asks
+- [x] 9.3 Clerk's chat on that profile: the chosen skills named in the prompt, a waiting card in the turn, Allow and Deny
+- [x] 9.4 The Skills pane on `/clerk/`: every skill in `~/.claude/skills`, its mode; `basecamp`, `tpm`, `bcamp` and `workbench` start at Ask me, the rest Off
+- [x] 9.5 The `workbench` CLI, over `/mcp` with only the chat's tools offered: find people and rooms, read a room or thread, search, and send, which prints who it goes to and does nothing without `--yes`
+- [ ] 9.6 The `workbench` skill in `~/.claude/skills`, and its key on this machine
+  - The skill and the command are installed; the owner mints the key: `bun run --silent cli:key | workbench login --api-key -` in `packages/workbench`. It opens the whole API for a year, accepted because the API is on loopback and any program running as the owner can already read `WORKBENCH_KEY`

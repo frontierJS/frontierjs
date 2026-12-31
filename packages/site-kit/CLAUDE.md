@@ -293,7 +293,7 @@ what they mean in any app.
   - `plugin.ts` is `siteDrafts(options)`, the Junction plugin: the drafts
     service, its three jobs, and `/drafts` at the origin, where the editor posts
     whatever the app's `apiPrefix`. `engine.ts` holds the options and the types
-    an app fills in, `Builder` and `AskBox` among them, and the one build a
+    an app fills in, `Builder` and `AskFor` among them, and the one build a
     preview and a publish both run. It waits for the address to serve the commit
     (`await-address.ts`), so a builder never does.
   - `sites.ts` is `Sites`, the contract an app implements over its own rows.
@@ -322,8 +322,16 @@ what they mean in any app.
   - **The editor on a preview is older than this folder**: a site carries the
     site-kit it was built with, so a method the editor calls keeps accepting the
     last released editor's arguments. `test/server/released-editor/` proves it.
-  - An ask's words (`ask-prompt.ts`) are also in `cli/core/edit-prompt.js`, which basecamp's
-    ask imports; `test/server/ask-prompt.test.ts` fails when they differ.
+  - **An ask is `runToolLoop` over a map** (`FJS-D2657`): `ask.ts` reads the
+    draft's text into a map, `ask-tools.ts` is the two tools that change it, and
+    what changed is written back, graded and committed. The app hands over a
+    `Stream`, so no key is in reach. `writeRefusal` is the one rule for what an
+    ask may leave behind; a tool refuses by it and `gradeAsk` checks again.
+    Tests script Claude through `test/server/claude.ts`.
+  - **Nothing in the suite tells whether an ask's edits are good.** A change to
+    the words in `ask-prompt.ts`, the tools or the model owes the hand-run asks
+    (`IDEAS/ask-on-the-api.md` 2.5). Basecamp's own ask says
+    `cli/core/edit-prompt.js`'s words, for Claude Code's tools, until it moves here.
 - `screens/` — the two pages an app mounts over `server/`, exported as
   `@frontierjs/site-kit/screens/<Name>.mesa`: `SiteScreen` (a site's status,
   drafts, publish, history) and `EditorSignIn` (where the preview's Edit opens).
@@ -408,7 +416,7 @@ what they mean in any app.
 - `test/server/` — `bun test`: the git core over a real remote, a login against
   a real authenticated server, `siteModels()` under row tenancy, and the drafts service with real auth, a real
   queue and a `Sites` held in memory. `test/server/docker/` runs real containers
-  on stand-ins for `wrangler` and `claude`, and skips, saying so, without docker
+  on a stand-in for `wrangler`, and skips, saying so, without docker
   (`FRONTIER_CI_REQUIRE_DOCKER` makes that a failure). A change to the box is
   also run with `DOCKER_HOST` at a rootless daemon (`docker:dind-rootless`). What an app decides is proven in the app:
   Mojo's `api/test/drafts.test.ts` and `ask.test.ts`, and its `verify:edit`.

@@ -194,7 +194,7 @@ Items come in file-name order by code unit, so `9-grant.md` comes before
 
 `@frontierjs/site-kit/server` is the half of the on-page editor an app runs. A
 site never imports it. The app is a Junction app with `caravan`, `auth` and
-`claude` installed, and it names its sites, where they build and who is told:
+`conduit-anthropic` installed, and it names its sites, where they build and who is told:
 
 ```ts fragment
 import { siteDrafts } from '@frontierjs/site-kit/server'
@@ -265,16 +265,26 @@ the front-matter, because it opens in a small window.
 
 - **A preview writes from its own origin.** Put `drafts.isPreviewOrigin(origin)` in the app's `cors.origins`.
 - **A photo is one request.** Set `http.maxBodySize` to 10 MB; the default refuses it.
-- **Building in docker.** `@frontierjs/site-kit/server/docker` is a `builder` and an ask box over a docker daemon, a rootless one included:
+- **Asking Claude for a change.** `ask` answers where a site's asks are sent, a stream bound to an Anthropic target in the app's conduit, or why there is none. Without it an ask is refused in words:
+
+  ```ts fragment
+  import { anthropicTarget, bindStream } from '@frontierjs/conduit-anthropic'
+
+  app.configure(conduit({ targets: [anthropicTarget()], credentials: createStaticResolver({ ANTHROPIC_API_KEY: key }) }))
+  siteDrafts({ ask: () => key ? bindStream(app.conduit) : { refused: 'Ask is not set up yet' }, /* … */ })
+  ```
+
+  An ask runs in the API process on Claude Opus 5.6. It reads and changes the draft's text in memory and has no disk, shell or network. The key is an API key, billed per use: a Claude Code login may not be spent for a client. One ask is stopped at $2 or ten minutes; a change of words is about 7 cents and a new form about 60.
+- **Building in docker.** `@frontierjs/site-kit/server/docker` is a `builder` over a docker daemon, a rootless one included:
 
   ```ts fragment
   import { dockerBox } from '@frontierjs/site-kit/server/docker'
 
   const box = dockerBox({ name: 'myapp' })
-  siteDrafts({ builder: box.builder, ask: () => box.askBox({ name: 'ANTHROPIC_API_KEY', value: key }), /* … */ })
+  siteDrafts({ builder: box.builder, /* … */ })
   ```
 
-  The machine running the app needs `docker` and `tar`. The box builds its two images the first time it needs them, and again when a new site-kit changes them, which takes a minute or two and the daemon's network.
+  The machine running the app needs `docker` and `tar`. The box builds its image the first time it needs it, and again when a new site-kit changes it, which takes a minute or two and the daemon's network.
 
   A build's install and upload reach whatever the network `myapp-build` reaches. Close it to the server's own private addresses with a firewall.
 - The types in `server/sites.ts` and `server/engine.ts` say what each part must answer.

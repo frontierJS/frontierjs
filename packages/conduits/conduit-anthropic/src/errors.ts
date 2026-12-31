@@ -15,7 +15,6 @@ export type AnthropicFailureKind =
   | 'forbidden'    // 403 permission_error: the key is good and the policy says no — never forget the key
   | 'model_gone'   // 404 not_found_error: the model id was retired; the cadence cost of pinning one (FJS-D153)
   | 'too_long'     // 413 request_too_large, or a 400 whose prompt is over the model's context window
-  | 'turn_limit'   // the tool loop hit `maxTurns` — local, nothing was refused
   | ConduitError['kind']
 
 export interface AnthropicFailure {

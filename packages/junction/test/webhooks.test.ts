@@ -613,7 +613,7 @@ describe('receiving', () => {
 
       await sender.webhooks.deliver('e', {})
       const [delivery] = await sender.webhooks.deliveries(hook.id)
-      expect(delivery.status).toBe('delivered')
+      expect(delivery.status).toBe('failed')
       expect(r.answers.at(-1)?.body).toEqual({ received: true, outcome: 'parked' })
 
       await sender.webhooks.retry(delivery.id)

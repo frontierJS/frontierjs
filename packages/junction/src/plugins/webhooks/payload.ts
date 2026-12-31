@@ -16,18 +16,22 @@
 // are declared. This owns which principal to ask about, and what to do when
 // there is no question to ask.
 
-import { accessorIfModel, toDataPrincipal } from '../../core/litestone.ts'
+import { accessorIfModel, storedForGrading, toDataPrincipal, UNDECIDABLE } from '../../core/litestone.ts'
+import type { ResolvedTenancy, TenantRegistryLike } from '../../core/litestone.ts'
+import { serviceAccessor } from '../../core/service.ts'
 
 /** Who a registration speaks for. `null` is nobody; `undefined` is a store that cannot say. */
 export type WebhookSubscriber = string | number | null | undefined
 
 export type ShapeResult =
   | { deliver: true;  payload: unknown; graded: boolean }
-  | { deliver: false; reason: string }
+  /** `unanswered` is a rule that could not be asked, which a retry asks again. */
+  | { deliver: false; reason: string; unanswered: boolean }
 
 interface GradingApp {
-  runAs:     <T>(userId: string | null, opts: { delegate: null }, fn: (user: unknown) => T | Promise<T>) => Promise<T>
+  runAs:     <T>(userId: string | null, opts: { delegate: null; tenant?: string | null }, fn: (user: unknown) => T | Promise<T>) => Promise<T>
   principal: () => unknown
+  services:  { get(name: string): { model?: string | null; _answers?: Record<string, string> } | undefined }
 }
 
 type GradedDb = GradingDb & {
@@ -117,6 +121,12 @@ export function serviceOf(event: string): string {
   return String(event).split(':')[0] ?? ''
 }
 
+/** The model a service's rows belong to, as `db` spells it, or `null` for none. */
+function accessorOf(db: unknown, app: GradingApp, service: string): string | null {
+  const declared = serviceAccessor({ name: service, model: app.services.get(service)?.model })
+  return declared === null ? null : accessorIfModel(db, declared)
+}
+
 // Said once per reason, not once per delivery: a fan-out is per registration
 // and per event, so a line each would bury the one thing worth reading.
 const _said = new Set<string>()
@@ -142,6 +152,129 @@ export function sayUnowned(url: string, db: unknown): void {
     `is graded as a stranger and a gated model will reach it as nothing. Register ` +
     `inside a request, or declare createApp({ system }) — the app acting on its ` +
     `own behalf is a principal and no principal is not.`)
+}
+
+// ─── Whose event ──────────────────────────────────────────────────────────
+
+/** The `tenancy { strategy row }` a client declares, or null. */
+export function rowTenancyOf(db: unknown): ResolvedTenancy | null {
+  if (!db || typeof db !== 'object' || !('$tenancy' in db)) return null
+  const tenancy = db.$tenancy as ResolvedTenancy | null
+  return tenancy?.strategy === 'row' && tenancy.claim ? tenancy : null
+}
+
+type Row = Record<string, unknown>
+
+interface RowTenancyDb {
+  $schema:     { models: Array<{ name: string; fields: Array<{ name: string; type: { name: string }; attributes: Array<{ kind: string; fields?: string[]; references?: string[] }> }> }> }
+  $primaryKey: (accessor: string) => string[]
+  $tenantPath: (accessor: string) => string[] | null
+  asSystem:    () => Record<string, { findFirst: (args: object) => Promise<Row | null> }>
+}
+
+/**
+ * The tenant an event belongs to, or null where that cannot be known.
+ *
+ * A scoped row's is the ROW's own, since a job or an operator writes a row of
+ * tenant 1 from no tenant or from another. Anything else is the scope's.
+ * Null is delivered to registrations made in no tenant and to no other: a guess
+ * here hands one tenant's event to another.
+ */
+export async function tenantOfEvent(
+  app: Pick<GradingApp, 'services'>, args: { db: unknown; event: string; payload: unknown; scope: string | null },
+): Promise<string | null> {
+  const { db, event, payload, scope } = args
+  if (!rowTenancyOf(db)) return scope
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return scope
+
+  // A method that answers another model's row is about that row: looked up in
+  // the service's own table, its id finds a stranger's.
+  const [service = '', what = ''] = event.split(':')
+  const answers  = app.services.get(service)?._answers?.[what]
+  const accessor = answers ? accessorIfModel(db, answers) : accessorOf(db, app as GradingApp, service)
+  const client   = db as RowTenancyDb
+  const path     = accessor ? client.$tenantPath(accessor) : null
+  if (!accessor || !path) return scope
+
+  const row = payload as Row
+  // One regrade speaks for every write of a tick, and is announced in the scope
+  // of whichever came first.
+  if (what === 'changed' && row.operation === 'regrade') return null
+  const key = client.$primaryKey(accessor)
+  const column = path.at(-1)!
+  if (path.length === 1 && column in row) return asTenant(row[column])
+  // Neither its tenant nor its id: a count or a summary, which is about no row.
+  if (!key.length || key.some(k => row[k] == null)) return scope
+
+  try {
+    const stored = await storedRow(client, accessor, Object.fromEntries(key.map(k => [k, row[k]])))
+    return await tenantAlong(client, accessor, { ...row, ...stored }, path)
+  } catch { return null }
+}
+
+const asTenant = (value: unknown): string | null => value == null ? null : String(value)
+
+// Whatever a plain read leaves out is still a row somebody was sent.
+const storedRow = (client: Pick<RowTenancyDb, 'asSystem'>, accessor: string, where: Row): Promise<Row | null> =>
+  client.asSystem()[accessor]!.findFirst({ where, withDeleted: true, withTemplates: true, withExpired: true })
+
+/** Up the parents the generated deny follows, by key, so a removed child still finds the parent that outlived it. */
+async function tenantAlong(client: RowTenancyDb, accessor: string, from: Row, path: string[]): Promise<string | null> {
+  let at    = accessor
+  let row   = from
+  for (const hop of path.slice(0, -1)) {
+    const model    = client.$schema.models.find(m => m.name.toLowerCase() === at.toLowerCase())
+    const field    = model?.fields.find(f => f.name === hop)
+    const relation = field?.attributes.find(a => a.kind === 'relation')
+    const parent   = field ? accessorIfModel(client, field.type.name) : null
+    if (!parent || !relation?.fields?.length || relation.fields.some(f => row[f] == null)) return null
+    const held   = row
+    const refs   = relation.references ?? client.$primaryKey(parent)
+    const stored = await storedRow(client, parent, Object.fromEntries(relation.fields.map((f, i) => [refs[i], held[f]])))
+    if (!stored) return null
+    at  = parent
+    row = stored
+  }
+  return asTenant(row[path.at(-1)!])
+}
+
+// ─── Which database answers ───────────────────────────────────────────────
+
+export type EventBoundary =
+  | { db: unknown; tenant: string | null; release: () => void }
+  | { reason: string }
+
+/**
+ * The client an event's row is graded against, held until `release()`.
+ *
+ * `createApp({ tenants })` sets no `app.db`, so a grade that reads it finds no
+ * Data boundary and sends every row to everybody. The emitting tenant's client
+ * is the one that answers, and an event from no tenant has none: it is refused,
+ * because ungraded there means across tenants too.
+ */
+export async function boundaryOf(
+  app: { db?: unknown; tenants?: unknown; tenant: () => string | null }, event: string,
+): Promise<EventBoundary> {
+  const registry = app.tenants as TenantRegistryLike | undefined
+  if (!registry) return { db: app.db, tenant: null, release: () => {} }
+
+  const tenant = app.tenant()
+  if (tenant === null) return refuseEvent(event,
+    'no tenant is in scope, so there is no database to grade it against. ' +
+    'Emit it inside app.runAs(actor, { tenant }, fn)')
+
+  try {
+    const db = await registry.get(tenant)
+    // The pool may evict a client nobody holds while a row is being graded.
+    return { db, tenant, release: registry.retain?.(tenant) ?? (() => {}) }
+  } catch (err) {
+    return refuseEvent(event, `the database of tenant '${tenant}' could not be opened: ${(err as Error)?.message ?? err}`)
+  }
+}
+
+function refuseEvent(event: string, reason: string): EventBoundary {
+  sayOnce(`refused:${event}:${reason}`, `[webhooks] '${event}' is NOT delivered to any subscriber: ${reason}.`)
+  return { reason }
 }
 
 /** Test seam — the warnings are once per process, which a suite has to reset. */
@@ -173,8 +306,10 @@ export async function shapeForSubscriber(args: {
   event:      string
   payload:    unknown
   subscriber: WebhookSubscriber
+  /** The tenant `db` belongs to, under `createApp({ tenants })`. */
+  tenant?:    string | null
 }): Promise<ShapeResult> {
-  const { db, app, event, payload, subscriber } = args
+  const { db, app, event, payload, subscriber, tenant } = args
   const names = protectedNames(db)
 
   // Said once per REASON, and the key is what separates two different facts. An
@@ -200,7 +335,7 @@ export async function shapeForSubscriber(args: {
   if (!hasDataBoundary(db)) return ungraded('no Data boundary', true)
   const client = db
 
-  const accessor = accessorIfModel(client, serviceOf(event))
+  const accessor = accessorOf(client, app, serviceOf(event))
   if (!accessor) return ungraded(`'${serviceOf(event)}' names no model`)
   if (client.$readGrading(accessor) === 'open') return { deliver: true, payload, graded: true }
 
@@ -214,22 +349,95 @@ export async function shapeForSubscriber(args: {
   // oversight (`FJS-D193`).
   // `delegate: null`: the event may come from a bot's own write, and the
   // subscriber is the person who registered, whoever is acting for them now.
+  //
+  // The tenant is stated because `runAs` inherits the REQUEST's, and one read off
+  // a host is the call's alone; an app may keep its users in that tenant's file.
+  const scope = tenant == null ? { delegate: null } : { delegate: null, tenant }
   let principal: unknown
   try {
     // Normalized to a string because that is what `sessionFor` is asked with,
     // and what the store wrote.
-    principal = await app.runAs(subscriber == null ? null : String(subscriber), { delegate: null }, () => app.principal())
+    principal = await app.runAs(subscriber == null ? null : String(subscriber), scope, () => app.principal())
   } catch (err) {
-    return { deliver: false, reason: `the subscriber could not be resolved: ${(err as Error)?.message ?? err}` }
+    // Deleted or disabled is an answer; an auth provider that is down is none.
+    const gone = (err as { code?: string })?.code === 'PRINCIPAL_MISSING'
+    return { deliver: false, unanswered: !gone, reason: `the subscriber could not be resolved: ${(err as Error)?.message ?? err}` }
   }
 
   let visible: unknown
   try {
     visible = await client.$readAs(accessor, payload, principal ? toDataPrincipal(principal as never) : null)
   } catch (err) {
-    return { deliver: false, reason: `the read rule on '${accessor}' could not be answered: ${(err as Error)?.message ?? err}` }
+    return { deliver: false, unanswered: true, reason: `the read rule on '${accessor}' could not be answered: ${(err as Error)?.message ?? err}` }
   }
-  if (!visible) return { deliver: false, reason: `the subscriber may not read this ${accessor}` }
+  if (!visible) return { deliver: false, unanswered: false, reason: `the subscriber may not read this ${accessor}` }
 
   return { deliver: true, payload: visible, graded: true }
+}
+
+// ─── Asking again before a retry ──────────────────────────────────────────
+
+export type RetryAnswer =
+  | { send: true }
+  | { send: false; reason: string; unanswered: boolean }
+
+type RecheckApp = GradingApp & Parameters<typeof boundaryOf>[0]
+
+/**
+ * May this subscriber still read the row a stored delivery is about?
+ *
+ * Answers yes or no and never a payload: what goes out is the stored one, so a
+ * receiver is not sent two versions of one event (`FJS-D2663`).
+ *
+ * The whole question runs in the tenant the event came from. A scheduler tick
+ * has none in scope, and a manual retry has its caller's, whose `alice` may be
+ * somebody else.
+ */
+export async function mayStillRead(app: RecheckApp, args: {
+  event:      string
+  payload:    unknown
+  subscriber: WebhookSubscriber
+  tenant:     string | null
+}): Promise<RetryAnswer> {
+  const { event, payload, subscriber } = args
+  try {
+    return await app.runAs(null, { delegate: null, tenant: args.tenant }, async () => {
+      const boundary = await boundaryOf(app, event)
+      if ('reason' in boundary) return { send: false, unanswered: true, reason: boundary.reason }
+      try {
+        const { db, tenant } = boundary
+        const row = await rowToGrade(db, app, event, payload)
+        if (row === UNDECIDABLE) return {
+          send: false, unanswered: true,
+          reason: 'the row is gone, and the stored payload lacks a column its read rule reads',
+        }
+        const answer = await shapeForSubscriber({ db, app, event, payload: row, subscriber, tenant })
+        return answer.deliver ? { send: true } : { send: false, reason: answer.reason, unanswered: answer.unanswered }
+      } finally { boundary.release() }
+    })
+  } catch (err) {
+    return { send: false, unanswered: true, reason: `access could not be checked: ${(err as Error)?.message ?? err}` }
+  }
+}
+
+/**
+ * The row as it stands, since the stored copy still names whoever owned it when
+ * the event fired. A row that is gone leaves only the copy, which is what the
+ * first delivery of a removal was graded on.
+ */
+async function rowToGrade(db: unknown, app: GradingApp, event: string, payload: unknown): Promise<unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload
+  if (!hasDataBoundary(db) || !('asSystem' in db) || !('$primaryKey' in db)) return payload
+  const accessor = accessorOf(db, app, serviceOf(event))
+  if (!accessor) return payload
+
+  const client = db as unknown as RowTenancyDb
+  const copy   = payload as Row
+  const key  = client.$primaryKey(accessor)
+  if (!key.length || key.some(k => copy[k] == null)) return payload
+
+  const row = await storedRow(client, accessor, Object.fromEntries(key.map(k => [k, copy[k]])))
+  if (row) return row
+
+  return await storedForGrading(db, accessor, copy) === UNDECIDABLE ? UNDECIDABLE : payload
 }

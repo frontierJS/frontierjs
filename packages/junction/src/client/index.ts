@@ -607,6 +607,12 @@ export class ServiceProxy<
     // A replayed read states the workspace its write was made in (`FJS-1372`).
     opts?: CallOptions
   ): Promise<T> {
+    // `typeof null` is 'object', so without this a missing id is a findFirst
+    // with no filter and answers whichever row comes first.
+    if (idOrQuery == null) throw Object.assign(
+      new TypeError(`${this.name}.get: id must be a string, a number or a query object, got ${idOrQuery}`),
+      { status: 400 }
+    )
     if (typeof idOrQuery === 'object') {
       // findFirst — pass $first=true
       const qs = buildQueryString(idOrQuery, params, { $first: true })
@@ -907,6 +913,7 @@ export class AuthClient {
    * substitute sitting where a token would be.
    */
   private _pendingChallenge: string | null = null
+  private _userId: unknown = null
 
   // ── Establishing a session — the routes ────────────────────────────
 
@@ -1026,6 +1033,8 @@ export class AuthClient {
     const res = await this._c._request(
       'POST', `${this._prefix}/support/start`, { subjectId, reason, ...(ttl ? { ttl } : {}) }
     ) as { subjectId: string; endsAt: string }
+    // Before the socket cycles, or it announces the operator's name as the subject.
+    this._c._presenceForget()
     this._c._principalChanged()
     this._c.emit('support:started', res)
     return res
@@ -1035,7 +1044,10 @@ export class AuthClient {
    *  is what a reconnecting tab sends. */
   async endSupport(): Promise<{ ended: boolean }> {
     const res = await this._c._request('POST', `${this._prefix}/support/end`, {}) as { ended: boolean }
-    if (res?.ended) this._c._principalChanged()
+    if (res?.ended) {
+      this._c._presenceForget()
+      this._c._principalChanged()
+    }
     this._c.emit('support:ended', res)
     return res
   }
@@ -1130,7 +1142,12 @@ export class AuthClient {
         error = err as Error
       }
     }
+    const bearer = this._c.token
+    this._userId = null
     this._c.setToken(null)
+    // A cookie client holds no token to change, so nothing above said the
+    // caller is gone and their rows would stay for the next person.
+    if (!bearer) this._c._identityChanged()
     this._pendingChallenge = null
     this._c.emit('logout')
     return error ? { revoked: false, error } : { revoked: true }
@@ -1299,11 +1316,23 @@ export class AuthClient {
 
   private _adopt(raw: unknown): AuthResult {
     const r = raw as AuthResult
+    const userId = r?.user?.id ?? null
+    const another = userId === null || userId !== this._userId
+    this._userId = userId
+    // Both before the token moves: that re-reads every open view, which must
+    // not ask for this person's rows in the last one's workspace.
+    if (another) {
+      this._c._dropAdoptedWorkspace()
+      this._c._presenceForget()
+    }
+    if (r?.workspaceId) this._c._adoptWorkspace(r.workspaceId)
     // cookieAuth mode answers no token — the browser holds an httpOnly cookie
     // it cannot read, and setToken(null) would close a socket that is
-    // authenticated by that cookie at upgrade.
-    if (r?.token) this._c.setToken(r.token)
-    if (r?.workspaceId && !this._c.workspaceId) this._c.workspaceId = r.workspaceId
+    // authenticated by that cookie at upgrade. So the change of caller is said
+    // here, and only for another person: clearing on the same one blanks their
+    // own screens.
+    if (r?.token) this._c._setToken(r.token)
+    else if (another) this._c._identityChanged()
     this._c.emit('authenticated', r)
     return r
   }
@@ -1559,8 +1588,8 @@ export class JunctionClient extends EventEmitter {
    * resolved the old principal (`FJS-2651`).
    */
   _principalChanged(): void {
-    this._identityChanged()
     this._noteCredential(CREDENTIAL_CHANGED)
+    this._identityChanged()
   }
 
   // Bumped on every change of who this client is. A read sent under one value
@@ -1572,11 +1601,18 @@ export class JunctionClient extends EventEmitter {
    * Every row this client holds was read as somebody else: emptied before
    * anything hears of the change, so a `record(id)` asked for in a `token`
    * listener fetches rather than answering the previous caller's row
-   * (`FJS-3388`). A view still open reads again as the new caller.
+   * (`FJS-3388`). A view still open reads again as the new caller, so a socket
+   * opened as the previous one is finished before this is called: a read sent
+   * on it is lost with it.
+   *
+   * `identity` is the one event for a changed caller, since a cookie sign-out
+   * and a workspace switch move no token. It is emitted before the views read
+   * again, so a listener clearing its own rows cannot empty the new ones.
    */
-  private _identityChanged(): void {
+  _identityChanged(): void {
     this._identity++
     this.entries.clear()
+    this.emit('identity')
     for (const reread of [...this._identityViews]) reread()
   }
 
@@ -1755,7 +1791,34 @@ export class JunctionClient extends EventEmitter {
     }
   }
 
+  // The workspace a sign-in answered with, which leaves with that person. One
+  // the app passed or set is the app's and stays.
+  private _adoptedWorkspace: string | null = null
+
+  _adoptWorkspace(id: string): void {
+    if (this.workspaceId) return
+    this.workspaceId = this._adoptedWorkspace = id
+  }
+
+  _dropAdoptedWorkspace(): void {
+    if (this._adoptedWorkspace && this.workspaceId === this._adoptedWorkspace) this.workspaceId = null
+    this._adoptedWorkspace = null
+  }
+
+  // Meta is what one person said about themselves, and a reconnect re-sends it:
+  // kept past them, the next person's socket announces the last one's name.
+  _presenceForget(): void {
+    this._presenceMeta.clear()
+  }
+
   setToken(token: string | null): void {
+    // A token handed in over another says nothing about whose it is.
+    if (!token || (this.token && token !== this.token)) this._presenceForget()
+    this._setToken(token)
+  }
+
+  /** `setToken` for a caller that knows whose token this is, as a sign-in does. */
+  _setToken(token: string | null): void {
     const changed = token !== this.token
     this.token = token
     // Persisted here rather than at the call sites, because there are four of
@@ -1763,19 +1826,17 @@ export class JunctionClient extends EventEmitter {
     // stored token that outlives the client's is a session the socket cannot
     // open and the next boot trusts.
     if (this._tokens) token ? this._tokens.set(token) : this._tokens.clear()
+    if (!token) this._dropAdoptedWorkspace()
     if (!changed) return
+    // An open socket was upgraded as the previous caller, so it is cycled. With
+    // none open, a token still opens one (a first sign-in).
+    const open = !!this._ws && this._ws.readyState < 2
+    if (open) this._disconnect()
     // Who this client is has changed. Anything cached as the previous caller
     // — Sierra's prefetch, an app's own store — is now somebody else's data.
     this._identityChanged()
     this.emit('token', token)
-    if (this._ws && this._ws.readyState < 2) {
-      // Cycle existing socket so upgrade carries the new token
-      this._disconnect()
-      this._openWs()
-    } else if (token) {
-      // No socket open yet — open one now (e.g. first login with no stored token)
-      this._openWs()
-    }
+    if (open || token) this.connect()
   }
 
   /**
@@ -1796,7 +1857,12 @@ export class JunctionClient extends EventEmitter {
   }
 
   setWorkspace(id: string): void {
+    const moved = id !== this.workspaceId
     this.workspaceId = id
+    this._adoptedWorkspace = null
+    // A row is held under its model and id alone, so one read in the last
+    // workspace would answer in this one.
+    if (moved) this._identityChanged()
     this.emit('workspace', id)
   }
 
@@ -1894,7 +1960,7 @@ export class JunctionClient extends EventEmitter {
     // carries no id — correctly, because a `select` that omitted the key is a
     // row it cannot place — so a projection went in as three rows and came out
     // as none, with `load()` answering 3 (`FJS-998`).
-    if (idField !== null) tether.bind({ registry, model, idField })
+    if (idField !== null) tether.bind({ registry, model, idField, onGone: (id) => drop(null, id) })
 
     // Open the socket. Everything below wires push events into the tether, and
     // none of it fires unless the socket exists — resource() promised "the
@@ -1987,7 +2053,7 @@ export class JunctionClient extends EventEmitter {
       setTimeout(() => {
         refetchQueued = false
         if (disposed) return
-        const extent = issuedQuery === lastQuery && issuedParams === lastParams ? tether.get().length : 0
+        const extent = issuedQuery === lastQuery && issuedParams === lastParams ? tether.members().length : 0
         void answer(issuedQuery ?? {}, issuedParams, extent).catch(() => {})
       }, delayMs)
     }
@@ -2051,7 +2117,7 @@ export class JunctionClient extends EventEmitter {
     // The keyset path runs no COUNT, so `total` is null there and the server's
     // own answer is the only one — it fetched one row past the window and knows.
     const hasMore = (): boolean =>
-      total === null ? more : total > offset + tether.get().length
+      total === null ? more : total > offset + tether.members().length
 
     // A window that holds the query's last row has no page 2 for an overflow
     // row to move to (`FJS-2617`). Trimming one there lost it for good, and
@@ -2059,7 +2125,7 @@ export class JunctionClient extends EventEmitter {
     // load-everything loop then spun on resolved promises. An ordered window
     // there grows by the row instead; an unordered one keeps `FJS-D466`'s bound.
     const holdsEnd = (): boolean =>
-      total !== null ? total <= offset + tether.get().length : ended
+      total !== null ? total <= offset + tether.members().length : ended
 
     const insert = (record: T): void => {
       const atEnd = holdsEnd()
@@ -2086,7 +2152,7 @@ export class JunctionClient extends EventEmitter {
         // one still applies at any page size; and a page that is not yet full
         // still appends, so the row the caller just created shows on the
         // ordinary short list.
-        if (limit !== null && tether.get().length >= limit) { stale.bump(); return }
+        if (limit !== null && tether.members().length >= limit) { stale.bump(); return }
         tether.upsert(record, key)
         return
       }
@@ -2098,7 +2164,7 @@ export class JunctionClient extends EventEmitter {
     }
 
     const drop = (record: T | null, id: unknown, keyOnly = false): void => {
-      if (!tether.get().some((r) => r[key] === id)) {
+      if (!tether.members().some((r) => r[key] === id)) {
         // Not one of this page's rows. Page 1's contents do not depend on a row
         // further down the query, but a later page's window does — every row
         // behind it shifts by one. A removal frame carries only the key
@@ -2141,7 +2207,7 @@ export class JunctionClient extends EventEmitter {
       }
       if (answer !== true) { refetch(); return }
 
-      const present = tether.get().some((r) => r[key] === record?.[key])
+      const present = tether.members().some((r) => r[key] === record?.[key])
       // A row already on this page is this page's row whatever the paging says;
       // reposition it, since the patch may have moved its sort key.
       if (present) {
@@ -2405,6 +2471,12 @@ export class JunctionClient extends EventEmitter {
         return running
       }
 
+      const removed = (): void => {
+        gone = true
+        failure = { status: 404, kind: 'not_found' }
+        emit(null)
+      }
+
       const offEntry = entry.watch((v) => {
         if (gone) return
         // The row moved. In composed mode the pushed row is the row and not the
@@ -2412,15 +2484,13 @@ export class JunctionClient extends EventEmitter {
         // removal is the `removed` handler's, below.
         if (composed) { if (v != null) void readComposed() ; return }
         emit(v)
-      })
+      }, removed)
       const offGone = svc.on('removed', (raw: unknown) => {
         // The same key the entry is filed under: this view may have been asked
         // for by a URL, where the id is a string, about a row whose id is a
         // number.
         if (entryKey(unwrap(raw)?.[key]) !== entryKey(id)) return
-        gone = true
-        failure = { status: 404, kind: 'not_found' }
-        emit(null)
+        removed()
       })
 
       // A change with no record. `changed` is what a bulk write or a
@@ -2527,7 +2597,8 @@ export class JunctionClient extends EventEmitter {
       const handle = registry.entry<T>(model, id).overlay(intent)
       try {
         const row = await run()
-        handle.settle(row ?? null)
+        if (intent === null) handle.gone()
+        else handle.settle(row ?? null)
         return row ?? null
       } catch (err) {
         // Nothing to put back: the truth never moved, so dropping the intent
@@ -2572,7 +2643,7 @@ export class JunctionClient extends EventEmitter {
       // guards page 1 does not now cut off what was just fetched.
       if (rows.length) {
         if (limit !== null) limit += rows.length
-        tether.set([...tether.get(), ...rows])
+        tether.set([...tether.members(), ...rows])
       }
       return rows
     }
@@ -2768,6 +2839,10 @@ export class JunctionClient extends EventEmitter {
   }
 
   private _openWs(): void {
+    // A backoff still pending would open a second socket over this one, and
+    // every event would arrive twice.
+    clearTimeout(this._reconnectTimer ?? undefined)
+    this._reconnectTimer = null
     this._intentionalClose = false
     const proto = this._url.startsWith('https') ? 'wss' : 'ws'
     const host = this._url.replace(/^https?/, '')
@@ -2807,10 +2882,7 @@ export class JunctionClient extends EventEmitter {
       // The server's close names its reason (1009 frame_too_large, 1008 for a
       // crossed bound); a bare 'WebSocket closed' reads as the network.
       const closed = e.reason ? `WebSocket closed: ${e.reason} (${e.code})` : 'WebSocket closed'
-      for (const [, { reject }] of this._wsCallMap) {
-        reject(Object.assign(new Error(closed), { closeCode: e.code, closeReason: e.reason || null }))
-      }
-      this._wsCallMap.clear()
+      this._failCalls(closed, { closeCode: e.code, closeReason: e.reason || null })
 
       if (this._intentionalClose) return
       if (e.code === 4001) {
@@ -2918,6 +2990,14 @@ export class JunctionClient extends EventEmitter {
     this._ws = null
     this._wsReady = false
     this.connected = false
+    // The close event of a socket already replaced is ignored, so a call sent
+    // on it would otherwise wait out its whole timeout.
+    this._failCalls('WebSocket closed')
+  }
+
+  private _failCalls(message: string, extra: Record<string, unknown> = {}): void {
+    for (const [, { reject }] of this._wsCallMap) reject(Object.assign(new Error(message), extra))
+    this._wsCallMap.clear()
   }
 
   // ── WS service call ──────────────────────────────────────────────────
@@ -3183,6 +3263,8 @@ export interface TetherBinding {
   registry: EntryRegistry
   model:    string
   idField:  string
+  /** A confirmed removal of a held row, for an owner that keeps a count. */
+  onGone?:  (id: unknown) => void
 }
 
 /**
@@ -3244,6 +3326,23 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
     return out
   }
 
+  /**
+   * Every row this list holds, including one an unconfirmed removal is hiding
+   * from `get()`, which is shown here as last synced. Membership and window
+   * arithmetic read this: a list built from `get()` forgets a hidden row, and a
+   * refused removal then has nowhere to put it back.
+   */
+  members(): T[] {
+    if (!this._bind) return this._rows
+    const out: T[] = []
+    for (const id of this._ids) {
+      const entry = this._bind.registry.peek(this._bind.model, id)
+      const v = (entry?.get() ?? entry?.committed()) as T | null | undefined
+      if (v != null) out.push(v)
+    }
+    return out
+  }
+
   /** Subscribe to changes. Emits current value immediately. Returns unsubscribe fn. */
   subscribe(fn: (data: T[]) => void): () => void {
     this._subs.add(fn)
@@ -3268,7 +3367,7 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
    */
   upsert(record: T, idField = 'id'): void {
     if (!_hasId(record, idField)) { _warnNoId(idField); return }
-    const rows = this.get()
+    const rows = this.members()
     const idx  = rows.findIndex((r) => r[idField] === record[idField])
     this._replace(
       idx === -1
@@ -3293,7 +3392,7 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
     max?: number
   ): void {
     if (!_hasId(record, idField)) { _warnNoId(idField); return }
-    const rest = this.get().filter((r) => r[idField] !== record[idField])
+    const rest = this.members().filter((r) => r[idField] !== record[idField])
     let at = rest.findIndex((r) => cmp(record, r) < 0)
     if (at === -1) at = rest.length
     rest.splice(at, 0, record)
@@ -3302,7 +3401,7 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
 
   /** Remove a record by its id value. */
   remove(id: unknown, idField = 'id'): void {
-    this._replace(this.get().filter((r) => r[idField] !== id))
+    this._replace(this.members().filter((r) => r[idField] !== id))
   }
 
   // ── The one write ──────────────────────────────────────────────────────────
@@ -3352,7 +3451,9 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
       }
       for (const id of keep) {
         if (this._watches.has(id)) continue
-        this._watches.set(id, registry.entry(model, id).watch(() => this._entryMoved()))
+        this._watches.set(id, registry.entry(model, id).watch(
+          () => this._entryMoved(),
+          () => this._entryGone(id)))
       }
       this._ids  = ids
       this._cache = null
@@ -3366,6 +3467,12 @@ export class Tether<T extends Record<string, unknown> = Record<string, unknown>>
     this._cache = null
     if (this._syncing) return
     this._notify()
+  }
+
+  private _entryGone(id: unknown): void {
+    const { onGone, idField } = this._bind!
+    if (onGone) onGone(id)
+    else this.remove(id, idField)
   }
 
   private _notify(): void {

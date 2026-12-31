@@ -1,0 +1,40 @@
+<script>
+  // components/clerk/Waiting.mesa -- one command the chat holds until the owner
+  // allows or denies it. Everything in it was written by a model that reads
+  // other people's posts, so it is drawn as text, never as Markdown.
+  export let card                     // { request, command, skill, send? }
+  export let onanswer = () => {}      // ('allow' | 'deny')
+
+  let busy = false
+
+  // A direction override or a zero-width character would make the card read
+  // differently from what runs.
+  const shown = (text) => text.replace(/\p{Cf}/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`)
+
+  async function answer(behavior) {
+    busy = true
+    try { await onanswer(behavior) } finally { busy = false }
+  }
+</script>
+
+<div class="alert warning" role="group" aria-label="A command waiting for you" data-testid="waiting">
+  <div class="alert-content stack tight">
+    <p><strong>{card.skill ? `${card.skill} wants to run a command` : 'A command wants to run'}</strong></p>
+    {#if card.send}
+      <p data-testid="waiting-to">To <strong>{shown(card.send.to)}</strong></p>
+      <p class="message" data-testid="waiting-message">{shown(card.send.message)}</p>
+    {/if}
+    <pre class="command" data-testid="waiting-command">{shown(card.command)}</pre>
+    <div class="cluster">
+      <button type="button" class="btn" disabled={busy} onclick={() => answer('allow')} data-testid="allow">Allow</button>
+      <button type="button" class="btn outlined danger" disabled={busy} onclick={() => answer('deny')} data-testid="deny">Deny</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  p { margin: 0 }
+  .tight { gap: var(--space-xs) }
+  .message { white-space: pre-wrap; overflow-wrap: anywhere }
+  .command { margin: 0; max-block-size: calc(20 * var(--rem)); overflow: auto; padding: var(--space-sm); border: var(--border-width) solid var(--rule-strong); border-radius: var(--field-radius); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere }
+</style>

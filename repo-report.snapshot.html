@@ -5896,7 +5896,7 @@ try {
         <td class="m sub">bun run test</td>
       </tr><tr data-row>
         <td class="m">@frontierjs/map-kit</td>
-        <td class="m sub"><span class="chip c-tool">private</span></td>
+        <td class="m sub">0.0.0</td>
         <td class="m sub">css · mesa</td>
         <td class="m sub">bun run test</td>
       </tr><tr data-row>
@@ -5942,7 +5942,7 @@ try {
       </tr><tr data-row>
         <td class="m">@frontierjs/site-kit</td>
         <td class="m sub">0.0.7</td>
-        <td class="m sub">caravan · claude · conduit · conduit-cloudflare · css · junction · mesa · sierra · toolbelt · ui</td>
+        <td class="m sub">caravan · conduit · conduit-anthropic · conduit-cloudflare · css · junction · mesa · sierra · toolbelt · ui</td>
         <td class="m sub">bun run test</td>
       </tr><tr data-row>
         <td class="m">@frontierjs/testing</td>
@@ -5962,7 +5962,7 @@ try {
       </tr><tr data-row>
         <td class="m">@frontierjs/workbench</td>
         <td class="m sub"><span class="chip c-tool">private</span></td>
-        <td class="m sub">caravan · claude · conduit · conduit-37signals · conduit-anthropic · conduit-digitalocean · conduit-hetzner · conduit-mattermost · css · junction · litestone · mesa · notifications · sierra · toolbelt · ui</td>
+        <td class="m sub">caravan · claude · conduit · conduit-37signals · conduit-anthropic · conduit-digitalocean · conduit-hetzner · conduit-mattermost · css · junction · litestone · mcp · mesa · notifications · sierra · toolbelt · ui</td>
         <td class="m sub">bun run test</td>
       </tr><tr data-row>
         <td class="m">create-frontier</td>
@@ -5977,7 +5977,7 @@ try {
       </tr></tbody></table></div>
 </section>
 <section id="features">
-  <div class="head"><h2>Every capability</h2><div class="rule"></div><span class="kicker">553 across 62 packages · read, never invented</span></div>
+  <div class="head"><h2>Every capability</h2><div class="rule"></div><span class="kicker">554 across 62 packages · read, never invented</span></div>
   <p class="note">One row per file under a package's <code>docs/</code> and per <code>##</code> heading in its README — the two places a capability is already written down. A package that documents itself in one README contributes headings; one that writes a file per feature contributes files; a package with neither contributes a finding.</p><div class="panel scroll"><table><thead><tr><th>Package</th><th>Capability</th><th>The first thing it says</th><th>Where</th></tr></thead><tbody><tr data-row>
       <td class="m">@frontierjs/auth</td>
       <td class="m">auth — hazards</td>
@@ -6462,6 +6462,11 @@ try {
       <td class="m"></td>
       <td class="m">Streaming</td>
       <td class="m sub">streamMessage posts through conduit.stream(), which reads the</td>
+      <td class="m sub">README.md</td>
+    </tr>,<tr data-row>
+      <td class="m"></td>
+      <td class="m">The tool loop</td>
+      <td class="m sub">runToolLoop streams a turn, runs the tools it named, sends the results and</td>
       <td class="m sub">README.md</td>
     </tr>,<tr data-row>
       <td class="m"></td>
@@ -8484,7 +8489,7 @@ try {
     </tr>,<tr data-row>
       <td class="m">@frontierjs/site-kit</td>
       <td class="m">Changes — @frontierjs/site-kit</td>
-      <td class="m sub">- An edit to content/settings/site.css now reaches the open page.</td>
+      <td class="m sub">- siteDrafts({ ask }) answers a connection, bindStream(conduit) on an Anthropic target, or { refused }.</td>
       <td class="m sub">packages/site-kit/docs/CHANGES.md</td>
     </tr>,<tr data-row>
       <td class="m"></td>

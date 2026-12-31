@@ -191,7 +191,7 @@ test('form d: a row its read rule hides stays hidden once it is a template or so
   expect(left.heard('u6')).toEqual([{ event: 'notes removed', data: { id: 4 } }])
 }, 30000)
 
-test('form e: a hard delete of a row its read rule hid tells nobody its key', async () => {
+test('form e: a hard delete of a row its read rule hid is told as a count, and names no key', async () => {
   const { sys, port, say, get } = await setup(`model Key { id Int @id @default(autoincrement())
     label  String
     secret String? @guarded
@@ -212,7 +212,9 @@ test('form e: a hard delete of a row its read rule hid tells nobody its key', as
   expect((await get('u6', '/keys/1')).status).toBe(404)
   const key = await say(() => http(port, 'DELETE', '/keys/1', { token: 'u5' }))
   expect(key.res.status).toBe(200)
-  expect(key.heard('u6')).toEqual([])
+  // A reader who held the row before the rule hid it has no other way to drop it.
+  for (const who of ['u6', 'u7'])
+    expect(key.heard(who)).toEqual([{ event: 'keys changed', data: { model: 'Key', operation: 'remove', count: 1 } }])
 
   // Control: where the copy carries every column the rule reads, a removal reaches who held the row.
   const memo = await say(() => http(port, 'DELETE', '/memos/1', { token: 'u6' }))

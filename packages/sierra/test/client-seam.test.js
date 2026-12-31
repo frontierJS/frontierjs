@@ -116,6 +116,19 @@ async function freshJunction() {
 beforeEach(installEnv)
 afterEach(() => { clearEnv(); vi.unstubAllEnvs() })
 
+/** The client's own support calls, over a stubbed wire: `ended` is what the server answers to an end. */
+function support(client, ended = true) {
+  const answered = async call => {
+    const real = globalThis.fetch
+    globalThis.fetch = async url => Response.json(String(url).endsWith('/support/end') ? { ended } : { subjectId: 'u2', endsAt: 'x' })
+    try { await call() } finally { globalThis.fetch = real }
+  }
+  return {
+    start: () => answered(() => client.auth.startSupport('u2', 'ticket')),
+    end:   () => answered(() => client.auth.endSupport()),
+  }
+}
+
 // ─── FJS-787 — cookie mode reaches the client ────────────────────────────────
 
 describe('the credential mode Sierra hands the client', () => {
@@ -431,13 +444,13 @@ describe('the session-changed event on document', () => {
 
   test('a support episode announces too', async () => {
     const { J, heard } = await booted()
-    J.getClient().emit('support:started', { subjectId: 'u2', endsAt: 'x' })
+    await support(J.getClient()).start()
     expect(heard).toHaveLength(1)
   })
 
   test('and an episode that was never running does not', async () => {
     const { J, heard } = await booted()
-    J.getClient().emit('support:ended', { ended: false })
+    await support(J.getClient(), false).end()
     expect(heard).toEqual([])
   })
 })
@@ -446,7 +459,7 @@ describe('the session-changed event on document', () => {
 
 describe('a tether when a support episode starts or ends', () => {
   // The token is the same across the episode, so 'token' never fires; the
-  // client's own `support:*` events are the only signal that who is asking changed.
+  // client's `identity` event is the only signal that who is asking changed.
 
   async function bootedWithAResource() {
     const J = await freshJunction()
@@ -459,19 +472,19 @@ describe('a tether when a support episode starts or ends', () => {
 
   test('is emptied when the episode starts', async () => {
     const { J, orders } = await bootedWithAResource()
-    J.getClient().emit('support:started', { subjectId: 'u2', endsAt: 'x' })
+    await support(J.getClient()).start()
     expect(tetherOf(orders).tether.get()).toEqual([])
   })
 
   test('is emptied when the episode ends', async () => {
     const { J, orders } = await bootedWithAResource()
-    J.getClient().emit('support:ended', { ended: true })
+    await support(J.getClient()).end()
     expect(tetherOf(orders).tether.get()).toEqual([])
   })
 
   test('and is left alone when endSupport found no episode to end', async () => {
     const { J, orders } = await bootedWithAResource()
-    J.getClient().emit('support:ended', { ended: false })
+    await support(J.getClient(), false).end()
     expect(tetherOf(orders).tether.get()).toHaveLength(1)
   })
 })

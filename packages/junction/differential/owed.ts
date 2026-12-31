@@ -30,16 +30,15 @@ export const FRAME_ROWS: Record<string, Row> = {
                    source: ['packages/junction/docs/internals.md'] },
   frameRegrade:  { grade: 'docs', says: 'a write to a model another model\'s read verdict reads tells that model\'s service `changed`, count-only and graded by the gate; a single-row update that moves none of the columns read tells nothing',
                    source: ['.claude/skills/ui-hazards/references/tethers-and-records.md'] },
+  frameGone:     { grade: 'docs', says: 'a removal nobody can be graded for is told as `changed`, a count of one graded by the gate, and names no key: a hard delete whose writer is handed a copy lacking a column the read rule reads, and any removal on a model whose read rule counts children its removal cascades into',
+                   source: ['.claude/skills/api-hazards/references/sockets.md'] },
   frameCommit:   { grade: 'docs', says: 'a write announces when the outermost transaction commits, and a rollback announces nothing',
                    source: ['packages/junction/docs/hazards.md', 'packages/junction/docs/guide/transport/live-updates.md'] },
 }
 
 // Each is an open disagreement between Junction and its documents, as in `translate.ts`.
 export const FRAME_EXCUSES: { id: string; says: string }[] = [
-  { id: 'FJS-5152', says: 'a bulk write on a system-only model sends its changed frame to every socket; taken as sent' },
-  { id: 'FJS-5160', says: 'a hard delete on a model whose read rule reads a column its writer is not handed announces removed to nobody; not graded there' },
   { id: 'FJS-5156', says: 'a service announcing through the announce() hook sends no removed to a reader an update takes the row from; none is expected there' },
-  { id: 'FJS-5154', says: 'a removed frame for a row whose read policy reads its children is graded after the cascade took them; not graded there' },
 ]
 
 const ACCESSOR: Record<string, string> = { Box: 'box', Doc: 'doc' }
@@ -79,10 +78,6 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
   if (new Set(ids).size < ids.length) return { frames: null, regrades, hits, why: 'one row written twice in one commit' }
   // Whether a row's frame holds the row as its own step left it or as the commit did is not said.
   if (events.some(e => e.scope === 'row' && events.some(x => x.scope !== 'row' && x.m === e.m))) return { frames: null, regrades, hits, why: 'a row and a bulk statement on one model in one commit' }
-  if (known && events.some(e => e.event === 'remove' && e.scope === 'row' && reachesOther(spec[e.m], 'box') && e.m === 'box')) return { frames: null, regrades, hits, why: 'FJS-5154' }
-  const hardDeleted = (e: Heard) => e.event === 'remove' && e.scope === 'row' && !exp.tables[e.m].some((r: any) => r.id === e.id)
-  if (known && events.some(e => hardDeleted(e) && readsHidden(spec[e.m]))) return { frames: null, regrades, hits, why: 'FJS-5160' }
-
 
   const names  = o.path === 'service' ? SERVICE : TAP
   const before = model.tables, after = exp.tables
@@ -96,6 +91,18 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
     return seen.row
   }
 
+  // A parent whose read rule counts its children, and whose removal cascades into them.
+  const takesCounted = (m: string) => m === 'box' && reachesOther(spec.box, 'box') && (spec.rel.softCascade || spec.rel.onDeleteCascade)
+  // The copy a hard delete hands its writer, asked for a column the read rule
+  // reads. A writer who could not read the row is handed a copy nothing describes.
+  const lacksReadColumn = (m: string, was: any): boolean => {
+    const read = ['secret', 'note'].filter(col => readsColumn(spec[m], col))
+    if (!read.length) return false
+    const copy = shown(before, m, was, op.as)
+    if (!copy) throw new Unsaid('a hard delete by a writer who cannot read the row')
+    return read.some(col => !(col in copy))
+  }
+
   try {
     for (const e of events) {
       const service = e.m
@@ -106,12 +113,18 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
           if (o.announce === 'function') return
           const gate = model.atGate(e.m, 0, as, off)
           hits.push(...gate.hits)
-          if (!gate.errs || (known && systemOnly(spec[e.m]))) frames[k].push({ event: `${service} changed`, data: { model: e.model, operation: e.operation, count: e.count } })
+          if (!gate.errs) frames[k].push({ event: `${service} changed`, data: { model: e.model, operation: e.operation, count: e.count } })
           return
         }
         const was = before[e.m].find((r: any) => r.id === e.id)
         const now = after[e.m].find((r: any) => r.id === e.id)
         if (e.event === 'remove') {
+          if (takesCounted(e.m) || (was && !now && lacksReadColumn(e.m, was))) {
+            const gate = model.atGate(e.m, 0, as, off)
+            hits.push(...gate.hits)
+            if (!gate.errs) frames[k].push({ event: `${service} changed`, data: { model: e.model, operation: 'remove', count: 1 } })
+            return
+          }
           if (was && shown(before, e.m, was, as)) frames[k].push({ event: `${service} removed`, data: { id: e.id } })
           return
         }
@@ -176,8 +189,7 @@ const holds = (p: any, test: (p: any) => boolean): boolean =>
 // Whether a model's read verdict reads the other model: a parent's column, check(), or a quantifier over children.
 const reachesOther = (S: any, m: string) => S.rules.some((r: any) => r.op === 'read' && holds(r.pred, p => m === 'box' ? ['some', 'every', 'none'].includes(p.t) : p.t === 'check' || 'path' in p))
 // Whether a read rule names a column a writer may not be handed: `secret`, or `note` under its field rule.
-const readsHidden  = (S: any) => S.rules.some((r: any) => r.op === 'read' && holds(r.pred, p => [p.l, p.r, p.x].some((x: any) => x?.col === 'secret' || x?.col === 'note')))
-const systemOnly   = (S: any) => !S.gate && !S.rules.length
+const readsColumn  = (S: any, col: string) => S.rules.some((r: any) => r.op === 'read' && holds(r.pred, p => [p.l, p.r, p.x].some((x: any) => x?.col === col)))
 
 // ─── the comparison ──────────────────────────────────────────────────────────
 

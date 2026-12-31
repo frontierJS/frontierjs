@@ -1,6 +1,7 @@
 // server/engine.ts — what every part of the site editor's server half is handed:
 // the app's options, resolved, and the one build both a preview and a publish run.
 
+import type { Stream } from '@frontierjs/conduit-anthropic'
 import { siteCheckout, type SiteCheckout } from './checkout.ts'
 import { editableRules, type EditableRules } from './editable.ts'
 import { ADDRESS_WAIT_SECONDS, waitForAddress } from './await-address.ts'
@@ -32,28 +33,12 @@ export interface BuildResult {
 /** Builds one commit and uploads it. It answers a failure in words; a throw is recorded as one. */
 export type Builder = (request: BuildRequest) => Promise<BuildResult>
 
-/** Where one ask's run of Claude Code happens, and the one credential it runs on. */
-export interface AskBox {
-  /** The program started: `claude`, or a wrapper that starts it in a container. */
-  bin: string
-  /** Where each run's folder is made, when the box cannot read just anywhere; absent is the system's temp folder. */
-  workRoot?: string
-  /** The only credential the run is given. A changed file or a reply holding its value is never kept. */
-  credential: { name: string, value: string }
-  /** The run's whole environment beside the credential: nothing of the app's own is inherited. */
-  envFor(dir: string, name: string): Record<string, string>
-  /**
-   * For a box that cannot read `dir`: put its files where it can, and answer
-   * how they come back. That is called after a run that finished, and makes
-   * `dir` hold what the run left; a throw there fails the ask, and nothing is kept.
-   */
-  prepare?(dir: string, name: string): Promise<() => Promise<void>>
-  /** Remove whatever the run called `name` left. Called when a run is over, however it ended, and first at a timeout, which has signalled the process group. */
-  stop?(name: string): unknown
-}
-
-/** The box a site's asks run in, or why there is none, in words for whoever asked. Asked again when the run starts. */
-export type AskFor = (siteId: string) => AskBox | { refused: string } | Promise<AskBox | { refused: string }>
+/**
+ * Where a site's asks are sent: `bindStream(conduit, target)` on an Anthropic
+ * target, or why there is none, in words for whoever asked. It is asked again
+ * when the run starts. The key stays in the app's conduit.
+ */
+export type AskFor = (siteId: string) => Stream | { refused: string } | Promise<Stream | { refused: string }>
 
 export interface DraftWaiting {
   site: Site

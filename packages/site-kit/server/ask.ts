@@ -1,27 +1,27 @@
 // server/ask.ts — an owner asks a model for a change across their draft
-// (`FJS-D1242`).
+// (`FJS-D1242`, on the Claude API by `FJS-D2657`).
 //
-// The run is Claude Code over a copy of the draft's content, in the box the app
-// hands over (`AskBox`): `Edit` and `Write` allowed in that folder and denied
-// everywhere else, every settings source and hook off, no shell. It never sees
-// the clone, so nothing it does reaches git until it passes.
+// The model edits a map of the draft's content in memory, through the two tools
+// in `ask-tools.ts`. It has no disk, no shell and no network, and it never sees
+// the clone, so nothing it does reaches git until it passes. The app hands over
+// a connection (`AskFor`), never a key.
 //
-// What a run leaves is graded, then committed. Every file it added, changed or
-// removed is held to the rule an owner's own save is (`FJS-D1226`), and to not
-// holding the credential, and one refusal drops the run whole. What passes is
-// committed to the draft as the asker, on the head the run read. The draft is
-// not the live site and Publish is still the gate, so Undo is the review.
+// What a run leaves is graded, then committed. Every file it added or changed is
+// held to the rule an owner's own save is (`FJS-D1226`), and one refusal drops
+// the run whole. What passes is committed to the draft as the asker, on the head
+// the run read. The draft is not the live site and Publish is still the gate, so
+// Undo is the review.
 
-import { randomBytes } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { runAsk, type AskEvent } from '@frontierjs/claude'
+import { dirname, join } from 'node:path'
+import { runToolLoop, type Stream, type ToolLoopResult } from '@frontierjs/conduit-anthropic'
 import { LOCKED_KEYS } from '../src/editable.js'
-import { ASK_EFFORT_FORM, ASK_EFFORT_TEXT, askPrompt, isFormAsk } from './ask-prompt.ts'
+import { ASK_EFFORT_FORM, ASK_EFFORT_TEXT, ASK_MODEL, askPrompt, isFormAsk } from './ask-prompt.ts'
+import { ASK_TOOLS, askTools, writeRefusal } from './ask-tools.ts'
 import { filesUnder, StaleDraft, type Asked, type Author } from './checkout.ts'
 import type { EditableRules } from './editable.ts'
-import type { AskBox, Engine } from './engine.ts'
+import type { Engine } from './engine.ts'
 import { readStatuses, writeStatuses } from './previews.ts'
 
 export interface AskStatus {
@@ -103,14 +103,19 @@ export const ASK_TIMEOUT_MS = 10 * 60 * 1000
 
 export const ASK_MAX_REQUEST = 2000
 
-/** What an ask is told when the app hands the plugin no `ask`. */
+/** The most one ask may spend, in dollars. A new form is about 60 cents. */
+export const ASK_MAX_COST_USD = 2
+/** The most requests one ask makes; the forms measured took 5 or 6. */
+const ASK_MAX_TURNS = 60
+/** Thinking counts toward this, and a whole new component is written in one answer. */
+const ASK_MAX_TOKENS = 64_000
+
+/** What an ask is told when the app hands the plugin no `ask`, or has no key to answer with. */
 export const NOT_SET_UP = 'Ask is not set up yet'
 
-/** The box this site's asks run in, or why there is none. */
-export const askBoxFor = async (engine: Engine, site: string): Promise<AskBox | { refused: string }> =>
+/** Where this site's asks are sent, or why there is nowhere. */
+export const askStreamFor = async (engine: Engine, site: string): Promise<Stream | { refused: string }> =>
   await engine.ask?.(site) ?? { refused: NOT_SET_UP }
-
-type AskResult = Extract<AskEvent, { type: 'result' }>
 
 const fileOf = (dir: string, site: string) => join(dir, `${site}.asks.json`)
 
@@ -147,8 +152,8 @@ export function dropAsk(dir: string, site: string, draft: string): void {
 /**
  * Why the run's changes cannot be kept, one reason a file, or none when every
  * one is the owner's. `before` is each file as it went out; anything else under
- * `dir` the run wrote. A run reaches only `content/`, so a file outside it means
- * that limit failed, and it is refused like any developer file.
+ * `dir` the run wrote. The tools refuse the same changes as they are made, so a
+ * reason here means one of them let something past.
  */
 export function gradeAsk(rules: EditableRules, dir: string, before: Map<string, string>): string[] {
   const after = new Set(filesUnder(dir))
@@ -157,26 +162,28 @@ export function gradeAsk(rules: EditableRules, dir: string, before: Map<string, 
     const was = before.get(path) ?? null
     const now = after.has(path) ? readFileSync(join(dir, path), 'utf8') : null
     if (was === now) continue
-    const why =
-      rules.changeRefusal(path, was, now) ??
-      (path.endsWith('.md') || rules.isCode(path) ? null : `${path} is a photo, which changes through the page that shows it`)
+    const why = writeRefusal(rules, path, was, now)
     if (why) reasons.push(why)
   }
   return reasons
 }
 
-/** Every file the run added or changed that holds `secret`, which a preview would show. */
-export function leakedFiles(dir: string, before: Map<string, string>, secret: string): string[] {
-  if (!secret) return []
-  return filesUnder(dir)
-    .filter((path) => {
-      const now = readFileSync(join(dir, path), 'utf8')
-      return now !== before.get(path) && now.includes(secret)
-    })
-    .sort()
+/** What an ask that did not finish says. Nothing it changed is kept. */
+function unfinished({ ending, error, message }: ToolLoopResult): string {
+  const why = message?.stop_details?.explanation
+  switch (ending) {
+    case 'cut_off':     return 'the answer was cut off before it finished: ask for less at once'
+    case 'refused':     return `Claude declined this request${why ? `: ${why}` : ''}`
+    case 'stopped':     return 'the ask ran out of time before it finished'
+    case 'over_budget': return 'the ask reached its spending limit before it finished'
+    case 'turn_limit':  return 'the ask took too many steps and was stopped'
+    default:            return `Claude did not answer: ${error?.message ?? ending}`
+  }
 }
 
-const redact = (text: string | null, secret: string): string | null => (text && secret ? text.split(secret).join('[credential]') : text)
+/** The last answer's words, which are what the owner reads. */
+const replyOf = (message: ToolLoopResult['message']): string | null =>
+  message?.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('').trim() || null
 
 /**
  * Run the draft's queued ask. Every failure is written to the status in the
@@ -187,30 +194,20 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
   const { core, rules, formKit } = engine
   const asked = askStatuses(engine.dir, siteId)[draft]
   if (!asked || asked.state !== 'queued') return asked ?? null
-  let secret = ''
-  const mark = (patch: Partial<AskStatus> & { state: AskStatus['state'] }) =>
-    markAsk(engine.dir, siteId, draft, { ...patch, reply: redact(patch.reply ?? null, secret), error: redact(patch.error ?? null, secret) })
+  const mark = (patch: Partial<AskStatus> & { state: AskStatus['state'] }) => markAsk(engine.dir, siteId, draft, patch)
   const fail = (error: string) => mark({ state: 'failed', error })
 
   let dir: string | null = null
-  let clear = async () => {}
   try {
-    const box = await askBoxFor(engine, siteId)
-    if ('refused' in box) return fail(box.refused)
-    const { credential } = box
-    secret = credential.value
+    const stream = await askStreamFor(engine, siteId)
+    if ('refused' in stream) return fail(stream.refused)
     const site = await engine.sites.system(siteId)
     if (!site) return fail('this site is no longer here')
-    const workRoot = box.workRoot ?? tmpdir()
-    mkdirSync(workRoot, { recursive: true })
-    const run = dir = mkdtempSync(join(workRoot, 'run-'))
-    const name = `site-ask-${randomBytes(6).toString('hex')}`
+    const run = dir = mkdtempSync(join(tmpdir(), 'site-ask-'))
 
     const { head, blobs } = await core.exportDraftContent(site, draft, run, { components: rules.components })
     const before = new Map([...blobs.keys()].map((path) => [path, readFileSync(join(run, path), 'utf8')]))
     mark({ state: 'running', commit: head })
-    clear = async () => { await box.stop?.(name) }
-    const bringBack = await box.prepare?.(run, name)
 
     const page  = asked.page ? { path: asked.page.path, files: pageFiles(asked.page, before) } : null
     const shown = (asked.page?.files ?? []).map((path) => before.get(path) ?? '')
@@ -218,27 +215,31 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
       ? await core.packedFile(site, head, { pkg: formKit.package, path: formKit.guide })
       : null
 
-    const end = await claudeRun(box, { dir: run, name, timeoutMs,
-      prompt: askPrompt({ request: asked.request, locked: LOCKED_KEYS, page }, { components: rules.components, guide }),
-      effort: guide ? ASK_EFFORT_FORM : ASK_EFFORT_TEXT,
-    })
-    if ('error' in end) return mark({ state: 'failed', cost: end.cost, reply: end.reply, error: end.error })
-    const { cost, reply } = end
-    try {
-      await bringBack?.()
-    } catch (err) {
-      return mark({ state: 'failed', cost, reply, error: `nothing was kept: ${(err as Error).message}` })
-    }
+    const files = new Map(before)
+    const end = await runToolLoop(stream, {
+      model:         ASK_MODEL,
+      max_tokens:    ASK_MAX_TOKENS,
+      messages:      [{ role: 'user', content: askPrompt({ request: asked.request, locked: LOCKED_KEYS, page }, { components: rules.components, guide }) }],
+      tools:         ASK_TOOLS,
+      thinking:      { type: 'adaptive' },
+      output_config: { effort: guide ? ASK_EFFORT_FORM : ASK_EFFORT_TEXT },
+    }, askTools(files, rules), { maxTurns: ASK_MAX_TURNS, maxCostUsd: ASK_MAX_COST_USD, signal: AbortSignal.timeout(timeoutMs) })
+    const cost  = end.costUsd
+    const reply = replyOf(end.message)
+    if (end.ending !== 'finished') return mark({ state: 'failed', cost, reply, error: unfinished(end) })
 
-    const leaked = leakedFiles(run, before, secret)
-    if (leaked.length) return mark({ state: 'failed', cost, reply: null, error: `nothing was kept: ${leaked.join(', ')} would show the Claude credential` })
+    for (const [path, text] of files) {
+      if (before.get(path) === text) continue
+      mkdirSync(dirname(join(run, path)), { recursive: true })
+      writeFileSync(join(run, path), text)
+    }
     const refused = gradeAsk(rules, run, before)
     if (refused.length) return mark({ state: 'failed', cost, reply, error: `nothing was kept: ${refused.join('; ')}` })
-    const { tree, files } = await core.treeFromExport(site, head, run, blobs)
-    if (!files.length) return mark({ state: 'answered', tree, files, cost, reply })
+    const { tree, files: changed } = await core.treeFromExport(site, head, run, blobs)
+    if (!changed.length) return mark({ state: 'answered', tree, files: changed, cost, reply })
     try {
       const saved = await core.commitTree(site, draft, { tree, head, message: askMessage(asked.request) }, author)
-      return mark({ state: 'kept', tree, files, cost, reply, kept: saved.commit })
+      return mark({ state: 'kept', tree, files: changed, cost, reply, kept: saved.commit })
     } catch (err) {
       if (err instanceof StaleDraft) return mark({ state: 'failed', cost, reply, error: err.message })
       throw err
@@ -246,41 +247,6 @@ export async function askDraft(engine: Engine, siteId: string, draft: string, au
   } catch (err) {
     return fail((err as Error).message)
   } finally {
-    await clear().catch((err) => engine.log.warn('an ask left something behind in its box', { error: (err as Error).message }))
     if (dir) rmSync(dir, { recursive: true, force: true })
   }
-}
-
-type RunEnd = { cost: number | null, reply: string | null }
-
-/** One run in the box, stopped at `timeoutMs`: what it said and cost, with `error` when it did not finish. */
-async function claudeRun(box: AskBox, { dir, name, prompt, effort, timeoutMs }:
-  { dir: string, name: string, prompt: string, effort: string, timeoutMs: number }): Promise<RunEnd | RunEnd & { error: string }> {
-  const texts:  string[] = []
-  const errors: string[] = []
-  let result: AskResult | null = null
-  const run = runAsk({
-    root: dir, edit: join(dir, 'content'), bin: box.bin, prompt, effort,
-    env: { ...box.envFor(dir, name), [box.credential.name]: box.credential.value },
-    onEvent: (e) => {
-      if (e.type === 'text' && e.text) texts.push(e.text)
-      if (e.type === 'error' && e.text) errors.push(e.text)
-      if (e.type === 'result') result = e
-    },
-  })
-  if ('error' in run) return { cost: null, reply: null, error: run.error }
-  const timer = setTimeout(() => {
-    // Detached, so a signal to the group takes the run's own children with it.
-    try { process.kill(-run.child.pid!, 'SIGTERM') } catch {}
-    void (async () => box.stop?.(name))().catch(() => {})
-  }, timeoutMs)
-  await run.done.finally(() => clearTimeout(timer))
-
-  const r = result as AskResult | null
-  const end = { cost: r?.cost ?? null, reply: texts.at(-1) ?? null }
-  if (r?.ok) return end
-  const error = r?.stop === 'error_max_budget_usd'
-    ? 'the ask reached its spending limit before it finished'
-    : errors.at(-1) ?? (r ? `the run ended without finishing (${r.stop})` : 'the run ended without an answer')
-  return { ...end, error }
 }

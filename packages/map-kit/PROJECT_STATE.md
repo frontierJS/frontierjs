@@ -2,7 +2,7 @@
 
 > `CLAUDE.md` is the map. Plan: `IDEAS/map-kit.md`.
 
-`@frontierjs/map-kit` 0.0.0, private.
+`@frontierjs/map-kit` 0.0.0, admitted to releases (`FJS-D2654`), not released yet.
 
 | | |
 |---|---|

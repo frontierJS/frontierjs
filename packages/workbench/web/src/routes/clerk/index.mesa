@@ -11,9 +11,10 @@ title: Clerk
   // and nothing else anywhere; a relative link opens in this view instead of
   // navigating the browser. Reading writes nothing; the writers are Ingest, which
   // saves a page, and Keep this, which files a chat answer, and both show what the
-  // run changed before Accept commits it. The chat's runs cannot edit the repo
-  // (they can write to Basecamp when asked), and cite files by path from the repo root, where a file's own links are
-  // relative to that file.
+  // run changed before Accept commits it. The chat's runs cannot edit the repo,
+  // and cite files by path from the repo root, where a file's own links are
+  // relative to that file. A command that changes something waits in the thread
+  // for Allow or Deny, as the Skills pane sets it.
   import { clerk } from '../../resources/Clerk.mesa'
   import Markdown  from '@frontierjs/ui/components/display/Markdown.mesa'
   import Transcript from '@frontierjs/ui/components/display/Transcript.mesa'
@@ -23,6 +24,8 @@ title: Clerk
   import ActionItems from '../../components/clerk/ActionItems.mesa'
   import PastChats   from '../../components/clerk/PastChats.mesa'
   import Folders     from '../../components/clerk/Folders.mesa'
+  import Skills      from '../../components/clerk/Skills.mesa'
+  import Waiting     from '../../components/clerk/Waiting.mesa'
   import { FORGET }  from '../../components/clerk/forget.js'
   import { resolve } from '../../components/clerk/paths.js'
   import { page }    from '@frontierjs/sierra/router'
@@ -42,12 +45,13 @@ title: Clerk
   let chat     = null   // the open thread: { id, running, turns: [{ id, question, computer, state, answer, error, steps, elapsedMs }] }
   let chats    = null   // every chat: [{ id, title, questions, at, open }], read when the pane shows them
   let folders  = null   // what the chat may read beside the repo: [{ path, missing }]
+  let skills   = null   // [{ name, description, mode, program, modes }]
   let forgetting = false
   let question = ''
   let computer = false  // the next question searches the whole computer, not only what Clerk knows
   let log      = null   // the Transcript, told to follow again when a question is sent
   let acts     = null   // the action items: { items, checks, status, me }, drawn when the pane shows them
-  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'chats' | 'folders' | 'run'; null is no pane
+  let view     = null   // what the pane beside the chat shows: 'file' | 'hits' | 'actions' | 'chats' | 'folders' | 'skills' | 'run'; null is no pane
   let sideOpen = false  // on a phone the side list covers the chat while this is on
   let undo     = null   // { id, was } while the notice offers to put an item back
 
@@ -212,6 +216,17 @@ title: Clerk
     try { folders = (await ask('folders')).folders } catch (err) { error = err.message }
   }
 
+  async function loadSkills() {
+    try { skills = (await ask('skills')).skills } catch (err) { error = err.message }
+  }
+
+  function showSkills() { show('skills'); loadSkills() }
+
+  async function answerAsk(request, behavior) {
+    try { chat = await ask('answerAsk', { request, behavior }); error = null }
+    catch (err) { error = err.message; await chatTick() }
+  }
+
   async function openChat(c) {
     notice = null
     try {
@@ -293,12 +308,14 @@ title: Clerk
   const accept  = () => settle('accept')
   const discard = () => settle('discard')
   const seconds = (ms) => Math.round(ms / 1000)
+  const OUTCOME = { allowed: 'You allowed', denied: 'Denied', ran: 'Ran without asking' }
   $: openPath = view === 'file' ? current?.path : null
   const runName = (r) => running(r) ? 'Working' : r.state === 'done' ? 'Waiting for review' : 'Failed'
   const failedTitle = (r) => r.kind === 'ask' ? 'Filing the answer failed' : 'The ingest failed'
 
   boot()
   loadFolders()
+  loadSkills()
   loadActions()
 </script>
 
@@ -338,6 +355,7 @@ title: Clerk
           <li><a class="navlink" href="/clerk/recap/" data-testid="recap-link">Recap</a></li>
           <li><button type="button" class="navlink" aria-current={view === 'chats' ? 'page' : 'false'} onclick={showChats} data-testid="chats-link">Past chats</button></li>
           <li><button type="button" class="navlink" aria-current={view === 'folders' ? 'page' : 'false'} onclick={() => show('folders')} data-testid="folders-link">Folders<span class="text-sm text-muted" data-testid="folders-count">{folders?.length ?? 0}</span></button></li>
+          <li><button type="button" class="navlink" aria-current={view === 'skills' ? 'page' : 'false'} onclick={showSkills} data-testid="skills-link">Skills<span class="text-sm text-muted" data-testid="skills-count">{skills?.filter(s => s.mode !== 'off').length ?? 0}</span></button></li>
           {#if run}
             <li><button type="button" class="navlink" aria-current={view === 'run' ? 'page' : 'false'} onclick={() => show('run')} data-testid="run-link">{runName(run)}<span class="text-sm text-muted run-name">{run.title || run.url}</span></button></li>
           {/if}
@@ -397,8 +415,20 @@ title: Clerk
                 {#if t.answer}
                   <div class="turn-answer" data-testid="turn-answer"><Markdown text={t.answer} headingBase={3} onnavigate={followAnswer} /></div>
                 {/if}
+                {#if t.changes?.length}
+                  <ul class="changes" data-testid="turn-changes">
+                    {#each t.changes as c, i (i)}
+                      <li class="text-sm text-muted" data-testid="change" data-outcome={c.outcome}>{OUTCOME[c.outcome]} <code>{c.command}</code></li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if t.ask}
+                  {#key t.ask.request}
+                    <Waiting card={t.ask} onanswer={(behavior) => answerAsk(t.ask.request, behavior)} />
+                  {/key}
+                {/if}
                 {#if t.state === 'running'}
-                  <p class="text-sm text-muted step" data-testid="chat-running">{t.computer ? 'Searching your computer' : 'Reading'} · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
+                  <p class="text-sm text-muted step" data-testid="chat-running">{t.computer ? 'Searching your computer' : t.ask ? 'Waiting for you' : 'Reading'} · {seconds(t.elapsedMs)}s{#if t.steps.length} · {t.steps[t.steps.length - 1]}{/if}</p>
                 {/if}
                 {#if t.error}
                   <div class="alert danger" role="alert" data-testid="turn-error"><div class="alert-content">{t.error}</div></div>
@@ -437,6 +467,8 @@ title: Clerk
               <PastChats {chats} busy={forgetting} running={!!chat?.running} onopen={openChat} onforget={(c) => forgetChat(c.id)} />
             {:else if view === 'folders'}
               <Folders {folders} {ask} onchange={(next) => folders = next} />
+            {:else if view === 'skills'}
+              <Skills {skills} {ask} onchange={(next) => skills = next} />
             {:else if view === 'run' && run}
               <section class="stack" data-testid="ingest-panel" data-state={run.state}>
                 {#if running(run)}
@@ -554,6 +586,8 @@ title: Clerk
   .chat-box .column { display: grid; gap: var(--space-sm) }
   .turn { display: flex; flex-direction: column; gap: var(--space-md); padding-block-end: var(--space-xl) }
   .turn-answer, .step { overflow-wrap: anywhere }
+  .changes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3xs) }
+  .changes code { white-space: pre-wrap; overflow-wrap: anywhere }
 
   .clerk-pane { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-inline-start: var(--border-width) solid var(--rule) }
   .pane-head { flex-wrap: nowrap; padding: var(--space-xs) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }

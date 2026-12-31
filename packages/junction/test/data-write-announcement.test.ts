@@ -460,6 +460,74 @@ describe('a count reaches a per-tenant function channel (FJS-1741)', () => {
     expect(heard.a2).toEqual([])
   })
 
+  // A hard delete leaves no row to grade, and a writer who is handed no secret
+  // leaves no whole copy either. The removal goes out as a count in the row's
+  // own tenant; a row that names no tenant cannot be placed, and tells nobody.
+  test('a removal nobody can be graded for is a count in the row\'s tenant, or nothing (FJS-5160)', async () => {
+    const GONE = `
+      claim agencyId
+      tenancy { strategy row  column agencyId  claim agencyId }
+      model Agency { id String @id  legs Leg[]  @@tenant(none) }
+      model Leg {
+        id       String  @id
+        agencyId String
+        agency   Agency  @relation(fields: [agencyId], references: [id])
+        secret   String? @guarded
+        notes    Note[]
+        @@gate(1.1.1.1)
+        @@allow(all, true)
+        @@deny(read, secret != null)
+      }
+      model Note {
+        id     String  @id
+        legId  String
+        leg    Leg     @relation(fields: [legId], references: [id])
+        secret String? @guarded
+        @@tenant(via: leg)
+        @@gate(1.1.1.1)
+        @@allow(all, true)
+        @@deny(read, secret != null)
+      }
+    `
+    const db  = await createClient({ db: ':memory:', schema: GONE })
+    const app = createApp({ db: db as never })
+    app.services.register(createService({ name: 'legs', model: 'Leg', db: db as never, channel: 'writes' }))
+    app.services.register(createService({ name: 'notes', model: 'Note', db: db as never, channel: 'writes' }))
+    app.configure(channels(() => {}, { claims: (name: string) => name.startsWith('agency:') ? { agencyId: name.slice('agency:'.length) } : null }))
+    await app._startForTest()
+
+    type Table = Record<string, (a: unknown) => Promise<unknown>>
+    const client = db as never as { asSystem(): Record<string, Table>; $setAuth(p: unknown): Record<string, Table> }
+    const sys    = client.asSystem()
+    await sys.agency!.createMany!({ data: [{ id: 'a1' }, { id: 'a2' }] })
+    await sys.leg!.createMany!({ data: [{ id: 'l1', agencyId: 'a1', secret: 's' }, { id: 'l2', agencyId: 'a1' }] })
+    await sys.note!.create!({ data: { id: 'n1', legId: 'l2', secret: 's' } })
+    await tick(); await tick()
+
+    const heard: Record<string, string[]> = { a1: [], a2: [] }
+    for (const a of Object.keys(heard)) {
+      const conn = { user: { id: `u-${a}`, userType: 'user', authMethod: 'session', verifiedAt: 'x', activatedAt: 'x' },
+        socket: { readyState: 1, send: (f: string) => { heard[a]!.push(f); return 1 } } }
+      app.channels.channel('writes').join(conn as never)
+      app.channels.channel(`agency:${a}`).join(conn as never)
+    }
+    const writer = client.$setAuth({ id: 'w', agencyId: 'a1' })
+
+    await writer.leg!.delete!({ where: { id: 'l1' } })
+    await tick(); await tick()
+    // A Note is scoped through its Leg, so the same write regrades `notes` too.
+    expect(heard.a1.map(f => JSON.parse(f)).filter(w => w.event.startsWith('legs ')).map(w => [w.event, w.data])).toEqual([
+      ['legs changed', { model: 'Leg', operation: 'remove', count: 1 }],
+    ])
+    expect(heard.a2).toEqual([])
+
+    heard.a1.length = 0
+    await writer.note!.delete!({ where: { id: 'n1' } })
+    await tick(); await tick()
+    expect(heard.a1.map(f => JSON.parse(f).event).filter(e => e.startsWith('notes '))).toEqual([])
+    expect(heard.a2).toEqual([])
+  })
+
   // The function reads the column the model's own rows carry, so a count and a
   // regrade have to be handed over under that name (FJS-4976).
   test('a model naming its own tenant column routes a count and a regrade by it', async () => {

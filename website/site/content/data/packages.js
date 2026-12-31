@@ -45,6 +45,8 @@ export const HELD_BACK = {
     'Published to packages.frontierjs.com for prototypes (FJS-D2323), not to npm, so a described page would print an npm install that fails.',
   '@frontierjs/lackey':
     'Mid-build: the turn loop and its read tools exist, the panel does not, and no run has used a real key yet (IDEAS/in-app-agent.md 4.6).',
+  '@frontierjs/map-kit':
+    'Admitted to releases 2026-12-31 (FJS-D2654) and not released yet, so a described page would print an install that fails.',
   '@frontierjs/site-kit':
     'Publishable since 2026-12-09 and still 0.0.0: no release has been cut and npm has no such package, so a described page would print an npm install that fails.',
 }

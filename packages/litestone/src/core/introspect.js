@@ -1,7 +1,7 @@
 // introspect.js — the `$`-introspection surface every flavor of the client
 // answers identically: $checkWhere, $checkOrderBy, $protectedFields,
 // $primaryKey, $mirrorKey, $tenantPath, $declaresAccessRules, $readAs, $inWindow,
-// $readGrading, $readReach, $readColumns, $fromReach, $fromColumns, $levelOf, $checkWrite,
+// $readGrading, $readReach, $readColumns, $removalMovesRead, $fromReach, $fromColumns, $levelOf, $checkWrite,
 // $capabilitiesFor, $claimsFor, $scopes and $tenancy.
 //
 // Questions about the SCHEMA and about SOMEBODY ELSE'S standing, asked without
@@ -19,9 +19,9 @@ import { levelPasses } from '../plugins/gate.js'
 import { requireCapability } from '../plugins/capability.js'
 import { standings } from './delegation.js'
 import { capabilityNames } from './capabilities.js'
-import { policyExprToString, policyVerdict, buildPolicyFilter, withLiteralDefaults, readReach, readColumns, fromReach, fromColumns } from './policy.js'
+import { policyExprToString, policyVerdict, buildPolicyFilter, withLiteralDefaults, readReach, readColumns, readChildren, fromReach, fromColumns } from './policy.js'
 import { resolveTenancy, tenantHops } from './tenancy.js'
-import { schemaDeclaresAccessRules, shapesRead, nowISO } from './schema-maps.js'
+import { schemaDeclaresAccessRules, shapesRead, nowISO, getCascadeTargets } from './schema-maps.js'
 import { sortableKeysFor, quoteIdent } from './query.js'
 import { pointFieldsOf, liftNearOrders, sortHopFor, _guardedNames, _shownSet,
          collectWhereKeyProblems, collectOrderByKeyProblems, whereKeysFor } from './args.js'
@@ -497,6 +497,24 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     return model?.name ? readColumns(model.name, ctx) : {}
   }
 
+  // $removalMovesRead(accessor) → whether removing a row of this model also
+  // writes rows its own read verdict counts: children a `.some()` or an
+  // aggregate reads that the removal cascades into, detaches (`SetNull`) or
+  // soft-removes. `$readAs` asked once the row is gone then answers for a row
+  // with no children, so who could read it cannot be asked after the fact
+  // (`FJS-5154`). An unknown accessor answers false.
+  function $removalMovesRead(/** @type {any} */ accessor) {
+    const name = modelForAccessor(accessor)?.name
+    if (!name) return false
+    const shape = ctx.shapes[name]
+    const stamped = new Set(shape.softDelete && shape.softDeleteCascade
+      ? getCascadeTargets(name, ctx.shapes, m => m).filter(t => t.parentModel === name).map(t => t.childModel)
+      : [])
+    for (const rel of readChildren(name, ctx))
+      if (rel.kind === 'manyToMany' || rel.onDelete === 'Cascade' || rel.onDelete === 'SetNull' || stamped.has(rel.targetModel)) return true
+    return false
+  }
+
   // $fromReach(accessor) → the models a stored value on this one is computed
   // off: each `@from`'s and each `@stale` source's. A write to one moves a
   // value or a mark on a row the write never touched and nobody announces, so
@@ -743,7 +761,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
 
   return {
     $checkWhere, $scopes, $checkOrderBy, $protectedFields, $trailMarks, $primaryKey, $mirrorKey, $tenantPath,
-    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns,
+    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns, $removalMovesRead,
     $fromReach, $fromColumns, $levelOfAs, $checkWriteAs, $capabilitiesFor, $claimsFor,
     modelForAccessor, accessorIndex, tenancyInfo,
   }

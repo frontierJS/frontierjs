@@ -513,7 +513,7 @@ export function generateOpenAPI(app: App, opts: OpenAPIOptions, seed?: { $defs?:
       version:     opts.version,
       description: opts.description,
     },
-    servers: opts.servers ?? [{ url: `http://localhost:${app.config.port}` }],
+    servers: opts.servers ?? [{ url: '/' }],
     paths:   {},
     components: {
       schemas: { Error: ERROR_SCHEMA },

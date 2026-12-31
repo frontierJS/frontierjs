@@ -223,6 +223,114 @@ describe('a background write is graded like a published one (FJS-672)', () => {
     expect(anon.events).toEqual([])
   })
 
+  test('a model that declares no access rule announces its count to nobody (FJS-5152)', async () => {
+    // Beside a model that declares a gate, one that declares none is SYSTEM on
+    // every operation, so no socket may read a row of it. Read as ungated, the
+    // count went to every socket, signed in or not.
+    const schema = `
+      model Order {
+        id         Int    @id @default(autoincrement())
+        customerId Int?
+        status     String @default("pending")
+      }
+      model Ledger {
+        id   Int     @id @default(autoincrement())
+        note String?
+        @@gate(1.4.4.5)
+      }
+    `
+    const { db, port } = await mkApp({ schema })
+    const anon  = open(port)
+    const admin = open(port, 'admin')
+    expect(await ready(anon)).toBe(true)
+    expect(await ready(admin)).toBe(true)
+
+    await (db as any).asSystem().order.create({ data: { customerId: 5 } })
+    await (db as any).asSystem().order.updateMany({ where: {}, data: { status: 'paid' } })
+    await settle()
+
+    expect(admin.events).toEqual([])
+    expect(anon.events).toEqual([])
+  })
+
+  test('a removal nobody can be graded for is told as a count, and stops below the read gate (FJS-5160)', async () => {
+    const schema = `
+      model Order {
+        id         Int     @id @default(autoincrement())
+        customerId Int?
+        status     String  @default("pending")
+        secret     String? @guarded
+        @@gate(1.1.1.1)
+        @@allow(all, true)
+        @@deny(read, secret != null)
+      }
+    `
+    const { db, port } = await mkApp({ schema })
+    const anon = open(port)
+    const user = open(port, 'u6')
+    expect(await ready(anon)).toBe(true)
+    expect(await ready(user)).toBe(true)
+
+    await (db as any).asSystem().order.create({ data: { secret: 's' } })
+    await settle()
+    anon.events.length = 0
+    user.events.length = 0
+
+    // The row is deleted outright and the writer is handed no secret, so the
+    // rule has neither a stored row nor a whole copy to be asked of.
+    const res = await fetch(`http://127.0.0.1:${port}/orders/1`, { method: 'DELETE', headers: { authorization: 'Bearer u5' } })
+    expect(res.status).toBe(200)
+    await settle()
+
+    expect(user.events.map(e => ({ event: e.event, data: e.data }))).toEqual([
+      { event: 'orders changed', data: { model: 'Order', operation: 'remove', count: 1 } },
+    ])
+    expect(anon.events).toEqual([])
+  })
+
+  test('a removal that takes the children its read rule counts is told as a count, never a key (FJS-5154)', async () => {
+    const schema = `
+      model Order {
+        id         Int    @id @default(autoincrement())
+        customerId Int?
+        status     String @default("pending")
+        lines      Line[]
+        @@gate(1.1.1.1)
+        @@allow(all, true)
+        @@deny(read, lines.some(sealed == true))
+      }
+      model Line {
+        id      Int     @id @default(autoincrement())
+        orderId Int
+        order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+        sealed  Boolean @default(false)
+      }
+    `
+    const { db, port } = await mkApp({ schema })
+    const anon = open(port)
+    const user = open(port, 'u6')
+    expect(await ready(anon)).toBe(true)
+    expect(await ready(user)).toBe(true)
+
+    const sys = (db as any).asSystem()
+    await sys.order.create({ data: {} })
+    await sys.line.create({ data: { orderId: 1, sealed: true } })
+    await settle()
+    anon.events.length = 0
+    user.events.length = 0
+
+    // The sealed line hid the order from u6. The delete takes the line with
+    // it, and the rule asked afterward finds no line to deny on.
+    await sys.order.delete({ where: { id: 1 } })
+    await settle()
+
+    expect(user.events.filter(e => e.event === 'orders removed')).toEqual([])
+    expect(user.events.filter(e => e.data?.operation === 'remove').map(e => ({ event: e.event, data: e.data }))).toEqual([
+      { event: 'orders changed', data: { model: 'Order', operation: 'remove', count: 1 } },
+    ])
+    expect(anon.events).toEqual([])
+  })
+
   test('…and it is the APP’s mapping that decides who is above it (FJS-1161)', async () => {
     // The count-only path is graded by the gate alone, so the NUMBER is the
     // whole verdict — and it has to be the number the app's own `getLevel`

@@ -398,7 +398,7 @@ const _liveResources = new Set()
  * principal — the tether, the remembered revisions, the cached picker
  * lists, and the ids this resource has read.
  *
- * Called on a token change or a support episode starting or ending. Not on a reconnect and not on
+ * Called on every change of caller. Not on a reconnect and not on
  * a navigation: those do not change who is asking.
  */
 // Each live resource's picker cache, so a write landed by one resource can drop

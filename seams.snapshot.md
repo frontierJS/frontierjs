@@ -15,7 +15,7 @@ owned, so the gap is written down rather than left to be rediscovered.
 would let junction and orion share litestone's types, so each declares the shape it
 holds. The count is here because it is the only place that cost is visible.
 
-Seams: **100**. With a stated owner: **100**. Stated and missing: **0**.
+Seams: **101**. With a stated owner: **101**. Stated and missing: **0**.
 
 **Every seam names an owner.** A callable is graded by where it is DECLARED; a key — a `$` on a
 wire, a schema keyword, a header — has no declaration anywhere, so its owner is where it is
@@ -36,8 +36,9 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/introspect.js` | 7 |
 | `db.$protectedFields(accessor)` | `packages/litestone/src/core/introspect.js` | 6 |
 | `$tapEvents(fn)` | `packages/litestone/src/core/client.js` | 5 |
+| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | 4 |
 | `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/introspect.js` | 3 |
-| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | 3 |
+| `db.$removalMovesRead(accessor)` | `packages/litestone/src/core/introspect.js` | 3 |
 | `db.$mirrorKey(accessor)` | `packages/litestone/src/core/introspect.js` | 3 |
 | `db.$claimsFor(principal)` | `packages/litestone/src/core/introspect.js` | 3 |
 
@@ -62,9 +63,10 @@ that claimed the strong check while holding the weak one would be worse than no 
 | `db.$checkOrderBy(accessor, orderBy)` | `packages/litestone/src/core/introspect.js` | yes | 7 |
 | `nearest(word, candidates)` / `nearestAll` | `packages/toolbelt/src/typo/typo.js` | yes | — |
 | `db.$readAs(accessor, row, principal)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$removalMovesRead(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
 | `db.$checkWrite(accessor, op, row, changes?)` | `packages/litestone/src/core/introspect.js` | yes | 2 |
 | `db.$levelOf(accessor?, principal?)` | `packages/litestone/src/core/introspect.js` | yes | 2 |
-| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
+| `db.$primaryKey(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 4 |
 | `db.$mirrorKey(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
 | `db.$claimsFor(principal)` | `packages/litestone/src/core/introspect.js` | yes | 3 |
 | `db.$protectedFields(accessor)` | `packages/litestone/src/core/introspect.js` | yes | 6 |

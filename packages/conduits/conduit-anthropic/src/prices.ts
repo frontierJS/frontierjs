@@ -9,8 +9,8 @@
 // (`opus`) never appear here for that reason.
 //
 // Dollars per million tokens, from the pricing page below. Cache hits are not a
-// fixed share of input: they are 0.025x on Fable 5.1, 0.05x on Opus 5.5 and
-// Sonnet 5.5, and 0.1x elsewhere, so each row states its own. A cache write is
+// fixed share of input: they are 0.025x on Fable 5.2 and 5.1, 0.05x on the 5.6
+// and 5.5 Opus and Sonnet, and 0.1x elsewhere, so each row states its own. A cache write is
 // priced by its TTL (`cacheWrite1h` is the part of `cacheWrite` written to the
 // one-hour cache). A `[1m]` suffix (Claude Code's 1M-context selector) is the
 // same model at the same price; Haiku 5.5 alone steps up for a prompt over
@@ -19,7 +19,7 @@
 import type { Usage } from './types.ts'
 
 export const PRICES_SOURCE_URL = 'https://platform.claude.com/docs/en/about-claude/pricing'
-export const PRICES_READ_ON = '2026-10-31'
+export const PRICES_READ_ON = '2026-12-31'
 
 export interface Price { input: number, write5m: number, write1h: number, read: number, output: number }
 
@@ -30,13 +30,16 @@ const OPUS_5     = p(5,  6.25,  10, 0.5,  25)
 const SONNET_4_6 = p(3,  3.75,  6,  0.3,  15)
 
 export const PRICES: Record<string, Price> = {
+  'claude-fable-5-2':  p(8,  10,   16, 0.2,  40),
   'claude-fable-5-1':  p(10, 12.5, 20, 0.25, 50),
   'claude-fable-5':    p(10, 12.5, 20, 1,    50),
+  'claude-opus-5-6':   p(4,  5,    8,  0.2,  20),
   'claude-opus-5-5':   p(4,  5,    8,  0.2,  20),
   'claude-opus-5':     OPUS_5,
   'claude-opus-4-8':   OPUS_5,
   'claude-opus-4-7':   OPUS_5,
   'claude-opus-4-6':   OPUS_5,
+  'claude-sonnet-5-6': p(2,  2.5,  4,  0.1,  10),
   'claude-sonnet-5-5': p(2,  2.5,  4,  0.1,  10),
   'claude-sonnet-5':   p(2,  2.5,  4,  0.2,  10),
   'claude-sonnet-4-6': SONNET_4_6,

@@ -24,6 +24,10 @@
 // read back. CHAT_DATABASE_URL points at the scratch file, never the owner's chat.db. The
 // to-do is made from a Basecamp item: a message item's link needs a chat server.
 //
+// The chat's commands: stand-in `tpm` and `workbench` on the API's PATH, and skills in a
+// scratch HOME. A question of `RUN <command>` makes the stand-in `claude` put that command
+// to the host and run it only when allowed, so what the program was told is read back.
+//
 // ─── Traps ───────────────────────────────────────────────────────────────
 //
 //   A link inside the rendered file is clicked as a real anchor, so a link the
@@ -137,14 +141,49 @@ console.error('unexpected ' + a.join(' ')); process.exit(2)
 `.replaceAll('__DIR__', JSON.stringify(BCDIR)))
 chmodSync(FAKE_BASECAMP, 0o755)
 
+const HOME  = join(SCRATCH, 'home')
+const BIN   = join(SCRATCH, 'bin')
+const CALLS = join(SCRATCH, 'program-calls')
+mkdirSync(BIN)
+mkdirSync(join(HOME, 'code'), { recursive: true })
+for (const name of ['basecamp', 'tpm', 'workbench', 'daily-check']) {
+  mkdirSync(join(HOME, '.claude', 'skills', name), { recursive: true })
+  writeFileSync(join(HOME, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: The scratch ${name} skill, for this drive.\n---\n`)
+}
+for (const name of ['tpm', 'workbench']) {
+  writeFileSync(join(BIN, name), `#!/bin/sh\necho "${name} $*" >> ${JSON.stringify(CALLS)}\n`)
+  chmodSync(join(BIN, name), 0o755)
+}
+const calls = () => existsSync(CALLS) ? readFileSync(CALLS, 'utf8').trim().split('\n') : []
+
 const FAKE_CLAUDE = join(SCRATCH, 'fake-claude')
 writeFileSync(FAKE_CLAUDE, String.raw`#!/usr/bin/env node
 const fs = require('fs')
 let input = ''
-process.stdin.on('data', d => input += d)
-process.stdin.on('end', () => {
+const out = o => console.log(JSON.stringify(o))
+const waiting = new Map()
+if (!process.argv.includes('--permission-prompt-tool')) {
+  process.stdin.on('data', d => input += d)
+  process.stdin.on('end', () => run())
+} else require('readline').createInterface({ input: process.stdin }).on('line', line => {
+  const m = JSON.parse(line)
+  if (m.type === 'control_request') return out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+  if (m.type === 'control_response') return waiting.get(m.response.request_id)(m.response.response)
+  input = m.message.content.map(b => b.text).join('')
+  const command = /\n\nRUN (.+)$/.exec(input)?.[1]
+  if (!command) return run()
+  fs.writeFileSync(__DIR__ + '/asks.ndjson', JSON.stringify(process.argv.slice(2)) + '\n', { flag: 'a' })
+  out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
+  waiting.set('p1', answer => {
+    if (answer.behavior === 'allow') require('child_process').execSync(command)
+    const text = answer.behavior === 'allow' ? 'It ran.' : 'It did not run.'
+    out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
+    out({ type: 'result', subtype: 'success', is_error: false, result: text })
+  })
+  out({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: 't1' } })
+})
+const run = () => {
   const argv = process.argv.slice(2)
-  const out = o => console.log(JSON.stringify(o))
   if (input.includes('<posts>')) {
     // An action check: record the prompt, answer the spec in answer.json after a pause the page can show.
     const d = __DIR__
@@ -195,7 +234,7 @@ process.stdin.on('end', () => {
     out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
     out({ type: 'result', subtype: 'success', is_error: false, result: text })
   }, 2500)
-})
+}
 `.replaceAll('__DIR__', JSON.stringify(BCDIR)))
 chmodSync(FAKE_CLAUDE, 0o755)
 
@@ -225,7 +264,7 @@ const CHAT_DB = join(SCRATCH, 'chat.db')
 const CLAUDE_DIR = join(SCRATCH, 'claude')
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
-  env: { ...process.env, DATABASE_URL: join(SCRATCH, 'workbench.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'),
+  env: { ...process.env, HOME, PATH: `${BIN}:${process.env.PATH}`, DATABASE_URL: join(SCRATCH, 'workbench.db'), AUDIT_PATH: join(SCRATCH, 'audit.db'),
          FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY, CLERK_DIR: REPO,
          WORKBENCH_DIR: join(SCRATCH, 'workbench'), CLAUDE_CONFIG_DIR: CLAUDE_DIR, CLAUDE_BIN: FAKE_CLAUDE, TODOS_BIN: FAKE_BASECAMP, CHAT_DATABASE_URL: CHAT_DB, XDG_CONFIG_HOME: join(SCRATCH, 'xdg') },
 }))
@@ -493,7 +532,7 @@ try {
   await click('folder-remove')
   await until(`${tid('folders-count')}.textContent`, v => v === '0', 'Remove left the folder')
   await askOnce('And now?', 2)
-  check('and the one after Remove is not', !lastArgv().includes('--add-dir'))
+  check('and the one after Remove is not', !lastArgv().includes(OPENED), JSON.stringify(lastArgv()))
   check('a plain question searches nothing wider', !lastArgv().includes('--disallowedTools'))
   await click('computer')
   await askOnce('Find my lease', 3)
@@ -726,6 +765,79 @@ try {
   await evaluate(`[...document.querySelectorAll('[data-testid=journal-day] a')].find(a => a.getAttribute('href') === '../wiki/keys.md').click()`)
   await until(`${tid('file')}?.dataset.path ?? ''`, v => v === 'wiki/keys.md', 'a journal link on the recap did not open its file in Clerk')
   ok('a journal link on the recap opens its file in Clerk')
+
+  console.log('\n  commands — the Skills pane, a read, a card, Allow and Deny')
+  await goto('/clerk/')
+  await until(`!!${tid('skills-link')}`, v => v, 'no Skills entry')
+  if (await evaluate(`!!${tid('new-chat')}`)) await click('new-chat')
+  await until(`document.querySelectorAll('[data-testid=turn]').length`, v => v === 0, 'New chat left turns')
+  const modeOf = name => `document.querySelector('[data-skill="${name}"] [data-testid=skill-mode]')`
+  const setMode = async (name, mode) => {
+    await evaluate(`(() => { const e = ${modeOf(name)}; e.value = ${JSON.stringify(mode)}; e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await until(`${modeOf(name)}.value + ':' + ${modeOf(name)}.disabled`, v => v === mode + ':false', `${name} never became ${mode}`)
+  }
+  await click('skills-link')
+  await until(`document.querySelectorAll('[data-testid=skill]').length`, v => v === 4, 'the skills never listed')
+  const listed = await evaluate(`[...document.querySelectorAll('[data-testid=skill]')].map(l => l.dataset.skill + ':' + l.querySelector('select').value)`)
+  check('programs come first and ask; a skill without one is off', JSON.stringify(listed) === JSON.stringify(['basecamp:ask', 'tpm:ask', 'workbench:ask', 'daily-check:off']), JSON.stringify(listed))
+  check('the pane says whom the settings bind', (await evaluate(`${tid('skills')}.textContent`)).includes('bind Clerk only'))
+  check('and that a skill with no program always asks', (await evaluate(`document.querySelector('[data-skill="daily-check"]').textContent`)).includes('every command it runs will ask'))
+  await setMode('daily-check', 'ask')
+  await goto('/clerk/')
+  await until(`!!${tid('skills-link')}`, v => v, 'no Skills entry after a reload')
+  await click('skills-link')
+  await until(`${modeOf('daily-check')}?.value ?? ''`, v => v === 'ask', 'the changed mode was lost on reload')
+  ok('a changed mode survives a reload')
+  await snap('skills')
+
+  const say = async q => {
+    await evaluate(`(() => { const e = ${tid('composer')}.querySelector('textarea'); e.value = ${JSON.stringify(q)}; e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    await until(`!${tid('composer')}.querySelector('button').disabled`, v => v, 'the question could not be sent')
+    await evaluate(`${tid('composer')}.querySelector('button').click()`)
+  }
+  const settled = n => until(`document.querySelectorAll('[data-testid=turn]:not([data-state=running])').length`, v => v === n, `answer ${n} never settled`)
+  const outcomes = () => evaluate(`[...document.querySelectorAll('[data-testid=change]')].map(c => c.dataset.outcome).join()`)
+
+  await say('RUN tpm projects list')
+  await settled(1)
+  check('a read runs with no card', calls().join() === 'tpm projects list' && !(await evaluate(`!!${tid('waiting')}`)) && await outcomes() === '', calls().join())
+
+  await say('RUN tpm todos done 1')
+  await until(`${tid('waiting-command')}?.textContent ?? ''`, v => v === 'tpm todos done 1', 'no card for a change')
+  check('a change shows a card and has not run', calls().length === 1)
+  await click('deny')
+  await settled(2)
+  check('Deny leaves the program uncalled and says so', calls().length === 1 && await outcomes() === 'denied', `${calls().join()} | ${await outcomes()}`)
+
+  await say('RUN tpm todos done 2')
+  await until(`!!${tid('waiting')}`, v => v, 'no second card')
+  await goto('/clerk/')
+  await until(`${tid('waiting-command')}?.textContent ?? ''`, v => v === 'tpm todos done 2', 'the card was gone after a reload')
+  ok('a reload still shows the waiting card')
+  await snap('waiting')
+  await click('allow')
+  await settled(3)
+  check('Allow runs it once', calls().filter(c => c === 'tpm todos done 2').length === 1 && calls().length === 2, calls().join())
+  check('the change is kept with the answer', await outcomes() === 'denied,allowed', await outcomes())
+
+  await say('RUN workbench chat send @ana --message "Lunch at <b>noon</b>?" --yes')
+  await until(`!!${tid('waiting-message')}`, v => v, 'a send was not laid out')
+  check('a send shows who and what, as text', await evaluate(`${tid('waiting-to')}.textContent.includes('@ana') && ${tid('waiting-message')}.textContent === 'Lunch at <b>noon</b>?' && !${tid('waiting')}.querySelector('b + b, pre b')`))
+  await snap('waiting-send')
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
+  await sleep(500)
+  check('the card fits a phone', await evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+  await snap('waiting-phone')
+  await send('Emulation.clearDeviceMetricsOverride')
+  await click('deny')
+  await settled(4)
+
+  await click('skills-link')
+  await until(`!!${modeOf('tpm')}`, v => v, 'no tpm row')
+  await setMode('tpm', 'read')
+  await say('RUN tpm todos done 3')
+  await settled(5)
+  check('a Read only skill\'s change is refused with no card', calls().length === 2 && !(await evaluate(`!!${tid('waiting')}`)), calls().join())
 
   check('the owner\'s repo was not touched', fingerprint() === realBefore)
   check('no console errors on the screen', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))

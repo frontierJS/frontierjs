@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { delegateOf, isDelegated, standingsOf } from '../auth/delegation.ts'
 import type { ServiceContext, ServiceMethod, Transport } from './context.ts'
 import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, takeKey, enterCall, bindToCall, currentCall, runInServiceCall, settleCoverage, withCallEffects, commitScope, runInCommitScope, heldCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
-import type { CommitScope, CallCoverage, CoveredIds, OutboxRelay } from './context.ts'
+import type { CommitScope, CallCoverage, CoveredIds } from './context.ts'
 import { claimIdempotency, type IdempotencyClaim } from './idempotency.ts'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { pageBounds, type PageBounds } from './directives.ts'
@@ -1329,33 +1329,6 @@ async function _callService(
     }
   }
 
-  // ── outbox handoff ────────────────────────────────────────────────
-  //
-  // The rows are committed, so the relay's own timer would find them; this
-  // only buys the latency between committing an effect and queueing it.
-  // Deliberately NOT awaited — the caller is waiting on a response, the work
-  // is already durable, and the sweep is the backstop that makes that safe.
-  if (!ctx.error && !pipelineError && slots.outbox.length) {
-    slots.outbox = []
-    // Named DATABASE, not a walk. The row was written through this call's own
-    // client, so under `strategy database` the kick is one query against one
-    // tenant — where an unnamed pass resolves the whole registry to find the
-    // file it already had in hand (`FJS-778`).
-    void ((ctx.app && 'outbox' in ctx.app ? ctx.app.outbox : undefined) as OutboxRelay | undefined)?.deliver({
-      db:     callDb(ctx),
-      tenant: ctx.locals?.tenantId ?? null,
-    }).catch((err: unknown) => {
-      // A failed pass is not a failed call: the row is committed and owed, and
-      // the next sweep will try again. Loud, because a relay that cannot reach
-      // its queue at all is silent otherwise.
-      ctx.app?.logger?.error?.('[Junction] outbox delivery kick failed', {
-        service: service.name,
-        method:  method as string,
-        error:   (err as Error)?.message,
-      })
-    })
-  }
-
   // Settle the key AFTER the announcement, so a replay cannot arrive between
   // the write and the broadcast and be told the call is finished while the
   // open tabs have not heard about it. A failed call releases the key.
@@ -1866,7 +1839,6 @@ function transactionScopeHook(serviceName: string, decl: TransactionalDeclaratio
     // back and an error hook may recover the call (`FJS-4718`).
     ctx.result = null
     slots.afterCommit.length = Math.min(slots.afterCommit.length, effectsBefore)
-    slots.outbox = []
     await runErrorStage(ctx, refused.error)
   })
 }

@@ -88,9 +88,8 @@ export interface Plugin {
    * have landed before the next configure() ran or before start() read state.
    *
    * TypeScript's void-return rule still *permits* passing an async function
-   * here, so this is a statement of contract rather than a hard barrier —
-   * configure() therefore also warns at runtime if register() returns a
-   * thenable, and still records its rejection so start() can fail loudly.
+   * here, so configure() refuses at runtime a register() that returns a
+   * thenable (`FJS-D2665`).
    *
    * Anything async belongs in boot().
    */
@@ -310,6 +309,12 @@ export interface RunAsOptions {
    * `attestedBy` and `operator`, which name another actor.
    */
   delegate?: string | null
+  /**
+   * The support episode this work belongs to, as recorded from a session's
+   * `support`. Absent: kept from the call in scope when it is the same person.
+   * `null`: the person alone. One past `endsAt` is refused.
+   */
+  support?: import('../auth/types.ts').SessionContext['support']
 }
 
 /**
@@ -508,9 +513,8 @@ export interface App {
    */
   loadTenantConfig: (tenantId: string) => Promise<AppConfig>
 
-  /** Forget a tenant's memoized config, or every tenant's. The explicit
-   *  invalidation, because a memo with no way out is a config change that needs
-   *  a restart. */
+  /** Resolve a tenant's config, or every tenant's, again on the next load. The
+   *  value held stays readable until that load succeeds. */
   invalidateTenantConfig: (tenantId?: string) => void
 
   /**
@@ -1215,9 +1219,6 @@ export function createApp(opts: AppOptions = {}): App {
       .then(() => process.exit(1))
       .catch(() => process.exit(1))
   }
-  // Async plugin register() rejections, captured by configure() and
-  // rethrown by start() — a half-registered plugin must not boot.
-  const _registerFailures: Array<{ plugin: string; err: unknown }> = []
   // What `autoload-services` decided, kept so the banner can report a miss.
   let _servicesDir: ServicesDirResolution = { dir: null, source: 'none', probed: [] }
   const events    = createEventBus()
@@ -1412,6 +1413,22 @@ export function createApp(opts: AppOptions = {}): App {
         return unwrapResult(ctx.result)
       }
 
+      // A bypass call skips the hooks an app wrote and keeps the data hook,
+      // which is what puts the caller's scoped client on it. Without it the
+      // model base finds only the unscoped app.db and refuses.
+      async function bypass(
+        method: '_find' | '_get' | '_create' | '_patch' | '_remove' | '_restore',
+        build:  () => ServiceContext,
+      ): Promise<unknown> {
+        const svc = services.get(name)
+        if (!svc) throw new NotFound(`Service '${name}' not found`)
+        const ctx = build()
+        let out: unknown
+        const run = async () => { out = await svc[method](ctx) }
+        await enterCall(ctx, () => dataHook ? dataHook(ctx, run) : run())
+        return out
+      }
+
       const caller: ServiceCaller = {
         find(query?: Record<string, unknown>, opts?: CallOptions) {
           return call(() => makeCtx('find', null, null, query ?? {}, opts))
@@ -1469,57 +1486,35 @@ export function createApp(opts: AppOptions = {}): App {
         // Intentional escape hatch: reading inside a hook without re-triggering
         // hooks, job handlers that don’t want side-effects, migration scripts.
 
-        async _find(query?: Record<string, unknown>, opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
-          const ctx = makeCtx('find', null, null, query ?? {}, opts)
-          return svc._find(ctx)
+        _find(query?: Record<string, unknown>, opts?: CallOptions) {
+          return bypass('_find', () => makeCtx('find', null, null, query ?? {}, opts))
         },
-        async _get(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
+        _get(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
           if (typeof idOrQuery === 'object') {
-            const ctx = makeCtx('get', null, null, idOrQuery, opts)
-            return svc._get(ctx)
+            return bypass('_get', () => makeCtx('get', null, null, idOrQuery, opts))
           }
-          const ctx = makeCtx('get', idOrQuery, null, {}, opts)
-          return svc._get(ctx)
+          return bypass('_get', () => makeCtx('get', idOrQuery, null, {}, opts))
         },
-        async _create(data: Record<string, unknown> | Record<string, unknown>[], opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
-          const ctx = makeCtx('create', null, data, {}, opts)
-          return svc._create(ctx)
+        _create(data: Record<string, unknown> | Record<string, unknown>[], opts?: CallOptions) {
+          return bypass('_create', () => makeCtx('create', null, data, {}, opts))
         },
-        async _patch(idOrQuery: string | number | Record<string, unknown>, data: Record<string, unknown>, opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
+        _patch(idOrQuery: string | number | Record<string, unknown>, data: Record<string, unknown>, opts?: CallOptions) {
           if (typeof idOrQuery === 'object') {
-            const ctx = makeCtx('patch', null, data, idOrQuery, opts)
-            return svc._patch(ctx)
+            return bypass('_patch', () => makeCtx('patch', null, data, idOrQuery, opts))
           }
-          const ctx = makeCtx('patch', idOrQuery, data, {}, opts)
-          return svc._patch(ctx)
+          return bypass('_patch', () => makeCtx('patch', idOrQuery, data, {}, opts))
         },
-        async _remove(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
+        _remove(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
           if (typeof idOrQuery === 'object') {
-            const ctx = makeCtx('remove', null, null, idOrQuery, opts)
-            return svc._remove(ctx)
+            return bypass('_remove', () => makeCtx('remove', null, null, idOrQuery, opts))
           }
-          const ctx = makeCtx('remove', idOrQuery, null, {}, opts)
-          return svc._remove(ctx)
+          return bypass('_remove', () => makeCtx('remove', idOrQuery, null, {}, opts))
         },
-        async _restore(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
-          const svc = services.get(name)
-          if (!svc) throw new NotFound(`Service '${name}' not found`)
+        _restore(idOrQuery: string | number | Record<string, unknown>, opts?: CallOptions) {
           if (typeof idOrQuery === 'object') {
-            const ctx = makeCtx('restore', null, null, idOrQuery, opts)
-            return svc._restore(ctx)
+            return bypass('_restore', () => makeCtx('restore', null, null, idOrQuery, opts))
           }
-          const ctx = makeCtx('restore', idOrQuery, null, {}, opts)
-          return svc._restore(ctx)
+          return bypass('_restore', () => makeCtx('restore', idOrQuery, null, {}, opts))
         },
       }
 
@@ -1675,8 +1670,19 @@ export function createApp(opts: AppOptions = {}): App {
       if ('delegate' in runOpts && runOpts.delegate === undefined) throw new Error(
         `[Junction] app.runAs('${userId}', { delegate: undefined }) — name the bot, or say \`null\` for the person alone.`)
       const inScope = requestMeta()?.user
+      const samePerson = userId !== null && String(inScope?.id) === String(userId)
       const delegate = 'delegate' in runOpts ? runOpts.delegate
-        : userId !== null && !attester && String(inScope?.id) === String(userId) ? delegateOf(inScope)?.id as string | undefined
+        : samePerson && !attester ? delegateOf(inScope)?.id as string | undefined
+        : null
+
+      // An operator's work inside an episode would otherwise read as the
+      // customer's own (`FJS-D2661`).
+      if (runOpts.support != null && userId === null) throw new Error(
+        '[Junction] app.runAs(null, { support }) — an episode stands behind a person, so it needs a userId.')
+      if ('support' in runOpts && runOpts.support === undefined) throw new Error(
+        `[Junction] app.runAs('${userId}', { support: undefined }) — pass the episode, or \`null\` for the person alone.`)
+      const support = 'support' in runOpts ? runOpts.support
+        : samePerson ? inScope?.support
         : null
 
       let user: import('../auth/types.ts').SessionContext | null = null
@@ -1729,6 +1735,15 @@ export function createApp(opts: AppOptions = {}): App {
       // A copy: `sessionFor` may hand back a shared object, and how THIS call
       // proved the person is not a fact about the person.
       if (attester?.method && user) user = { ...user, authMethod: attester.method }
+
+      // The provider's own answer wins. A carried episode that has run out is
+      // refused: keeping it revives it, and dropping it names the customer.
+      if (user && support && !user.support) {
+        if (!(new Date(support.endsAt).getTime() > Date.now())) throw Object.assign(new Forbidden(
+          `[Junction] app.runAs('${userId}') — the support episode this work belongs to has ended, ` +
+          'so it cannot run inside it.'), { retryable: false })
+        user = { ...user, support }
+      }
 
       if (user && delegate != null) user = await app.withDelegate(user, delegate)
 
@@ -1871,31 +1886,26 @@ export function createApp(opts: AppOptions = {}): App {
       // are visible immediately. This matches the documented contract:
       // "configure() runs register() synchronously".
       if (p.register) {
+        let result: unknown
         try {
-          const result = p.register(app) as unknown
-          // register() is typed `=> void`, but TypeScript's void-return rule
-          // still lets an async function through. Say so out loud rather than
-          // silently not awaiting it: its side effects may not have landed
-          // before the next configure() or before start() reads state.
-          //
-          // The rejection is still RECORDED and rethrown by start(): a plugin
-          // that failed to register must not let the app boot half-configured.
-          if (result && typeof (result as Promise<unknown>).then === 'function') {
-            console.warn(
-              `[Junction] Plugin '${p.name}' register() returned a Promise. ` +
-              `configure() does not await register() — move async setup into boot().`
-            )
-            ;(result as Promise<unknown>).catch(err => {
-              logger.error(`plugin '${p.name}' register() rejected`, err as Error)
-              _registerFailures.push({ plugin: p.name, err })
-            })
-          }
+          result = p.register(app) as unknown
         } catch (err) {
           // Sync failure — fail LOUDLY at the configure() call site.
           // (Previously console.error'd and continued half-configured.)
           throw new Error(
             `Plugin "${p.name}" register() failed: ${err instanceof Error ? err.message : err}`,
             { cause: err }
+          )
+        }
+        // register() is typed `=> void`, but TypeScript's void-return rule
+        // still lets an async function through. Going on would leave the app
+        // half set up, and a late rejection has nobody left to refuse.
+        if (result && typeof (result as Promise<unknown>).then === 'function') {
+          // The refusal below is the report; unhandled, this one kills the process.
+          ;(result as Promise<unknown>).then(undefined, () => {})
+          throw new Error(
+            `Plugin "${p.name}" register() returned a Promise, and configure() does not await ` +
+            `register(). Keep register() synchronous and move async setup into boot().`
           )
         }
       }
@@ -2200,18 +2210,6 @@ export function createApp(opts: AppOptions = {}): App {
       // wins is hook order. `plugins/declared.ts` is the one module under
       // plugins/ the core names (`FJS-D256`), so the core names no battery.
       { name: 'config-plugins', run: async () => (await import('../plugins/declared.ts')).applyConfiguredPlugins(app, config, plugins) },
-
-      // register() already ran synchronously in configure(); async rejections
-      // were captured there. Refuse to boot on one rather than run half-configured.
-      { name: 'check-register-failures', run: () => {
-        if (_registerFailures.length) {
-          const f = _registerFailures[0]
-          throw new Error(
-            `Plugin "${f.plugin}" register() rejected: ${f.err instanceof Error ? f.err.message : f.err}`,
-            { cause: f.err }
-          )
-        }
-      }},
 
       { name: 'check-plugin-requires', run: assertPluginRequirements },
 

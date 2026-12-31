@@ -178,11 +178,19 @@ export interface BackfillRow {
   finishedAt:  string | null
 }
 
+/**
+ * A soft-deleted row, a template and an expired one are all still rows of the
+ * table, so a contract on the column fails on them. A plain read leaves them
+ * out and the run would report done with them owed. A model that declares none
+ * of the three accepts the flags.
+ */
+const EVERY_ROW = { withDeleted: true, withTemplates: true, withExpired: true } as const
+
 interface Table {
   findFirst(args:  { where: Record<string, unknown> }): Promise<Record<string, unknown> | null>
-  findMany(args:   { where?: Record<string, unknown>; orderBy?: Record<string, unknown>; limit?: number }): Promise<Array<Record<string, unknown>>>
+  findMany(args:   { where?: Record<string, unknown>; orderBy?: Record<string, unknown>; limit?: number; withDeleted?: boolean; withTemplates?: boolean; withExpired?: boolean }): Promise<Array<Record<string, unknown>>>
   createMany(args: { data: Array<Record<string, unknown>>; announce?: string }): Promise<{ count: number }>
-  updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown>; announce?: string }): Promise<{ count: number }>
+  updateMany(args: { where: Record<string, unknown>; data: Record<string, unknown>; announce?: string; withDeleted?: boolean; withTemplates?: boolean; withExpired?: boolean }): Promise<{ count: number }>
 }
 
 /**
@@ -366,6 +374,7 @@ export async function runChunk(app: App, def: BackfillDefinition): Promise<Chunk
     where:   { ...owed, ...(after == null ? {} : { [id.field]: { gt: after } }) },
     orderBy: { [id.field]: 'asc' },
     limit:   def.chunkSize,
+    ...EVERY_ROW,
   })
 
   // Grouped by the VALUE the fill answered. `JSON.stringify` is the key rather
@@ -387,10 +396,13 @@ export async function runChunk(app: App, def: BackfillDefinition): Promise<Chunk
 
   let filled = 0
   for (const { value, ids } of groups.values()) {
+    // `fill` can take long enough for the app to write the same row. The owed
+    // predicate rides in the write itself, so the app's value is not overwritten.
     const written = await table.updateMany({
-      where:    { [id.field]: { in: ids } },
+      where:    { AND: [{ [id.field]: { in: ids } }, owed] },
       data:     { [def.field]: value },
       announce: 'none',
+      ...EVERY_ROW,
     })
     filled += written.count
   }

@@ -235,3 +235,25 @@ describe('a session', () => {
     expect(events.filter(e => e.type === 'answered')).toEqual([{ type: 'answered', request: 'p1', behavior: 'allow' }])
   })
 })
+
+describe('a gated session', () => {
+  test('its tools and folders, no settings, default mode, no Always allow, and a refusal in the host\'s words', async () => {
+    const { s, until, events } = open({ gated: { tools: ['Read', 'Bash'], addDirs: ['/elsewhere'], budget: 1 }, permissionMode: 'bypassPermissions', allowBypass: true })
+    s.send('ASK')
+    await until('permission')
+    const argv: string[] = JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8')).argv
+    const after = (flag: string) => argv[argv.indexOf(flag) + 1]
+    expect([after('--setting-sources'), after('--tools'), after('--permission-mode'), after('--add-dir'), after('--max-budget-usd'), after('--settings')])
+      .toEqual(['', 'Read,Bash', 'default', '/elsewhere', '1', '{"disableAllHooks":true}'])
+    expect(argv).toContain('--strict-mcp-config')
+    expect(argv).not.toContain('--allow-dangerously-skip-permissions')
+    expect(argv).not.toContain('--allowedTools')
+    expect(s.cards()[0].always).toBe(false)
+    expect(() => s.answer('p1', 'allow', undefined, { always: true })).toThrow('no Always allow')
+    await expect(s.setMode('acceptEdits')).rejects.toThrow('default mode')
+    s.refuse('p1', 'Read only.')
+    await until('end')
+    expect(events.filter(e => e.type === 'answered')).toEqual([{ type: 'answered', request: 'p1', behavior: 'deny' }])
+    s.end()
+  })
+})

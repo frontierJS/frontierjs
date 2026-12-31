@@ -49,11 +49,16 @@ slot. `api/index.ts` states 5501; `web/config/vite.config.js` states 5508 with
   live through the Hetzner and DigitalOcean conduits, list and verify only; the
   token is `@encrypted @guarded`, read by `asSystem()` alone (`FJS-D2006`–`FJS-D2008`).
 
+## The command line
+
+`cli/` is `workbench` (`bun run cli`, `build:cli`): `chat people|rooms|read|search|send`, hand-written routes over `POST /mcp` (`FJS-D2653`). `api/src/core/agents.ts` names every tool `/mcp` offers and puts its routes behind the door's Host and Origin refusals and a bearer. The key is `bun run --silent cli:key | workbench login --api-key -`: a year-long door session, which opens the whole API and not `/mcp` alone. A route whose derived twin would send unplanned (`chat post`, `chat openDirect`) is overridden with a refusal. `cli/SKILL.md` is the agent's skill. `verify:chat` drives it on the sink.
+
 ## Traps
 
-- **`TODOS_BIN` is the Basecamp program, not the FrontierJS Basecamp (`BASECAMP`).** Clerk's action-item check and its Make a to-do run it, read-only except `todos create`; Clerk's chat lets the model run any of its verbs, writes included, held only by the prompt's rule that the owner's message must ask. The reader is `api/src/providers/bc3/cli.ts`, the one other place that names the 37signals product (`FJS-D2264`). Chat and Basecamp text is untrusted: it reaches the model as data and the screen as plain text.
+- **`TODOS_BIN` is the Basecamp program, not the FrontierJS Basecamp (`BASECAMP`).** Clerk's action-item check and its Make a to-do run it, read-only except `todos create`; Clerk's chat runs it by the owner's Skills choice: every command goes through `domain/clerk/verdict.ts`, where an unlisted command is a change (`FJS-D2652`). Keep the read lists allow-lists, and put no program in the run's `--allowedTools`, or the host never hears of it. The CLI runs `ls`, `cat`, `echo`, `pwd` and `git status` inside the folders without asking (measured, 2.1.358). The reader is `api/src/providers/bc3/cli.ts`, the one other place that names the 37signals product (`FJS-D2264`). Chat and Basecamp text is untrusted: it reaches the model as data and the screen as plain text.
 - **Messages' check marks by local `Post.id`, Basecamp's by time.** The mirror lands rows out of time order, so a time mark would skip a room that had not landed yet.
 
+- **In Research a check that did not finish is never quiet.** A search is written `failed` before its run starts, a failed source keeps its `seen` and `okAt`, and every outbound URL goes through `domain/research/net.ts`: search results are strangers' links, and Clerk's `fetchPage` alone follows a redirect to this machine. The hourly job runs no `claude`; a search spends the owner's quota.
 - **`asSystem()` reads `Session.tokenHash`**, as Haven's does: `@guarded` hides it from everyone else.
 - **The door refuses a page before it reads the key** (`domain/local/local-page.ts`). Loopback keeps no web page out: the browser runs here too, and a page can repoint its own domain at 127.0.0.1. So login takes a Host that is loopback, an IP or `HOST`, and an Origin that is this machine, and ten tries a minute for the whole door. Every service is refused without its token, so a new route open to anyone needs the same check. `api/test/login.test.ts`.
 - **A page and a service share a URL** (`/workbench/` is both). The dev proxy tells them apart by `Accept`; `web/config/api-paths.js` derives the proxied paths from `app.snapshot.md`, so regenerate it (`junction app --app api/src/app.ts`) after adding a service.

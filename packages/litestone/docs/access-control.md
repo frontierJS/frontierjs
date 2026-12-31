@@ -650,7 +650,12 @@ up to two (below). A third hop is a parse error naming the bound, because each i
 a join the author cannot see, per policy, per query — and a policy that is slow
 is a policy an app routes around, which is how the copy comes back wearing a
 service method. Each hop is a key lookup. On create, a parent or grandparent the
-caller cannot read answers as missing (`FJS-1712`). A hop does not skip a
+caller cannot read answers as missing (`FJS-1712`). Where the row being created
+is what opens that parent — the first member of a team whose read admits
+members — the create rule is graded on the parent as it stood BEFORE the row:
+its stored columns, and `check(parent, 'read')` as it answered then. The row is
+not counted, so it cannot admit itself, and a rule that held only while the
+parent read as missing refuses (`FJS-4521`). A hop does not skip a
 soft-deleted parent, and does not need to: a delete is refused while a child
 still names the parent, or it cascades to the child, or it clears the key. To
 revoke access, remove the membership row the `.some(…)` tests.

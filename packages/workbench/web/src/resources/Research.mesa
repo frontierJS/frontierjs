@@ -1,0 +1,9 @@
+<script module>
+  // src/resources/Research.mesa — the Resource layer for the recurring reports
+  // (api services/research).
+  //
+  // No model: the reports skill's own files are the record.
+  import { createResource } from '@frontierjs/sierra/resource'
+
+  export const research = createResource('research', { model: null })
+</script>

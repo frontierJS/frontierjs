@@ -439,3 +439,95 @@ model Doc {
     expect(db.$readColumns('nope')).toEqual({})
   })
 })
+
+// ─── $removalMovesRead (FJS-5154) ───────────────────────────────────────────
+//
+// A removal that also takes the children a read rule counts cannot be graded
+// once it has run: the rule is asked of a row with none. Each true answer is
+// paired with the same rule over children the removal leaves alone.
+
+describe('$removalMovesRead — whether a removal takes rows its own read verdict counts', () => {
+  const TAKEN = `
+    model Team {
+      id      Int      @id
+      members Member[]
+      logs    Log[]
+      @@allow(read, members.some(userId == auth().id))
+    }
+    model Member {
+      id     Int  @id
+      teamId Int
+      team   Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+      userId Int
+      @@allow(read, team.id != null)
+    }
+    model Log {
+      id     Int   @id
+      teamId Int?
+      team   Team? @relation(fields: [teamId], references: [id], onDelete: SetNull)
+    }
+    model Desk {
+      id   Int    @id
+      logs Slip[]
+      @@allow(read, logs.none(n > 3))
+    }
+    model Slip {
+      id     Int   @id
+      deskId Int?
+      desk   Desk? @relation(fields: [deskId], references: [id], onDelete: SetNull)
+      n      Int   @default(0)
+    }
+    model Box {
+      id        Int       @id
+      deletedAt DateTime?
+      docs      Doc[]
+      @@softDelete(cascade)
+      @@allow(all, true)
+      @@deny(read, docs.some(n > 3))
+    }
+    model Doc {
+      id        Int       @id
+      deletedAt DateTime?
+      boxId     Int
+      box       Box       @relation(fields: [boxId], references: [id])
+      n         Int       @default(0)
+      @@softDelete
+    }
+    model Shelf {
+      id    Int    @id
+      books Book[]
+      @@allow(read, books.some(n > 0))
+    }
+    model Book {
+      id      Int   @id
+      shelfId Int
+      shelf   Shelf @relation(fields: [shelfId], references: [id])
+      n       Int   @default(0)
+    }
+  `
+
+  test('a cascade, a SetNull and a soft cascade over counted children are true', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: TAKEN })
+    expect(db.$removalMovesRead('team')).toBe(true)
+    expect(db.$removalMovesRead('desk')).toBe(true)
+    expect(db.$removalMovesRead('box')).toBe(true)
+  })
+
+  test('children a removal leaves, a parent a rule reads, and a rule that counts nothing are false', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: TAKEN })
+    // Restrict: the delete is refused while a book names the shelf.
+    expect(db.$removalMovesRead('shelf')).toBe(false)
+    // The rule reads the parent, which removing the child does not write.
+    expect(db.$removalMovesRead('member')).toBe(false)
+    // Detached by the removal, and read by no rule.
+    expect(db.$removalMovesRead('log')).toBe(false)
+    expect(db.$removalMovesRead('doc')).toBe(false)
+  })
+
+  test('every flavor answers alike, and an unknown accessor answers false', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: TAKEN })
+    expect(db.asSystem().$removalMovesRead('team')).toBe(true)
+    expect(db.$setAuth({ id: 1 }).$removalMovesRead('team')).toBe(true)
+    expect(db.$removalMovesRead('nope')).toBe(false)
+  })
+})

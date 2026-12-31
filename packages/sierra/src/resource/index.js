@@ -160,7 +160,7 @@ export function getClient() {
 // expected to fetch /auth/login itself and hand the token over — and logout()
 // never told the server, so the session row stayed valid until it expired.
 // `signIn` / `signOut` in ./session.js do the whole thing. What the client
-// cannot know is kept here, and hangs off the client's own token change:
+// cannot know is kept here, and hangs off the client's `identity` event:
 
 /** A payload prefetched as somebody else must not be served to whoever is here
  *  now — in either direction (`FJS-041`). */
@@ -455,13 +455,9 @@ export function initJunction(config) {
     })
   }
 
-  client.on('token', _identityChanged)
-  // A support episode keeps the token and changes who it resolves to, so
-  // 'token' never fires: without these the subject's screen renders the
-  // operator's rows, and the other way back (`FJS-2808`). `endSupport` emits
-  // with `ended: false` when no episode was running, which changed nobody.
-  client.on('support:started', _identityChanged)
-  client.on('support:ended', res => { if (res?.ended) _identityChanged() })
+  // `identity` and not `token`: a cookie sign-in, a support episode and a
+  // workspace switch change who is asking with no token moving (`FJS-D2662`).
+  client.on('identity', _identityChanged)
 
   // Ask the server who this caller is — and resolve `ready` either way, which
   // is what the navigation guard below waits on.
@@ -609,8 +605,13 @@ export function connectApp({ url, apiPrefix, authPrefix, schema, user = null } =
     token:      _client.token,
     cookieAuth: _cookieAuth,
   })
-  const follow = (token) => client.setToken(token)
-  _client.on('token', follow)
+  // Every change of the page's caller, not only of its token: this client holds
+  // its own rows, and a cookie sign-out would leave them for the next person.
+  const follow = () => {
+    if (_client.token !== client.token) client.setToken(_client.token)
+    else client._principalChanged()
+  }
+  _client.on('identity', follow)
   if (client.hasCredential) client.connect?.()
 
   const registry = createSchemaRegistry()
@@ -619,7 +620,7 @@ export function connectApp({ url, apiPrefix, authPrefix, schema, user = null } =
   return {
     client, registry, user,
     close() {
-      _client?.off?.('token', follow)
+      _client?.off?.('identity', follow)
       client.disconnect?.()
     },
   }

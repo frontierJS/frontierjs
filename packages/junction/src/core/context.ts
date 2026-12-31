@@ -46,9 +46,9 @@ export interface HeldEffect {
 
 /**
  * What the core calls through `app.outbox`. The slot is the outbox battery's
- * and stays empty until that module loads (`FJS-D643`), so the two places that
- * reach it — this verb and the commit kick in `callService` — ask for exactly
- * this much and no more.
+ * and stays empty until that module loads (`FJS-D643`), so what reaches it
+ * — this verb, and the kick the battery queues after the commit — asks for
+ * exactly this much and no more.
  */
 export interface OutboxRelay {
   enqueue(ctx: ServiceContext, job: EnqueueRef, data: unknown, opts?: EnqueueOptions): Promise<string>
@@ -343,9 +343,6 @@ interface CallSlots {
   cleanups:    Array<() => void>
   // what ctx.afterCommit() queued; drained once, on success
   afterCommit: Array<() => void | Promise<void>>
-  // outbox rows this call wrote, only to say whether kicking the relay is worth
-  // it — the rows are committed and the sweep would find them anyway
-  outbox:      string[]
   // a streaming method's frame, to the wire that called it; answering false
   // says the caller left. Absent, the frames are drained and only the last
   // answers (FJS-D853)
@@ -359,7 +356,7 @@ export function callSlots(ctx: object): CallSlots {
   const held = ctx as Record<symbol, CallSlots | undefined>
   let slots = held[SLOTS]
   if (!slots) {
-    slots = { cleanups: [], afterCommit: [], outbox: [] }
+    slots = { cleanups: [], afterCommit: [] }
     Object.defineProperty(ctx, SLOTS, { value: slots, enumerable: false, configurable: true })
   }
   return slots

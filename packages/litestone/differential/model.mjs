@@ -547,19 +547,16 @@ export class Model {
     const openBorn = born != null && this.parentVisible(w, born, as)
     w[m].push(row)
     const seen = m === 'doc' ? w.box.find(x => x.id === row.boxId) : null
-    // A create rule that refuses while the parent is hidden is graded again once the row has landed and may have opened it.
     if (!admitted && m === 'doc' && this.readsParent('create')) {
       admitted = this.admitRaw(m, 'create', row, as, w, true)
-      // The docs give the second look to a parent the row opened. One readable all along, whose own rule
+      // The docs say the row is not counted for a parent it opened. One readable all along, whose own rule
       // now counts the new row among its children, is not said either way.
       if (admitted && as !== 'sys' && parent != null && this.parentVisible(start, parent, as) && seen && this.parentVisible(w, seen, as))
         throw new Skip('a create rule that holds only once the parent counts the row being created')
     }
-    // FJS-5159: answers as missing, then graded again, is all the docs say of a parent the row opens.
-    // Litestone reads that parent as it stood before the row, which neither look does.
-    if (as !== 'sys' && parent != null && seen != null && this.readsParent('create') && !this.parentVisible(start, parent, as) && this.parentVisible(w, seen, as)
-      && admitted !== this.admitRaw(m, 'create', row, as, start))
-      throw new Skip('a create rule whose verdict on the parent its row opens turns on how that parent is read')
+    // A parent the row itself opens is read as it stood before the row, so the row is never counted toward its own admission.
+    if (as !== 'sys' && parent != null && seen != null && this.readsParent('create') && !this.parentVisible(start, parent, as) && this.parentVisible(w, seen, as))
+      admitted = this.admitRaw(m, 'create', row, as, start)
     if (!admitted) { this.hit(`${m}.create`, m, row); errs.unshift({ name: 'AccessDeniedError' }) }
     if (m === 'doc') {
       w.touched.add(row.boxId)

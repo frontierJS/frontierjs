@@ -11,12 +11,16 @@
 // It owns the chaos (FJS-D890): `/_sink/arm` takes `{ lost }` for a request
 // that is applied and never answered, `{ rateLimit: { retryAfter } }` for one
 // 429, `{ overloaded }` for one 529, `{ failNext }` for one 500 and
-// `{ dieMidStream }` to close the socket after the first delta, `{ chop }` to
+// `{ dieMidStream }` to close the socket after the first delta, `{ errorMidStream }`
+// for the vendor's `error` event after the answer began, `{ badInput }` for a
+// streamed tool input that is not JSON, `{ chop }` to
 // send the next stream as two reads cut mid-frame. `rateLimit`
 // takes `times` (default 1) and may omit `retryAfter`; `{ reply }` is 'refusal',
 // 'max_tokens', 'prose' or 'pause' for the next answer only; `{ toolUse: { name,
 // input } }` answers the next request with that call, whatever tools it offers,
-// so a host can be driven to call a tool it was never offered. A request carrying
+// so a host can be driven to call a tool it was never offered; `{ turns: [{ text?,
+// toolUse?: [{ name, input }] }] }` answers that many requests in order, so a host's
+// own tools can be driven through a whole run. A request carrying
 // `output_config.format` is answered with JSON built from its schema, and is
 // refused 400 where the real API refuses the schema (an open object, a bound).
 //
@@ -139,7 +143,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   const KEY       = opts.key ?? 'sk-ant-dev'
   const FORBIDDEN = opts.forbiddenKey ?? 'sk-ant-forbidden'
   const seen: { method: string; path: string; headers: Record<string, string>; body: string; at: number }[] = []
-  const sink = createSink({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown }, noSummary: null as null | 'tool' | 'refusal' }, {
+  const sink = createSink({ lost: false, rateLimit: null as null | { retryAfter?: number; times?: number }, overloaded: false, failNext: false, dieMidStream: false, chop: false, reply: null as null | 'refusal' | 'max_tokens' | 'prose' | 'pause', toolUse: null as null | { name: string; input?: unknown }, errorMidStream: false, badInput: false, turns: null as null | { text?: string; toolUse?: { name: string; input?: unknown }[] }[], noSummary: null as null | 'tool' | 'refusal' }, {
     seen:  () => ({ requests: seen }),
     reset: () => { seen.length = 0 },
   })
@@ -176,6 +180,14 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   function answer(req: MessagesRequest): { content: AssistantBlock[]; stop_reason: MessagesResponse['stop_reason']; stop_details?: MessagesResponse['stop_details']; model?: string } {
     const mode = armed.reply; armed.reply = null
     const scripted = armed.toolUse; armed.toolUse = null
+    if (armed.turns?.length) {
+      const [turn, ...rest] = armed.turns; armed.turns = rest
+      const calls = turn.toolUse ?? []
+      return { stop_reason: calls.length ? 'tool_use' : 'end_turn', content: [
+        ...(turn.text ? [{ type: 'text' as const, text: turn.text }] : []),
+        ...calls.map(c => ({ type: 'tool_use' as const, id: id('toolu'), name: c.name, input: (c.input ?? {}) as Record<string, unknown> })),
+      ] }
+    }
     if (scripted) return { stop_reason: 'tool_use', content: [
       { type: 'tool_use', id: id('toolu'), name: scripted.name, input: (scripted.input ?? {}) as Record<string, unknown> },
     ] }
@@ -216,11 +228,23 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
   function usageFor(req: MessagesRequest, out: string): Usage {
     const marked = cacheable(req)
     let created = 0, read = 0
+    if (req.cache_control) {
+      // The mark on the request: everything up to the last message is written, and the longest prefix an earlier request wrote is read.
+      const prefix = (n: number) => ({ ...req, messages: req.messages.slice(0, n) })
+      const key    = (n: number) => boundTo(prefix(n), n)
+      const hit    = req.messages.findLastIndex((_, i) => cache.has(key(i + 1))) + 1
+      const whole  = tokens(promptText(req))
+      read    = hit ? tokens(promptText(prefix(hit))) : 0
+      created = whole - read
+      cache.add(key(req.messages.length))
+      return { input_tokens: 0, output_tokens: tokens(out), cache_creation_input_tokens: created, cache_read_input_tokens: read }
+    }
     for (const m of marked) { if (cache.has(m)) read += tokens(m); else { cache.add(m); created += tokens(m) } }
     return { input_tokens: tokens(promptText(req)) - created - read, output_tokens: tokens(out), cache_creation_input_tokens: created, cache_read_input_tokens: read }
   }
 
   function streamOf(message: MessagesResponse, die: boolean, chop: boolean): Response {
+    const { errorMidStream, badInput } = armed; armed.errorMidStream = armed.badInput = false
     const events: StreamEvent[] = [{ type: 'message_start', message: { ...message, content: [], stop_reason: null, usage: { ...message.usage, output_tokens: 1 } } }, { type: 'ping' }]
     message.content.forEach((block, index) => {
       if (block.type === 'text') {
@@ -232,7 +256,7 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
         events.push({ type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: block.signature } })
       } else if (block.type === 'tool_use' || block.type === 'server_tool_use') {
         events.push({ type: 'content_block_start', index, content_block: { ...block, input: {} } })
-        const whole = JSON.stringify(block.input)
+        const whole = JSON.stringify(block.input).slice(0, badInput ? -1 : undefined)
         for (let i = 0; i < whole.length; i += 7) events.push({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: whole.slice(i, i + 7) } })
       } else if (block.type === 'compaction') {
         events.push({ type: 'content_block_start', index, content_block: { type: 'compaction', content: null } })
@@ -240,8 +264,11 @@ export function startAnthropicSink(opts: AnthropicSinkOptions = {}) {
       } else events.push({ type: 'content_block_start', index, content_block: block })
       events.push({ type: 'content_block_stop', index })
     })
-    events.push({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: message.usage.output_tokens, ...(message.usage.iterations ? { iterations: message.usage.iterations } : {}) } })
+    events.push({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null, ...(message.stop_details ? { stop_details: message.stop_details } : {}) }, usage: { output_tokens: message.usage.output_tokens, ...(message.usage.iterations ? { iterations: message.usage.iterations } : {}) } })
     events.push({ type: 'message_stop' })
+
+    // The vendor's own error inside a 2xx, after the answer began.
+    if (errorMidStream) events.splice(3, Infinity, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })
 
     const enc = new TextEncoder()
     const frame = (ev: StreamEvent) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`

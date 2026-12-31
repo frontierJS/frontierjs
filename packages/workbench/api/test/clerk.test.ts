@@ -14,6 +14,7 @@ import { clerkDir } from '../src/core/env.ts'
 import { checkUrl, extract, MIN_KEPT_SHARE, slugOf, sourceText } from '../src/domain/clerk/fetch.ts'
 import { allowed, createIngest } from '../src/domain/clerk/ingest.ts'
 import { createChat } from '../src/domain/clerk/chat.ts'
+import { createSkills } from '../src/domain/clerk/skills.ts'
 import { createFolders } from '../src/domain/clerk/folders.ts'
 import { createActions, fit, localStamp, PROMPT_CHARS } from '../src/domain/clerk/actions.ts'
 import { openEntry, withOpenLine } from '../src/domain/clerk/ingest.ts'
@@ -430,8 +431,30 @@ const chatBin = join(mkdtempSync(join(tmpdir(), 'wb-clerk-chatbin-')), 'claude')
 writeFileSync(chatBin, String.raw`#!/usr/bin/env node
 const fs = require('fs')
 let input = ''
-process.stdin.on('data', d => input += d)
-process.stdin.on('end', () => {
+const live = process.argv.includes('--permission-prompt-tool')
+const waiting = new Map()
+if (!live) {
+  process.stdin.on('data', d => input += d)
+  process.stdin.on('end', () => run())
+} else require('readline').createInterface({ input: process.stdin }).on('line', line => {
+  const m = JSON.parse(line)
+  const say = o => process.stdout.write(JSON.stringify(o) + '\n')
+  if (m.type === 'control_request') return say({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+  if (m.type === 'control_response') return waiting.get(m.response.request_id)(m.response.response)
+  input = m.message.content.map(b => b.text).join('')
+  run()
+})
+// Each of FAKE_COMMANDS is put to the host in turn, and what it answered is logged.
+async function prompts (out) {
+  for (const [n, command] of JSON.parse(process.env.FAKE_COMMANDS || '[]').entries()) {
+    const answer = await new Promise(done => {
+      waiting.set('p' + n, done)
+      out({ type: 'control_request', request_id: 'p' + n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command }, tool_use_id: 't' + n } })
+    })
+    fs.appendFileSync(process.env.FAKE_ANSWERS, JSON.stringify({ command, behavior: answer.behavior, message: answer.message }) + '\n')
+  }
+}
+const run = () => {
   const argv = process.argv.slice(2)
   fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, cwd: process.cwd(), input }) + '\n')
   const edit = (argv[argv.indexOf('--tools') + 1] || '').includes('Edit')
@@ -453,8 +476,8 @@ process.stdin.on('end', () => {
   fs.writeFileSync(kept + sid + '.jsonl', input)
   out({ type: 'system', subtype: 'init', session_id: sid })
   if (!edit) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Keys are in ' } } })
-  setTimeout(finish, Number(process.env.FAKE_SLEEP || 0))
-})
+  setTimeout(() => prompts(out).then(finish), Number(process.env.FAKE_SLEEP || 0))
+}
 `)
 chmodSync(chatBin, 0o755)
 
@@ -569,7 +592,7 @@ describe('searching the computer', () => {
     expect(deny).toContain('Read(//**/.*)')
     expect(deny).toContain('Read(//**/.*/**)')
     expect(two.argv).not.toContain('--disallowedTools')
-    expect(two.argv).toContain('Bash(basecamp:*)')
+    expect(two.argv).toContain('--permission-prompt-tool')
     // What the search read never reaches a run with Basecamp: only the words of the chat do.
     expect(resumeOf(two.argv)).toBeNull()
     expect(two.input).toContain('Owner: find the lease')
@@ -582,7 +605,7 @@ describe('searching the computer', () => {
 })
 
 describe('the chat', () => {
-  test('a question starts a run in the repo that cannot edit it and can run Basecamp; a follow-up resumes the session the answer ended in', async () => {
+  test('a question starts a run in the repo that cannot edit it and allows no program by rule; a follow-up resumes the session the answer ended in', async () => {
     const repo = scratchRepo(), file = chatLog(), log = join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
     const c = chatOver(repo, file, log)
     expect((await c.ask('where are the keys?') as any).running).toBe(true)
@@ -596,9 +619,9 @@ describe('the chat', () => {
     expect(resumeOf(one.argv)).toBeNull()
     expect(one.argv[one.argv.indexOf('--tools') + 1]).toBe('Read,Grep,Glob,Bash')
     expect(one.argv.some(a => a.includes('Edit'))).toBe(false)
-    expect(one.argv).toContain('Bash(basecamp:*)')
-    expect(one.argv).toContain('Bash(rg:*)')
-    expect(two.argv).toContain('Bash(basecamp:*)')
+    expect(one.argv).not.toContain('--allowedTools')
+    expect(one.argv[one.argv.indexOf('--permission-mode') + 1]).toBe('default')
+    expect(one.argv[one.argv.indexOf('--setting-sources') + 1]).toBe('')
     expect(one.input).toContain('index.md first')
     const sessionOne = readFileSync(file, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).find(r => r.type === 'end').session
     expect(sessionOne).toMatch(/^[0-9a-f-]{36}$/)
@@ -1286,5 +1309,107 @@ describe('reminders and the recap', () => {
     const { items } = JSON.parse(/<data>\n(.*)\n<\/data>/.exec(lastPrompt())![1])
     expect(items.find((i: any) => i.title === 'Mine late')).toMatchObject({ yours: true, overdue: true })
     expect(items.find((i: any) => i.title === 'Theirs')).toMatchObject({ yours: false, overdue: false })
+  })
+})
+
+describe('a command in the chat', () => {
+  const given = (mode: 'read' | 'ask' | 'free') => [{ name: 'tpm', description: 'TPM', mode, dir: '/skills/tpm', file: '/skills/tpm/SKILL.md' }]
+  const setup = (mode: 'read' | 'ask' | 'free', commands: string[], extra: { askMs?: number, limitMs?: number } = {}) => {
+    const fresh = () => join(mkdtempSync(join(tmpdir(), 'wb-clerk-argv-')), 'argv.ndjson')
+    const repo = scratchRepo(), file = chatLog(), log = fresh(), said = fresh()
+    const options = {
+      root: () => repo, bin: () => chatBin, file: () => file, basecamp: () => 'basecamp', skills: () => given(mode), ...extra,
+      environ: () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeDir, FAKE_LOG: log, FAKE_ANSWERS: said, FAKE_COMMANDS: JSON.stringify(commands) }),
+    }
+    const answers = () => existsSync(said) ? readFileSync(said, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []
+    return { c: createChat(options), again: () => createChat(options), log, answers }
+  }
+  const carded = async (c: ReturnType<typeof createChat>) => {
+    for (let i = 0; i < 200; i++) {
+      const card = c.status().turns.at(-1)?.ask
+      if (card) return card
+      await new Promise(r => setTimeout(r, 25))
+    }
+    throw new Error('no card came up')
+  }
+  const long = `tpm todos note 1 --body "${'x'.repeat(900)}"`
+
+  test('a read runs with no card; a change waits, whole, and the answer is kept with the turn', async () => {
+    const { c, again, log, answers } = setup('ask', ['tpm projects list', long, 'tpm todos done 2'])
+    await c.ask('tick it')
+    const card = await carded(c)
+    expect(card).toMatchObject({ command: long, skill: 'tpm' })
+    expect(c.answerAsk('nope', 'allow')).toHaveProperty('refused')
+    expect(c.answerAsk(card.request, 'always')).toHaveProperty('refused')
+    c.answerAsk(card.request, 'allow')
+    c.answerAsk((await carded(c)).request, 'deny')
+    const done = await answered(c, 1)
+    expect(done.turns[0].state).toBe('done')
+    expect(answers().map(a => a.behavior)).toEqual(['allow', 'allow', 'deny'])
+    const changes = [{ command: long, outcome: 'allowed' }, { command: 'tpm todos done 2', outcome: 'denied' }]
+    expect(done.turns[0].changes).toEqual(changes as any)
+    expect(again().status().turns[0].changes).toEqual(changes as any)
+    const [run] = runsOf(log)
+    expect(run.argv).toContain('/skills/tpm')
+    expect(run.input).toContain('Read `/skills/tpm/SKILL.md` first')
+  })
+
+  test('Read only refuses with no card, and Don\'t ask runs and records it', async () => {
+    const read = setup('read', ['tpm todos done 2'])
+    await read.c.ask('tick it')
+    expect((await answered(read.c, 1)).turns[0].changes).toEqual([])
+    expect(read.answers()[0]).toMatchObject({ behavior: 'deny', message: expect.stringContaining('Read only') })
+    const free = setup('free', ['tpm todos done 2'])
+    await free.c.ask('tick it')
+    expect((await answered(free.c, 1)).turns[0].changes).toEqual([{ command: 'tpm todos done 2', outcome: 'ran' }])
+  })
+
+  test('the time limit stands still while a card waits, and an unanswered card is denied', async () => {
+    const { c, answers } = setup('ask', ['tpm todos done 2'], { limitMs: 1500, askMs: 2500 })
+    await c.ask('tick it')
+    await carded(c)
+    await new Promise(r => setTimeout(r, 2000))
+    expect(c.status().running).toBe(true)
+    const done = await answered(c, 1)
+    expect(done.turns[0]).toMatchObject({ state: 'done', changes: [{ command: 'tpm todos done 2', outcome: 'denied' }] })
+    expect(answers()[0].message).toContain('30 minutes')
+  }, 15000)
+
+  test('New chat stops a run with a card up and clears it', async () => {
+    const { c, again } = setup('ask', ['tpm todos done 2'])
+    await c.ask('tick it')
+    await carded(c)
+    c.reset()
+    expect(c.status()).toMatchObject({ running: false, turns: [] })
+    await new Promise(r => setTimeout(r, 500))
+    const past = again()
+    past.open(past.list().chats[0].id)
+    expect(past.status().turns[0]).toMatchObject({ state: 'failed', ask: null, changes: [{ outcome: 'denied' }] })
+  })
+})
+
+describe('the skills the chat may use', () => {
+  const setup = () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'wb-clerk-skills-')))
+    const put = (name: string, front: string) => { mkdirSync(join(home, name), { recursive: true }); writeFileSync(join(home, name, 'SKILL.md'), `---\n${front}\n---\n`) }
+    put('.claude/skills/tpm', 'name: tpm\ndescription: The TPM app.')
+    put('.claude/skills/daily-check', 'name: daily-check\ndescription: >\n  Run the\n  daily check.')
+    put('.claude/skills/.trash', 'description: gone')
+    put('elsewhere/basecamp', 'description: "Basecamp."')
+    symlinkSync(join(home, 'elsewhere/basecamp'), join(home, '.claude/skills/basecamp'))
+    return { home, s: createSkills({ home: () => home, file: () => join(home, 'skills.json') }) }
+  }
+
+  test('programs ask until told otherwise, the rest are off, and a link is followed', () => {
+    const { home, s } = setup()
+    expect(s.list().skills.map(x => [x.name, x.mode, x.description])).toEqual([['basecamp', 'ask', 'Basecamp.'], ['tpm', 'ask', 'The TPM app.'], ['daily-check', 'off', 'Run the daily check.']])
+    expect(s.enabled()[0].dir).toBe(join(home, 'elsewhere/basecamp'))
+    expect(s.set('daily-check', 'free')).toHaveProperty('refused')
+    expect(s.set('.trash', 'ask')).toHaveProperty('refused')
+    s.set('daily-check', 'ask')
+    s.set('tpm', 'off')
+    expect(s.enabled().map(x => x.name)).toEqual(['basecamp', 'daily-check'])
+    rmSync(join(home, '.claude/skills/daily-check'), { recursive: true })
+    expect(s.enabled().map(x => x.name)).toEqual(['basecamp'])
   })
 })

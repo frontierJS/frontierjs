@@ -206,7 +206,12 @@ export function createScheduler(opts: SchedulerOptions = {}) {
       stop()   { removeJob(id) },
       start()  { const job = jobs.get(id); if (job) job.running = true  },
       pause()  { const job = jobs.get(id); if (job && !job.paused) { job.paused = true;  stats.paused++; stats.running-- } },
-      resume() { const job = jobs.get(id); if (job &&  job.paused) { job.paused = false; stats.paused--; stats.running++ } },
+      resume() {
+        const job = jobs.get(id)
+        if (!job?.paused) return
+        job.paused = false; stats.paused--; stats.running++
+        if (job.due) job.execute()
+      },
     }
   }
 
@@ -307,6 +312,9 @@ export function createScheduler(opts: SchedulerOptions = {}) {
         timer:   null,
         ms,
         async execute() {
+          // Its time came while it was paused: resume() runs it.
+          if (job.paused) { job.due = true; return }
+          job.due = false
           stats.executions++
           try { await fn() } catch (err) { stats.errors++; console.error(`[Scheduler] Error in once "${id}":`, err) }
           removeJob(id)
@@ -380,6 +388,8 @@ interface ScheduledJob {
   fn:        JobFn
   running:   boolean
   paused:    boolean
+  /** A `once` whose delay elapsed while it was paused. */
+  due?:       boolean
   timer:     ReturnType<typeof setInterval> | ReturnType<typeof setTimeout> | null
   cronMatch?: (date: Date) => boolean
   /** The interval, or a `once` job's delay. */

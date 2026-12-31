@@ -191,6 +191,13 @@ and not here. Read the section for a path before changing code under it.
   subscribed browser, and a filter is made of the caller's own values. The
   browser tether reloads on it and the `*` catch-all skips the name, or the count
   object lands in the tether as a row.
+  **A removal the rule cannot be asked of is a `changed` too** (`FJS-D2655`). A
+  hard delete leaves no stored row, and a writer who is not handed a column the
+  read rule reads leaves no whole copy, so nobody can be graded for `removed`.
+  Sent to nobody, a reader holding the row kept it; so it goes out as a count of
+  one, `operation: 'remove'`, graded by the gate, and names no key. A removal
+  that takes the children its read rule counts (`db.$removalMovesRead`) is the
+  same case by another road, and is told the same way (`FJS-5154`).
 
 ## `src/transport/http.ts` · `router.ts` · `body.ts` · `static.ts` · `middleware.ts` · `bridge.ts` — HTTP
 

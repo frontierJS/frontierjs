@@ -1,8 +1,10 @@
 // server/ask-prompt.ts — the words an ask says to Claude.
 //
-// `CONTENT_RULES` and `contentPrompt` are also in `packages/cli/core/edit-prompt.js`,
-// which basecamp's own ask still imports; `test/server/ask-prompt.test.ts`
-// compares the two, so a change to one alone fails.
+// Basecamp's own ask still says the words in `packages/cli/core/edit-prompt.js`,
+// for Claude Code's tools, until it moves here (`IDEAS/ask-on-the-api.md` 3.2).
+//
+// A change here has no test of its quality: `IDEAS/ask-on-the-api.md` 2.5 is the
+// asks to run by hand.
 //
 // `COMPONENT_RULES` is said only by an app that opens components (`editable.ts`):
 // the shared rules' "words" and "markdown" are not the whole of what a run may
@@ -13,7 +15,7 @@ import { posix } from 'node:path'
 /** A site owner's ask: the rules the run is held to in words; the grade holds it to them in fact. */
 export const CONTENT_RULES = [
   'I own this website and asked for a change to its words. Its content is the markdown under content/: each file is a page, a block of a page or an item of a collection, with its front matter between the --- lines and its prose after them.',
-  'Make the change with the Edit tool. Use Write only to add a new file beside ones like it, such as a new item in a collection. You may change files under content/ and nowhere else.',
+  'Make the change with the text editor tool\'s str_replace. Use its create only to add a new file beside ones like it, such as a new item in a collection. You may change files under content/ and nowhere else.',
   'Where I asked for something everywhere, look through every file before deciding there are no more. Make the smallest change that does what I asked, in the style of the file you are in.',
   'Reply in two or three short lines a person who does not code can read: what you changed, and on which pages.',
 ].join('\n\n')
@@ -54,10 +56,13 @@ export const formRules = (guide: string): string =>
 export const isFormAsk = (kit: { package: string, guide: string }, request: string, shown: readonly string[] = []): boolean =>
   /\b(?:forms?|calculators?)\b/i.test(request) || shown.some((text) => text.includes(`${kit.package}/${posix.dirname(kit.guide)}/`))
 
+/** The model an ask runs on (`FJS-D2656`). */
+export const ASK_MODEL = 'claude-opus-5-6'
+
 /** The effort an ask about a form runs at: it writes a component, not a sentence. */
 export const ASK_EFFORT_FORM = 'high'
 
-/** The effort a content ask runs at: the cli's `editEffort('text')`, a words-only change. */
+/** The effort a content ask runs at: a words-only change. */
 export const ASK_EFFORT_TEXT = 'low'
 
 export interface PromptPage {

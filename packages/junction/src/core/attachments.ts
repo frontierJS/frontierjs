@@ -133,9 +133,9 @@ export function checkAttachment(
   const absent:   AttachmentKeyProblem[] = []
 
   for (const [key, field] of entries) {
-    // A key with a default is satisfied whether or not anybody bound it, so it
-    // says nothing about whether the service is bound here.
-    const isSignal = field.default === undefined
+    // A key with a default, or one the app may leave out, says nothing about
+    // whether the service is bound here.
+    const isSignal = field.default === undefined && field.required !== false
     if (isSignal) signals.push(key)
 
     const r = checkEnvKey(key, field, env)

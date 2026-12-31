@@ -16,16 +16,16 @@ holds.
 
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Naming & vocabulary | 1 | 0 | 0 | 169 | 2 | 172 |
-| Access control | 34 | 0 | 2 | 269 | 0 | 305 |
+| Naming & vocabulary | 1 | 0 | 0 | 170 | 2 | 173 |
+| Access control | 34 | 0 | 2 | 271 | 0 | 307 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 231 | 0 | 231 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 4 | 0 | 0 | 496 | 1 | 501 |
+| API design (Junction) | 4 | 0 | 0 | 504 | 1 | 509 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 20 | 0 | 2 | 550 | 3 | 575 |
-| Dependencies & the ecosystem | 24 | 0 | 9 | 202 | 1 | 236 |
-| **All** | 93 | 0 | 14 | 2314 | 8 | 2429 |
+| Repo conventions | 20 | 0 | 2 | 552 | 3 | 577 |
+| Dependencies & the ecosystem | 24 | 0 | 9 | 206 | 1 | 240 |
+| **All** | 93 | 0 | 14 | 2331 | 8 | 2446 |
 
 ## Naming & vocabulary
 
@@ -36,6 +36,7 @@ holds.
 
 **No line**
 
+- 2026-12-31: FJS-D2668
 - 2026-12-30: FJS-D2627
 - 2026-12-22: FJS-D2586 FJS-D2585 FJS-D2584 FJS-D2583
 - 2026-12-14: FJS-D2545 FJS-D2544 FJS-D2541
@@ -217,6 +218,7 @@ holds.
 
 **No line**
 
+- 2026-12-31: FJS-D2661 FJS-D2660
 - 2026-12-30: FJS-D2632 FJS-D2625
 - 2026-12-28: FJS-D2614
 - 2026-12-23: FJS-D2599
@@ -402,6 +404,7 @@ holds.
 
 **No line**
 
+- 2026-12-31: FJS-D2667 FJS-D2666 FJS-D2665 FJS-D2664 FJS-D2663 FJS-D2662 FJS-D2658 FJS-D2655
 - 2026-12-30: FJS-D2631 FJS-D2628 FJS-D2049
 - 2026-12-29: FJS-D2621 FJS-D2620 FJS-D2619 FJS-D2622 FJS-D2616 FJS-D2615
 - 2026-12-28: FJS-D2613 FJS-D2612
@@ -673,6 +676,7 @@ holds.
 
 **No line**
 
+- 2026-12-31: FJS-D2653 FJS-D2652
 - 2026-12-30: FJS-D2647 FJS-D2646 FJS-D2644 FJS-D2637 FJS-D2636 FJS-D2635 FJS-D2634 FJS-D2633
 - 2026-12-29: FJS-D2618
 - 2026-12-22: FJS-D2582 FJS-D2581 FJS-D2580 FJS-D2579 FJS-D2578 FJS-D2577 FJS-D2576 FJS-D2575 FJS-D2574
@@ -837,6 +841,7 @@ holds.
 
 **No line**
 
+- 2026-12-31: FJS-D2654 FJS-D2659 FJS-D2657 FJS-D2656
 - 2026-12-24: FJS-D2604
 - 2026-12-23: FJS-D2603 FJS-D2602 FJS-D2601 FJS-D2600 FJS-D2598 FJS-D2597
 - 2026-12-22: FJS-D2573 FJS-D2572 FJS-D2571

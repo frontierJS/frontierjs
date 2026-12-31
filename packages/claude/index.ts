@@ -38,7 +38,7 @@ export { contextFor, countContext }                        from './src/context.t
 export { claudeAuthStatus, claudeModels, readDoctor, readMcpList, runClaude } from './src/subcommands.ts'
 
 export type { Effort }                                                         from './src/limits.ts'
-export type { Agent, Answer, AskArgvOptions, AskProfile, Draw, SessionAgent, SessionArgvOptions, Work } from './src/argv.ts'
+export type { Agent, Answer, AskArgvOptions, AskProfile, Draw, Gated, SessionAgent, SessionArgvOptions, Work } from './src/argv.ts'
 export type { Image }                                                          from './src/images.ts'
 export type { ApiEvent, AskEvent, ContentPart, StreamLine, ToolInput }         from './src/events.ts'
 export type { ClaudeDoorOptions, ClaudeReply, Run }                            from './src/door.ts'

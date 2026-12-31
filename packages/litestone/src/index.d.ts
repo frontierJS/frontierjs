@@ -791,6 +791,13 @@ export interface LitestoneClient {
    */
   $readColumns(accessor: string): Record<string, string[]>
   /**
+   * Whether removing a row of this model also writes rows its own read verdict
+   * counts: children a `.some()` or an aggregate reads that the removal
+   * cascades into, detaches or soft-removes. Who could read such a row cannot
+   * be asked of `$readAs` once it is gone. An unknown accessor answers `false`.
+   */
+  $removalMovesRead(accessor: string): boolean
+  /**
    * The model names a stored value on this model is computed off — each
    * `@from`'s and each `@stale` source's. A write to one moves a value or a
    * mark on a row the write never touched, so a holder of that row must ask
