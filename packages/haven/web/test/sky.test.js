@@ -459,10 +459,12 @@ test('the stage redraws on the fall while it falls, and on the edge of a spell w
 })
 
 test('the real square in the rain: the terminal draws drops on the blank cells and every other glyph as it was', async () => {
+  setSystemTime(new Date(NOON))   // at night a drop may cross the moon, which is no blank cell
   const clear = await mountScene('Square')
   process.env.HAVEN_WEATHER = 'rain'
   const wet = await mountScene('Square')
   process.env.HAVEN_WEATHER = 'clear'
+  setSystemTime()
   const v = clear.stage.view
   const moving = (x, y) => clear.stage.cycles(v.x + x, v.y + y) || clear.stage.pacers.some((p) => p.y === v.y + y)
   let drops = 0, puddles = 0
