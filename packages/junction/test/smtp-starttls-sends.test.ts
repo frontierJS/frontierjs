@@ -49,7 +49,8 @@ async function fakeServer(implicit: boolean) {
           s.write('220 go\r\n')
           const t = new tls.TLSSocket(s, { isServer: true, key, cert })
           t.on('error', () => {})
-          return talk(t, true)
+          talk(t, true)
+          return
         }
         if (verb === 'DATA') inData = true
         if (verb === 'EHLO') s.write(encrypted ? '250-fake\r\n250 AUTH PLAIN\r\n' : '250-fake\r\n250 STARTTLS\r\n')

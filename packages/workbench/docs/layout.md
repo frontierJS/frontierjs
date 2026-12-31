@@ -51,7 +51,7 @@ The file-by-file map. `CLAUDE.md` keeps the owners and the traps. Paths under
 | `web/src/lib/{nav,session}.js` | the nav table; who is signed in |
 | `desktop/` | the Tauri shell around `web/` (`wraps: 'web'`, `api` 5501): `config/desktop.config.js`, `deploy/build.mjs`, `shell/` (crate `workbench-desktop`, window `Workbench`, icon from `brand/assets/icons/`; one instance, `--go <path>` from a second launch in `src/go.rs`; on Linux `src/keeper.rs` is the shell's parent and kills a WebKit helper that outlives it), `test/verify.mjs` + `probe.js` (sign in at the door, scan a fake `~/code`, then a stopped web process and a signaled shell) |
 | `config/api-origin.js` | turns `FRONTIER_PORT_BE` into the build's `FRONTIER_PUBLIC_API_URL`, read by `desktop.config.js` |
-| `api/src/core/agents.ts` | what `POST /mcp` offers, and the Host, Origin and bearer guard over its routes |
+| `api/src/plugins/agents.ts` | what `POST /mcp` offers, and the Host, Origin and bearer guard over its routes |
 | `api/scripts/cli-key.ts` | `bun run cli:key`: a year-long session on stdout for `workbench login` |
 | `cli/` | the `workbench` program: `src/routes/chat/`, `src/lib/chat.js`, `SKILL.md`; `dist/` is not committed |
 | `app.snapshot.md` | `junction app --app api/src/app.ts`; read by `web/config/api-paths.js` |

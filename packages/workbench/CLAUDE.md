@@ -51,7 +51,7 @@ slot. `api/index.ts` states 5501; `web/config/vite.config.js` states 5508 with
 
 ## The command line
 
-`cli/` is `workbench` (`bun run cli`, `build:cli`): `chat people|rooms|read|search|send`, hand-written routes over `POST /mcp` (`FJS-D2653`). `api/src/core/agents.ts` names every tool `/mcp` offers and puts its routes behind the door's Host and Origin refusals and a bearer. The key is `bun run --silent cli:key | workbench login --api-key -`: a year-long door session, which opens the whole API and not `/mcp` alone. A route whose derived twin would send unplanned (`chat post`, `chat openDirect`) is overridden with a refusal. `cli/SKILL.md` is the agent's skill. `verify:chat` drives it on the sink.
+`cli/` is `workbench` (`bun run cli`, `build:cli`): `chat people|rooms|read|search|send`, hand-written routes over `POST /mcp` (`FJS-D2653`). `api/src/plugins/agents.ts` names every tool `/mcp` offers and puts its routes behind the door's Host and Origin refusals and a bearer. The key is `bun run --silent cli:key | workbench login --api-key -`: a year-long door session, which opens the whole API and not `/mcp` alone. A route whose derived twin would send unplanned (`chat post`, `chat openDirect`) is overridden with a refusal. `cli/SKILL.md` is the agent's skill. `verify:chat` drives it on the sink.
 
 ## Traps
 

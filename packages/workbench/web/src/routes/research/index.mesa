@@ -361,7 +361,7 @@ title: Research
                 <Badge tone={view.searching === t.id ? 'info' : TOPIC[t.state].tone}>{view.searching === t.id ? 'searching now' : TOPIC[t.state].label}</Badge>
                 <strong class="wrap">{t.name}</strong>
               </div>
-              <span class="text-sm text-muted">{t.searchedAt ? `searched ${ago(t.searchedAt)}` : 'never searched'} · {t.kept} kept · {t.watches} {t.watches === 1 ? 'source' : 'sources'}</span>
+              <span class="text-sm text-muted">{t.searchedAt ? `searched ${ago(t.searchedAt)}` : 'never searched'} · {t.kept} kept · {t.watches === 1 ? '1 source' : `${t.watches} sources`}</span>
               {#if t.error && view.searching !== t.id}<span class="text-sm wrap">{t.error}</span>{/if}
               <div class="cluster">
                 <Button treatment="outlined" disabled={view.busy} loading={view.searching === t.id} onclick={() => apply(t.id, 'search', { topic: t.id })}>Search</Button>

@@ -17,7 +17,7 @@ import { createResearch, type ResearchOptions } from './domain/research/research
 import { workbenchTerminal }                  from './plugins/workbench-terminal.ts'
 import { loginRoute, logoutRoute, meRoute, LOGIN_PATH, LOGOUT_PATH, ME_PATH } from './login.ts'
 import { standing }                           from './principal.ts'
-import { offeredToAgents, behindTheDoor }   from './core/agents.ts'
+import { offeredToAgents, behindTheDoor }   from './plugins/agents.ts'
 import { resolvePush }                        from './push.ts'
 import { notificationChannelName, CHAT_CHANNELS } from './core/channels.ts'
 import { chatProvider }                   from './providers/chat/index.ts'
