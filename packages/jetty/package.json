@@ -88,7 +88,7 @@
     "@frontierjs/junction": "workspace:^",
     "@frontierjs/sierra": "workspace:^",
     "vite": "^8.4.6",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "peerDependenciesMeta": {
     "@frontierjs/mesa": {
@@ -117,7 +117,7 @@
     "fake-indexeddb": "^6.2.5",
     "happy-dom": "^21.0.4",
     "vite": "^8.4.6",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "publishConfig": {
     "access": "public"

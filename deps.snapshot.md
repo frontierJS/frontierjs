@@ -90,4 +90,4 @@ Never installed for a consumer.
 | `vscode-oniguruma` | `2.0.1` | vscode-frontierjs (dev) `^2.0.1` |
 | `vscode-textmate` | `9.3.2` | vscode-frontierjs (dev) `^9.3.2` |
 | `wrangler` | `4.171.0` | @frontierjs/website (dev) `^4.171.0` |
-| `ws` | `8.23.1` | @frontierjs/example (dev) `^8.23.0`<br>@frontierjs/jetty (dev) `^8.23.0`<br>@frontierjs/jetty (optional peer) `^8.23.0` |
+| `ws` | `8.23.4` | @frontierjs/example (dev) `^8.23.2`<br>@frontierjs/jetty (dev) `^8.23.2`<br>@frontierjs/jetty (optional peer) `^8.23.2` |

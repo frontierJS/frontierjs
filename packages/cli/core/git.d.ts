@@ -3,3 +3,7 @@ export function gitOut(root?: any, argv?: any, { input, timeout, maxBuffer }?: {
     timeout?: number;
     maxBuffer?: number;
 }): string;
+/** Can git commit here? A new machine has no name or email, and `git commit`
+ *  answers that with a dozen lines of its own. Asked of git rather than of
+ *  user.name, because GIT_AUTHOR_* and a guessed hostname count too. */
+export function hasGitIdentity(root?: any): boolean;

@@ -200,6 +200,7 @@ function _drain() {
     // Propagation is unaffected: a memo that survives is still recomputed and
     // still notifies its consumers, one pass later.
     let yielded = false
+    let waiting = Infinity   // depth of the derivations a yield left queued
     for (;;) {
       gen = ++_pendGen
       for (const node of _queue) node._pendGen = gen
@@ -227,7 +228,7 @@ function _drain() {
         for (const node of _queue) {
           if (!node._isDerived && !node._isUserEffect && _domDepth(node) < minDepth) { yielded = true; break }
         }
-        if (yielded) break
+        if (yielded) { waiting = minDepth; break }
       }
 
       // …and within that level, nothing whose owning block is itself waiting.
@@ -274,15 +275,20 @@ function _drain() {
     // settles it, so `_ownerPending` cannot see it yet. A child's {#if framed}
     // over a pushed `user` let a snippet inside it read `user.name` after
     // sign-out (`FJS-4090`).
+    //
+    // A derivation left queued by a yield holds from the start, for the same
+    // reason. It is already dirty, so waking it again says nothing: an
+    // {#if page.params.id} ran ahead of the {#key} around it, and a navigation
+    // mounted its page, tore it down and mounted it again.
     let deferred = null
-    let holdBelow = Infinity
+    let holdBelow = waiting
     for (let k = 0; k < pending.length; k++) {
       const node = pending[k]
       if (node._isUserEffect) continue
       if (_ownerPending(node, gen) || (depths && depths[k] > holdBelow)) { (deferred ??= []).push(node); continue }
       _derivedWoken = false
       _runNode(node)
-      if (_derivedWoken && holdBelow === Infinity) holdBelow = depths ? depths[k] : 0
+      if (_derivedWoken) holdBelow = Math.min(holdBelow, depths ? depths[k] : 0)
     }
     if (_halted) break
 

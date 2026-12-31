@@ -38,8 +38,6 @@ async function show(source) {
   }
 }
 
-const SVG = 'http://www.w3.org/2000/svg'
-
 describe('namespace of a component root', () => {
   it.each([
     '<foreignObject><p>x</p></foreignObject>',

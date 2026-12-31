@@ -1,8 +1,8 @@
 // Event modifiers, component props and spreads, snippets and the each blocks.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
-import { compileSource, scopeCSS } from '../src/compiler.js'
+import { compileSource } from '../src/compiler.js'
 import * as runtime from '../src/runtime.js'
 
 const { mount, flushSync } = runtime

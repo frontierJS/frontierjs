@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import { compileSource } from '../src/compiler.js'
-import { flushSync, mount } from '../src/runtime.js'
+import { flushSync, mount, watchProxy } from '../src/runtime.js'
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
 let n = 0
@@ -79,5 +79,57 @@ describe('keyed each item against a function prop swapped in the same flush', ()
     }
     expect(globalThis.__stale ?? []).toEqual([])
     spy.mockRestore()
+  })
+})
+
+// The outer block reads through a `const`, the inner one reads a watched object
+// directly, and both move in one write. Run first, the inner block mounted the
+// new content inside the old block, which tore it down and mounted it again: a
+// router outlet ran every page's setup and requests twice.
+describe('a block inside a block that the same flush is about to replace', () => {
+  const screen = (name) => load(`<script>
+  globalThis.__order.push('+${name}')
+  $.onDestroy(() => globalThis.__order.push('-${name}'))
+</script><b>${name}</b>`)
+
+  const navigate = async (inner) => {
+    globalThis.__order = []
+    const page = globalThis.__orderPage = { params: {}, chain: null }
+    const store = path.join(process.cwd(), `_tmp_swap_${n++}.mjs`)
+    writeFileSync(store, 'export const page = globalThis.__orderPage')
+    made.push(store)
+    const list = (await screen('list')).mod.default
+    const detail = (await screen('detail')).mod.default
+    page.chain = [{ component: list }]
+    const outlet = await load(`<script>
+  import { page } from './page.js'
+  $: (page.params)
+  export let chain
+  const Component = chain[0]?.component
+</script>
+{#key Component}${inner}{/key}`, { './page.js': './' + path.basename(store) })
+    const app = await load(`<script>
+  import Outlet from './Outlet.mesa'
+  import { page } from './page.js'
+  $: (page.chain)
+  const chain = page.chain
+</script>
+{#if chain}<Outlet {chain} />{/if}`, { './page.js': './' + path.basename(store), './Outlet.mesa': './' + outlet.name })
+    const wrap = document.body.appendChild(document.createElement('div'))
+    mount(wrap.appendChild(document.createElement('span')), app.mod.default, { props: {} })
+    flushSync()
+    const w = watchProxy(page)
+    w.params = { id: '5' }
+    w.chain = [{ component: detail }]
+    flushSync()
+    expect(wrap.textContent.trim()).toBe('detail')
+    return globalThis.__order
+  }
+
+  it.each([
+    ['{#if}', '{#if page.params.id}<Component />{:else}<Component />{/if}'],
+    ['{#key}', '{#key page.params.id}<Component />{/key}'],
+  ])('an inner %s waits, so the new content mounts once', async (_, inner) => {
+    expect(await navigate(inner)).toEqual(['+list', '-list', '+detail'])
   })
 })

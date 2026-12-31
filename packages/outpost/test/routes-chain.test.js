@@ -111,7 +111,7 @@ describe('a Caddy that does not answer', () => {
   test('a Caddy that times out on unroute fails the call rather than answering removed:false', async () => {
     const caddy = box()
     const ingress = createIngress({ fetch: async () => { throw new DOMException('The operation timed out.', 'TimeoutError') } })
-    const said = await ingress.unroute({ appId: 'a' }).then(v => v, err => 'threw')
+    const said = await ingress.unroute({ appId: 'a' }).then(v => v, () => 'threw')
     expect(said).toBe('threw')
     expect(caddy.config.apps.http.servers.ingress.routes.length).toBe(2)
   })
@@ -170,6 +170,7 @@ describe('a hostname fli deploy serves', () => {
     const { caddy, server } = boot()
     const res = await send(server, 'POST', '/route', { app_id: 'api', paths: [{ host: 'shop.test', prefix: '/api' }] })
     expect(res.status).not.toBe(200)
+    expect(ids(caddy)).toEqual(['fli-shop-api'])
   })
 
   test('control /route refuses the whole host fli holds', async () => {

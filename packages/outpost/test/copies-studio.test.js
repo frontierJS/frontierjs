@@ -353,7 +353,6 @@ async function send(server, method, path, body, { key = HUB.privateKey, signPath
       return { status: res.status, body: await res.json() }
     }
     const staged = (stageDir) => readdirSync(stageDir).filter(f => f.startsWith('ela-'))
-    const started = (calls) => calls.find(c => c.argv[1] === 'run' && c.argv[2] === '-d')
     const stopAll = () => { while (listening.length) listening.pop().stop(true) }
 
 async function twice(socket) {
