@@ -18,14 +18,14 @@ holds.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 170 | 2 | 173 |
 | Access control | 36 | 0 | 2 | 269 | 0 | 307 |
-| Query & write semantics (Litestone) | 0 | 0 | 0 | 231 | 0 | 231 |
+| Query & write semantics (Litestone) | 1 | 0 | 0 | 231 | 0 | 232 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 10 | 0 | 0 | 498 | 1 | 509 |
+| API design (Junction) | 11 | 0 | 0 | 498 | 1 | 510 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 20 | 0 | 2 | 553 | 3 | 578 |
+| Repo conventions | 20 | 0 | 2 | 555 | 3 | 580 |
 | Dependencies & the ecosystem | 23 | 0 | 10 | 206 | 1 | 240 |
-| **All** | 100 | 0 | 15 | 2324 | 8 | 2447 |
+| **All** | 102 | 0 | 15 | 2326 | 8 | 2451 |
 
 ## Naming & vocabulary
 
@@ -293,6 +293,11 @@ holds.
 
 ## Query & write semantics (Litestone)
 
+| Ruling | Kind | What | Covers |
+| --- | --- | --- | --- |
+| [FJS-D2670](DECISIONS.md#fjs-d2670) | test | `packages/litestone/test/single-row-writes-name-one-row.test.ts` § names the model, the keys and the verb for several rows | a single-row write whose `where` names no one row |
+| [FJS-D2670](DECISIONS.md#fjs-d2670) | test | `packages/litestone/test/single-row-writes-name-one-row.test.ts` § refuses one id, and a where naming only part of the key | a move on a composite key |
+
 **No line**
 
 - 2026-12-30: FJS-D2623
@@ -397,6 +402,9 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2671](DECISIONS.md#fjs-d2671) | test | `packages/junction/test/outbox-and-webhooks-recover.test.ts` § the route switches it off and on, and answers it without the secret | the switch |
+| [FJS-D2671](DECISIONS.md#fjs-d2671) | test | `packages/junction/test/outbox-and-webhooks-recover.test.ts` § the failures that switched it off stop counting, and new ones count again | the count |
+| [FJS-D2671](DECISIONS.md#fjs-d2671) | test | `packages/junction/test/outbox-and-webhooks-recover.test.ts` § has its own retries due again once it is active | waiting retries |
 | [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § a once() job whose time passed while paused runs on resume, once | a paused job |
 | [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § a set required:false key does not make a service partial | an optional key |
 | [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § the default API server is the origin serving the docs, and a stated one wins | the API server |
@@ -700,7 +708,7 @@ holds.
 
 **No line**
 
-- 2026-12-31: FJS-D2669 FJS-D2653 FJS-D2652
+- 2026-12-31: FJS-D2673 FJS-D2672 FJS-D2669 FJS-D2653 FJS-D2652
 - 2026-12-30: FJS-D2647 FJS-D2646 FJS-D2644 FJS-D2637 FJS-D2636 FJS-D2635 FJS-D2634 FJS-D2633
 - 2026-12-29: FJS-D2618
 - 2026-12-22: FJS-D2582 FJS-D2581 FJS-D2580 FJS-D2579 FJS-D2578 FJS-D2577 FJS-D2576 FJS-D2575 FJS-D2574

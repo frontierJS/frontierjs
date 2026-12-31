@@ -1,0 +1,279 @@
+<script>
+  // The Cloud tab of /atlas/autopilot/: how main stands on GitHub, the bug
+  // hunts and stranger runs so far, and a button that starts each in a Claude
+  // Code cloud session, off this machine (IDEAS/autopilot.md § Phase 6).
+  //
+  // Everything drawn is the atlas service's `cloud` read. A run's outcome is
+  // text another machine wrote, so it is drawn as text and never as Markdown.
+  import { atlas } from '../resources/Atlas.mesa'
+
+  import Button  from '@frontierjs/ui/components/forms/Button.mesa'
+  import Callout from '@frontierjs/ui/components/display/Callout.mesa'
+  import Card    from '@frontierjs/ui/components/layout/Card.mesa'
+
+  /** The tab is the one showing; a hidden tab does not poll. */
+  export let active = false
+
+  const POLL_MS = 20_000
+  const TASKS_PAGE = 'https://claude.ai/code/routines'
+  const TASK_SAYS = {
+    work:     ['CI and bug hunts', 'Repositories: frontierjs and the reports repository. Connectors: none.'],
+    stranger: ['Stranger runs', 'Repositories: none. Connectors: none. It must see nothing of ours, or the test proves nothing. Allow frontierjs.com, packages.frontierjs.com and bun.sh in its environment.'],
+  }
+  const TONES  = { green: 'success', fixed: 'success', done: 'success', partial: 'warning', stuck: 'danger' }
+  const STATES = { running: 'running', overdue: 'overdue', unreadable: 'report unreadable', closed: 'finished' }
+
+  let data    = null
+  let error   = null
+  let sent    = ''     // the action under way, so its button says so
+  let refused = null   // { at, why }: which card the refusal belongs to
+  let agents  = null   // null follows the server's own number until one is typed
+  let pkg     = null   // null follows the tracker's next package
+  let brief   = null
+  let reports = null
+  let forms   = { work: { url: '', token: '' }, stranger: { url: '', token: '' } }
+  let copied  = ''
+
+  async function load() {
+    try { data = await atlas.service.invoke('cloud', null); error = null }
+    catch (err) { error = err.message }
+  }
+
+  $.every(POLL_MS, load, { when: active })
+  $: { if (active && !data) load() }
+
+  async function act(at, method, id, input, after) {
+    sent = at
+    refused = null
+    try { await atlas.service.invoke(method, id, input); after?.() }
+    catch (err) { refused = { at, why: err.message } }
+    await load()
+    sent = ''
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+  $: main     = data?.main ?? null
+  $: ci       = main?.ci ?? null
+  $: hunts    = data?.hunts ?? null
+  $: limit    = agents ?? data?.agents.start ?? null
+  $: target   = pkg ?? hunts?.next ?? hunts?.packages[0] ?? ''
+  $: briefs   = data?.strangers.briefs ?? []
+  $: picked   = brief ?? briefs[briefs.length - 1]?.name ?? ''
+  $: tasks    = data?.setup.tasks ?? []
+  $: canWork  = !!data?.setup.reports && !!tasks.find(t => t.name === 'work')?.set
+  $: canStray = !!tasks.find(t => t.name === 'stranger')?.set
+  $: isSetUp  = canWork && canStray
+  // What a session cloned from GitHub will not have.
+  $: missing  = !main ? '' : [
+    main.ahead ? plural(main.ahead, 'commit') + ' not pushed' : '',
+    main.uncommitted ? plural(main.uncommitted, 'uncommitted file') : '',
+  ].filter(Boolean).join(' and ')
+
+  const when   = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+  const named  = (r) => r.kind === 'ci' ? 'Get CI green' : r.kind === 'hunt' ? `Bug hunt: ${r.pkg}` : `Stranger run: ${r.brief}`
+  const found  = (b) => [b.high && `${b.high} high`, b.medium && `${b.medium} medium`, b.low && `${b.low} low`, b.leads && plural(b.leads, 'lead')].filter(Boolean).join(' · ') || 'no bugs'
+
+  async function copy(task) {
+    try { await navigator.clipboard.writeText(task.prompt); copied = task.name }
+    catch { copied = '' }
+  }
+
+  function saveTask(e, name) {
+    e.preventDefault()
+    act(`setup-${name}`, 'setCloud', name, forms[name], () => forms = { ...forms, [name]: { url: '', token: '' } })
+  }
+
+  function saveReports(e) {
+    e.preventDefault()
+    act('setup-reports', 'setCloud', 'reports', { reports: reports ?? '' }, () => reports = null)
+  }
+</script>
+
+{#snippet refusal(at)}
+  {#if refused?.at === at}<Callout tone="danger" title="Not done"><p class="text-sm" data-refused={at}>{refused.why}</p></Callout>{/if}
+{/snippet}
+
+<div class="stack gap-lg" id="ap-cloud" data-ready={!!data}>
+  {#if error}<article class="alert danger"><div class="alert-content">{error}</div></article>{/if}
+  {#if !data && !error}<p class="text-muted" aria-busy="true">Asking GitHub how main stands.</p>{/if}
+
+  {#if data}
+    {#if !isSetUp}
+      <Callout tone="warning" title={canWork ? 'Stranger runs are not set up yet' : canStray ? 'CI and bug hunts are not set up yet' : 'Cloud runs are not set up yet'}><p class="text-sm">Fill in Setup, at the bottom of this tab, to turn the buttons on.</p></Callout>
+    {/if}
+
+    <Card>
+      <section class="stack gap-sm" id="cl-main" data-ci={!ci?.last ? 'unknown' : ci.green ? 'green' : 'red'}>
+        <div class="cl-bar">
+          <h2 class="cl-h">Main</h2>
+          {#if ci?.last}<span class="pill {ci.green ? 'success' : 'danger'}">{ci.green ? 'CI green' : 'CI red'}</span>{/if}
+          {#if ci?.running}<a class="pill muted" href={ci.running.url} target="_blank" rel="noreferrer">CI running now</a>{/if}
+        </div>
+        {#if main.why}<p class="text-sm" id="cl-why">GitHub could not be read: {main.why}</p>{/if}
+        {#if ci?.last}
+          <p class="text-sm"><a href={ci.last.url} target="_blank" rel="noreferrer">{ci.last.title}</a> <span class="text-muted">{ci.last.sha} · {when(ci.last.at)}</span></p>
+          {#if !ci.green}
+            <p class="text-sm text-muted" id="cl-lastgreen">{ci.lastGreen ? `Last green ${when(ci.lastGreen.at)}, ${ci.lastGreen.sha}.` : `None of the last ${ci.looked} runs was green.`}</p>
+            {#if ci.reading}<p class="text-sm text-muted" aria-busy="true">Reading what failed.</p>{/if}
+            {#if ci.logError}<p class="text-sm">The log could not be read: {ci.logError}</p>{/if}
+            {#if ci.failures.length}<ul class="cl-list text-sm" id="cl-failures">{#each ci.failures as f (f)}<li>{f}</li>{/each}</ul>{/if}
+          {/if}
+        {/if}
+        {#if missing}<p class="text-sm" id="cl-missing">This machine has {missing}. A cloud run starts from what is on GitHub, so it will not see them.</p>{/if}
+        <div class="cl-bar">
+          <Button id="cl-ci" disabled={!canWork || !!sent} onclick={() => act('ci', 'startCloud', 'ci', { agents: limit })}>{sent === 'ci' ? 'Starting…' : 'Get CI green'}</Button>
+          <span class="text-sm text-muted">Runs CI in the cloud, finds the cause of each failure, fixes it and opens a draft pull request.</span>
+        </div>
+        {@render refusal('ci')}
+      </section>
+    </Card>
+
+    <Card>
+      <section class="stack gap-sm" id="cl-hunts">
+        <h2 class="cl-h">Bug hunts</h2>
+        <p class="text-sm">{#if hunts.last.length}Last: <b>{hunts.last[0].pkg}</b>, {hunts.last[0].date}.{:else}No hunt on this machine yet.{/if}{#if hunts.next}{' '}Next in the plan: <b>{hunts.next}</b>.{/if}</p>
+        <div class="cl-bar cl-form">
+          <label class="cl-field text-sm">Package
+            <select class="field" id="cl-pkg" onchange={(e) => pkg = e.target.value}>
+              {#each hunts.packages as p (p)}<option value={p} selected={p === target}>{p}</option>{/each}
+            </select>
+          </label>
+          <label class="cl-field text-sm">Most agents
+            <input class="field cl-num" id="cl-agents" type="number" min="3" max={data.agents.max} value={limit} oninput={(e) => agents = e.target.value === '' ? null : Number(e.target.value)} />
+          </label>
+          <Button id="cl-hunt" disabled={!canWork || !!sent || !target} onclick={() => act('hunt', 'startCloud', 'hunt', { pkg: target, agents: limit })}>{sent === 'hunt' ? 'Starting…' : 'Start a hunt'}</Button>
+        </div>
+        <p class="text-sm text-muted">It proves bugs and fixes none. The report goes to the private repository.</p>
+        {@render refusal('hunt')}
+        {#if hunts.last.length}
+          <details>
+            <summary class="text-sm">Every hunt so far</summary>
+            <ul class="cl-list text-sm">{#each hunts.last as h (h.pkg)}<li>{h.pkg} <span class="text-muted">{h.date}</span></li>{/each}</ul>
+            {#if hunts.rows.length}
+              <div class="cl-scroll">
+                <table class="text-sm" id="cl-hunted">
+                  <thead><tr><th>Package</th><th>Proved</th><th>Fixes</th><th>Left</th></tr></thead>
+                  <tbody>{#each hunts.rows as r (r.what)}<tr><td>{r.what}</td><td>{r.proved}</td><td>{r.fixes}</td><td>{r.left}</td></tr>{/each}</tbody>
+                </table>
+              </div>
+            {/if}
+          </details>
+        {/if}
+      </section>
+    </Card>
+
+    <Card>
+      <section class="stack gap-sm" id="cl-strangers">
+        <h2 class="cl-h">Stranger runs</h2>
+        <p class="text-sm text-muted">An agent that has never seen FrontierJS builds something from the website alone.</p>
+        {#if data.strangers.last}<p class="text-sm">Last: {data.strangers.last}</p>{/if}
+        {#if briefs.length}
+          <div class="cl-bar cl-form">
+            <label class="cl-field text-sm">Brief
+              <select class="field" id="cl-brief" onchange={(e) => brief = e.target.value}>
+                {#each briefs as b (b.name)}<option value={b.name} selected={b.name === picked}>{b.title}</option>{/each}
+              </select>
+            </label>
+            <Button id="cl-stranger" disabled={!canStray || !!sent} onclick={() => act('stranger', 'startCloud', 'stranger', { brief: picked })}>{sent === 'stranger' ? 'Starting…' : 'Start a run'}</Button>
+          </div>
+          <p class="text-sm text-muted">Its report is the session's last message, so read it there and score it in <code>scoring.md</code>.</p>
+        {:else}
+          <p class="text-sm">No brief in <code>{data.strangers.dir}</code>.</p>
+        {/if}
+        {@render refusal('stranger')}
+      </section>
+    </Card>
+
+    <Card>
+      <section class="stack gap-sm" id="cl-runs">
+        <h2 class="cl-h">Started from here</h2>
+        {#if !data.runs.length}<p class="text-sm text-muted">Nothing yet.</p>{/if}
+        <ul class="cl-list">
+          {#each data.runs as r (r.id)}
+            <li data-run={r.id} data-state={r.state}>
+              <div class="stack gap-3xs">
+                <div class="cl-bar text-sm">
+                  <b>{named(r)}</b>
+                  <span class="pill {r.result ? TONES[r.result.outcome] : r.state === 'overdue' || r.state === 'unreadable' ? 'warning' : 'muted'}">{r.result ? r.result.outcome : STATES[r.state]}</span>
+                  <span class="text-muted">{when(r.at)}{r.agents ? ` · up to ${plural(r.agents, 'agent')}` : ''}</span>
+                </div>
+                {#if r.result}
+                  <p class="text-sm">{r.result.summary}{#if r.result.bugs}{' '}<span class="text-muted">{found(r.result.bugs)}</span>{/if}</p>
+                {:else if r.state === 'overdue'}
+                  <p class="text-sm">No report after eight hours. Open the session to see where it stopped.</p>
+                {/if}
+                {#if r.why}<p class="text-sm">{r.why}</p>{/if}
+                <div class="cl-bar text-sm">
+                  <a href={r.session} target="_blank" rel="noreferrer">Session</a>
+                  {#if r.result}<a href={r.result.report} target="_blank" rel="noreferrer">Report</a>{/if}
+                  {#if r.result?.pr}<a href={r.result.pr} target="_blank" rel="noreferrer">Pull request</a>{/if}
+                  {#if !r.result && r.state !== 'closed'}<Button size="sm" treatment="ghost" disabled={!!sent} onclick={() => act(r.id, 'closeCloud', r.id, {})}>Mark finished</Button>{/if}
+                </div>
+                {@render refusal(r.id)}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    </Card>
+
+    <Card>
+      <details id="cl-setup" open={!isSetUp}>
+        <summary><b>Setup</b></summary>
+        <div class="stack gap-lg cl-setup">
+          <form class="stack gap-xs" onsubmit={saveReports}>
+            <h3 class="cl-h">1. The reports repository</h3>
+            <p class="text-sm text-muted">A private GitHub repository. Each run pushes its report there, and this screen reads it.{#if data.setup.reports}{' '}Now: <b id="cl-reports-now">{data.setup.reports}</b>.{/if}</p>
+            <div class="cl-bar cl-form">
+              <label class="cl-field text-sm">Repository
+                <input class="field" id="cl-reports" placeholder="owner/name" value={reports ?? ''} oninput={(e) => reports = e.target.value} />
+              </label>
+              <Button type="submit" treatment="outlined" id="cl-reports-save" disabled={!reports || !!sent}>Save</Button>
+            </div>
+            {@render refusal('setup-reports')}
+          </form>
+
+          {#each tasks as t, i (t.name)}
+            <form class="stack gap-xs" data-task={t.name} data-set={t.set} onsubmit={(e) => saveTask(e, t.name)}>
+              <h3 class="cl-h">{i + 2}. The cloud task for {TASK_SAYS[t.name][0]} {#if t.set}<span class="pill success">saved</span>{/if}</h3>
+              <ol class="text-sm cl-steps">
+                <li>Make a task at <a href={TASKS_PAGE} target="_blank" rel="noreferrer">claude.ai/code/routines</a> with this prompt. {TASK_SAYS[t.name][1]}</li>
+                <li>Give it an API trigger, and press Generate token.</li>
+                <li>Paste its Fire URL and token here.</li>
+              </ol>
+              <pre class="cl-prompt text-sm">{t.prompt}</pre>
+              <div><Button size="sm" treatment="outlined" onclick={() => copy(t)}>{copied === t.name ? 'Copied' : 'Copy the prompt'}</Button></div>
+              <div class="cl-bar cl-form">
+                <label class="cl-field cl-wide text-sm">Fire URL
+                  <input class="field" id={`cl-url-${t.name}`} autocomplete="off" value={forms[t.name].url} oninput={(e) => forms = { ...forms, [t.name]: { ...forms[t.name], url: e.target.value } }} />
+                </label>
+                <label class="cl-field text-sm">Token
+                  <input class="field" id={`cl-token-${t.name}`} type="password" autocomplete="off" value={forms[t.name].token} oninput={(e) => forms = { ...forms, [t.name]: { ...forms[t.name], token: e.target.value } }} />
+                </label>
+                <Button type="submit" treatment="outlined" id={`cl-save-${t.name}`} disabled={!forms[t.name].url || !forms[t.name].token || !!sent}>Save</Button>
+                {#if t.set}<Button treatment="ghost" disabled={!!sent} onclick={() => act(`setup-${t.name}`, 'setCloud', t.name, { url: '' })}>Forget it</Button>{/if}
+              </div>
+              {@render refusal(`setup-${t.name}`)}
+            </form>
+          {/each}
+        </div>
+      </details>
+    </Card>
+  {/if}
+</div>
+
+<style>
+  .cl-bar { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: center; }
+  .cl-form { align-items: end; }
+  .cl-field { display: grid; gap: var(--space-3xs); }
+  .cl-wide { flex: 1 1 calc(18 * var(--rem)); }
+  .cl-num { inline-size: calc(7 * var(--rem)); }
+  .cl-h { margin: 0; font-size: var(--text-md, 1rem); }
+  .cl-list { list-style: none; margin: 0; padding: 0; }
+  .cl-list li { padding-block: var(--space-xs); border-block-end: 1px solid var(--rule); overflow-wrap: anywhere; }
+  .cl-scroll { overflow-x: auto; }
+  .cl-setup { padding-block-start: var(--space-md); }
+  .cl-steps { margin: 0; padding-inline-start: var(--space-lg); }
+  .cl-prompt { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+</style>

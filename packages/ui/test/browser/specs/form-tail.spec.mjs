@@ -112,13 +112,16 @@ export async function run(t) {
     ['textarea[name=summary]', 'Textarea'],
     ['select[name=plan]',      'Select'],
     ['input[name=seats]',      'NumberInput'],
-    ['input[name=notify]',     'Switch'],
     ['input[name=regions]',    'Combobox'],
   ]
   for (const [sel, who] of REQUIRED) {
     t.ok(await t.evaluate(`return document.querySelector('${sel}')?.required === true;`),
       `${who} takes required from the schema`)
   }
+  // A tick box is the exception: HTML reads `required` there as MUST BE ON, and
+  // a not-null Boolean is satisfied by off.
+  t.is(await t.evaluate(`return document.querySelector('input[name=notify]').required;`), false,
+    'Switch does not take required from the schema')
 
   // …and `aria-required` where it is not. A group is not a labelable control
   // and a MultiSelect's inner box is a search field whose resting state is

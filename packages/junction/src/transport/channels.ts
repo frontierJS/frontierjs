@@ -38,7 +38,7 @@ import { createPresenceTracker } from './presence.ts'
 import { AUTO_EVENT_MAP, isRemovalEvent, markAnnounceHook } from '../core/events.ts'
 import { unwrapResult, resultData, isServiceResult } from '../core/envelope.ts'
 import { resolveAccessor, storedForGrading, UNDECIDABLE, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
-import { PROTOCOL_CALL_HEADERS, acceptedRequestId, callDb, callSlots, stripProtected } from '../core/context.ts'
+import { PROTOCOL_CALL_HEADERS, acceptedRequestId, announcedTo, callDb, callSlots, stripProtected } from '../core/context.ts'
 import { serviceAccessor, channelsOf, isStreamMethod, isReadMethod } from '../core/service.ts'
 import { columnsUnmoved }       from '../core/write-narrowing.ts'
 import { wsSend }               from './send-queue.ts'
@@ -2663,6 +2663,16 @@ export function announce<T = unknown>(
       ? ctx.dispatch as T
       : ctx.result as T
 
+    // The tap sends the removal an update owes and has no channel to send it
+    // to, so the ones resolved for each row are left where it reads them.
+    const idField = (svc as { idField?: string } | undefined)?.idField ?? 'id'
+    const noting = (row: unknown): AnnounceFn<T> => (data, c) => {
+      const to = fn(data, c)
+      const id = row && typeof row === 'object' ? (row as Record<string, unknown>)[idField] : undefined
+      if (to && ctx.service) announcedTo(ctx.service, id, Array.isArray(to) ? to : [to])
+      return to
+    }
+
     // One frame PER RECORD, as `channel:` sends: a list is not a row, so graded
     // whole it reached nobody, or everybody with its protected columns. `fn` is
     // handed the shape a single write hands it.
@@ -2671,11 +2681,11 @@ export function announce<T = unknown>(
       const wrap = isServiceResult(payload)
         ? (row: unknown) => ({ kind: 'single', object: payload.object, data: row, errors: [] })
         : (row: unknown) => row
-      for (const row of rows) await manager.announce(eventName, wrap(row) as T, ctx, fn)
+      for (const row of rows) await manager.announce(eventName, wrap(row) as T, ctx, noting(row))
       return
     }
 
-    await manager.announce(eventName, payload, ctx, fn)
+    await manager.announce(eventName, payload, ctx, noting(rows))
   }
 
   return markAnnounceHook(hook)

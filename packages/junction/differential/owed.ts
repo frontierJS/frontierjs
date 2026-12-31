@@ -37,9 +37,7 @@ export const FRAME_ROWS: Record<string, Row> = {
 }
 
 // Each is an open disagreement between Junction and its documents, as in `translate.ts`.
-export const FRAME_EXCUSES: { id: string; says: string }[] = [
-  { id: 'FJS-5156', says: 'a service announcing through the announce() hook sends no removed to a reader an update takes the row from; none is expected there' },
-]
+export const FRAME_EXCUSES: { id: string; says: string }[] = []
 
 const ACCESSOR: Record<string, string> = { Box: 'box', Doc: 'doc' }
 const SERVICE: Record<string, string>  = { create: 'created', update: 'patched', remove: 'removed', restore: 'restored' }
@@ -65,8 +63,8 @@ export type Owed = { frames: Frame[][] | null; regrades: Regrades; hits: unknown
  * The frames each listener is owed, in their order, or `frames: null` with the
  * reason where the documents do not say; and who is owed a regrade.
  */
-export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listener[]; path: 'service' | 'tap'; announce: 'channel' | 'function' | 'hook'; off: string | null; known: boolean }): Owed {
-  const { model, op, exp, listeners, off, known } = o
+export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listener[]; path: 'service' | 'tap'; announce: 'channel' | 'function' | 'hook'; off: string | null }): Owed {
+  const { model, op, exp, listeners, off } = o
   const spec = model.spec
   const hits: unknown[] = []
   const regrades = owedRegrades(o, hits)
@@ -131,7 +129,7 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
         const seen = now ? shown(after, e.m, now, as) : null
         const name = o.path === 'service' && e.operation === 'restore' ? names.restore : names[e.event]
         if (seen) { frames[k].push({ event: `${service} ${name}`, data: seen }); return }
-        const carriesBefore = e.event === 'update' && e.operation === 'update' && !(known && o.announce === 'hook')
+        const carriesBefore = e.event === 'update' && e.operation === 'update'
         if (carriesBefore && was && shown(before, e.m, was, as)) frames[k].push({ event: `${service} removed`, data: { id: e.id } })
       })
     }

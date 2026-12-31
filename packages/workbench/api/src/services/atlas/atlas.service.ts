@@ -26,6 +26,10 @@
 //   POST /atlas/:id      askBatch   { ask } — Claude, read-only, on this batch; its verdicts are written, the owner's ticks stand
 //   POST /atlas/:id      closeFixed { row } — fli's own `close`, on a row the prep found already fixed
 //   POST /atlas          prepBatch  { rows? } — Claude judges the next rows into a new batch
+//   GET  /atlas          cloud      main's CI on GitHub, the bug hunts and stranger runs so far, and what was started in the cloud
+//   POST /atlas/:id      startCloud { agents?, pkg?, brief? } — :id is ci, hunt or stranger; one Claude Code cloud session
+//   POST /atlas/:id      closeCloud  the owner says that run is over
+//   POST /atlas/:id      setCloud   { url, token } for a saved task, { reports } for the private repository; no token is ever answered
 
 import { createService, NotFound, BadRequest, Conflict, $ } from '@frontierjs/junction'
 import { LEVELS }                  from '@frontierjs/litestone'
@@ -38,9 +42,10 @@ import {
   readQueue, explain, explanationOf,
 } from '../../domain/atlas/atlas.ts'
 import { readBatchScreen, tickRow, startBatch, stopBatch, askBatch, closeFixed, prepBatch, type Refused } from '../../domain/atlas/batch.ts'
+import { closeCloud, readCloud, setCloud, startCloud } from '../../domain/atlas/cloud.ts'
 
-const READS  = ['overview', 'rings', 'autopilot', 'record', 'queue', 'explanation', 'batch']
-const WRITES = ['discuss', 'decide', 'explain', 'run', 'turn', 'tickRow', 'startBatch', 'stopBatch', 'askBatch', 'closeFixed', 'prepBatch']
+const READS  = ['overview', 'rings', 'autopilot', 'record', 'queue', 'explanation', 'batch', 'cloud']
+const WRITES = ['discuss', 'decide', 'explain', 'run', 'turn', 'tickRow', 'startBatch', 'stopBatch', 'askBatch', 'closeFixed', 'prepBatch', 'startCloud', 'closeCloud', 'setCloud']
 
 async function workspace() {
   const root = await registerRoot()
@@ -177,6 +182,24 @@ export default createService({
 
   async prepBatch() {
     return answered(await prepBatch(await workspace(), body(), { env: $.app.workbench.shellEnv(), bin: env.CLAUDE_BIN }))
+  },
+
+  async cloud() {
+    return readCloud(await workspace())
+  },
+
+  async startCloud() {
+    return answered(await startCloud(await workspace(), String($.id ?? ''), body()))
+  },
+
+  async closeCloud() {
+    await workspace()
+    return answered(closeCloud(String($.id ?? '')))
+  },
+
+  async setCloud() {
+    await workspace()
+    return answered(await setCloud(String($.id ?? ''), body()))
   },
 
   async discuss() {

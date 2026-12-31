@@ -127,7 +127,7 @@ export function makeAppMesa() {
 export function makeMainJs(useApi = true) {
   return `// web/src/main.js — the app's side-effect imports. index.html loads
 // virtual:sierra, which boots the router and the client, imports this file and
-// then mounts App.mesa into #app (FJS-D1085).
+// then mounts App.mesa into #app.
 
 // Methods on the built-in types -- (1299).toMoney(). Before anything that
 // renders, so a template never meets a number without them.
@@ -805,7 +805,7 @@ title: Reset your password
          mailer, and nothing on this page could say so otherwise. -->
     {#if import.meta.env.DEV}
       <div class="alert info">
-        <div class="alert-content text-sm">No mailer is wired yet, so the link is printed in the terminal running the API.</div>
+        <div class="alert-content text-sm">No mailer is wired yet, so the link is printed in the terminal running the app.</div>
       </div>
     {/if}
     <a class="link text-sm" href="/login/">Back to sign in</a>
@@ -1091,6 +1091,13 @@ title: Create an account
 <div class="auth-card card stack gap-md">
   <h1 class="text-xl">Check your email</h1>
   <p>If {email} can have an account, a link to finish creating it is on its way.</p>
+  <!-- auth.ts prints the link instead of mailing it until the app has a
+       mailer, and a person waiting on an email has no other way to know. -->
+  {#if import.meta.env.DEV}
+    <div class="alert info">
+      <div class="alert-content text-sm">Dev only: no mailer is wired yet, so the link is printed in the terminal running the app.</div>
+    </div>
+  {/if}
 </div>
 {:else}
 <form class="auth-card card stack gap-md" onsubmit|preventDefault={handleSubmit}>

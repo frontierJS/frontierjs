@@ -19,6 +19,12 @@ export interface SiteDraftsPlugin extends Plugin {
    * clone is the engine's, and two git calls on one refuse each other.
    */
   siteBranch(siteId: string): Promise<{ branch: string, head: string }>
+  /**
+   * Publish a schedule whose time has come. The app keeps the clock: mark the
+   * schedule due, then call this once that is committed. Calling it twice
+   * publishes once, and one that is not due or missed is left alone.
+   */
+  publishScheduled(app: App, scheduleId: string): Promise<void>
 }
 
 /**
@@ -43,6 +49,10 @@ export function siteDrafts(options: SiteDraftsOptions): SiteDraftsPlugin {
       const site = await engine.sites.system(siteId)
       if (!site) throw new Error('this site is no longer here')
       return engine.core.siteBranch(site)
+    },
+    async publishScheduled(app, scheduleId) {
+      if (!engine.schedules) throw new Error('[site-kit] publishScheduled needs siteDrafts({ schedules })')
+      await jobs.dispatchScheduled(app, scheduleId)
     },
 
     register(app: App) {

@@ -17,17 +17,18 @@ import { EXTEND } from '../data/extend.js'
 // The short form of /start/, which carries each command's output and what it
 // needs first. A command that changes there changes here.
 const START = {
-  NEW: `# install fli, then create an app
+  NEW: `# needs Bun 1.5 or newer: https://bun.sh
 curl -fsSL https://frontierjs.com/install.sh | sh
+
+# create an app and run it: web on :8000, API on :8100
 fli new my-app
 cd my-app
+fli dev
 
-# add a model and update the database
-fli scaffold Book --fields "title:string author:string"
-fli db:migrate
-
-# run it: web on :8000, API on :8100
-fli dev`,
+# in a second terminal: add a model, update the database
+cd my-app
+fli scaffold Book --fields "title:string author:string isRead:boolean"
+fli db:migrate`,
 
   PIECES: `# or add one piece to a project you have
 bun add @frontierjs/litestone   # Data

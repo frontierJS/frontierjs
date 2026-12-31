@@ -47,7 +47,7 @@ import { homedir }      from 'node:os'
 // runs an app whose floor it does not meet, so the feature the floor was raised
 // for fails at the call site instead, reporting itself as missing rather than as
 // a stale runtime.
-export const MIN_BUN = '1.4.0'
+export const MIN_BUN = '1.5.0'
 
 // A row says what is missing three ways, and each has one reader: `install` is
 // a bare command or a URL a Copy button can paste, `why` is the prose that says

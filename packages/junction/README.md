@@ -2275,6 +2275,7 @@ const { id: subId } = await app.webhooks.subscribe({ to: 'shop' })
 
 await app.webhooks.deliver('orders:created', payload)  // manual fan-out
 await app.webhooks.retry(deliveryId)                   // retry a dead delivery; cancelled if access was lost
+await app.webhooks.setActive(hookId, true)             // turn one back on after repeated failures
 const list = await app.webhooks.list()                  // all registrations, every tenant's
 const log  = await app.webhooks.deliveries(hookId)     // delivery history
 const subs = await app.webhooks.subscriptions()         // what this app receives from
@@ -2288,6 +2289,7 @@ await app.webhooks.unsubscribe(subId)
 | `GET {apiPrefix}/webhooks` | list registrations |
 | `POST {apiPrefix}/webhooks` | register `{ url, events }` |
 | `GET {apiPrefix}/webhooks/{id}` | one registration |
+| `PATCH {apiPrefix}/webhooks/{id}` | turn it off or on, `{ active }`; on again, earlier failures stop counting |
 | `DELETE {apiPrefix}/webhooks/{id}` | unregister |
 | `POST {apiPrefix}/webhooks/{id}/test` | fire a test ping |
 | `GET {apiPrefix}/webhook-deliveries` | delivery history |

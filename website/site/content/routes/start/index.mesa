@@ -66,7 +66,9 @@ render: static
     <p>
       <code>@@gate</code> says who may read, create, update and delete, in that order.
       Here anyone may read, a signed-in person may create and update, and only an admin
-      may delete. <a href="/docs/litestone/access/gates/">More about gates →</a>
+      may delete. Each digit is the lowest level let in: <code>0</code> is anyone,
+      <code>4</code> is a signed-in person and <code>5</code> is an admin.
+      <a href="/docs/litestone/access/gates/">All the levels →</a>
     </p>
     <p>
       The gate covers the data, so <code>/api/books</code> answers a visitor. The page at

@@ -9,7 +9,7 @@ asked for and what it got instead. It is graded by `bun run ci`'s `tutor`
 phase, so a command renamed out from under a step is a red build rather than a
 stale paragraph.
 
-Install `fli` first. It needs [Bun](https://bun.sh) 1.4 or newer, on Linux or
+Install `fli` first. It needs [Bun](https://bun.sh) 1.5 or newer, on Linux or
 macOS, and Bun's own installer needs `unzip`:
 
 ```bash

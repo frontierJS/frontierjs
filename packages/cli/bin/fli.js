@@ -5,12 +5,12 @@
 // app's API cannot run anywhere else either. A node-run fli would get as far as
 // the first command and die inside it, which names nothing.
 if (!process.versions.bun) {
-  console.error('fli runs under Bun 1.4 or later — install it at https://bun.sh')
+  console.error('fli runs under Bun 1.5 or later — install it at https://bun.sh')
   process.exit(1)
 }
 const [major, minor] = process.versions.bun.split('.').map(Number)
-if (major < 1 || (major === 1 && minor < 4)) {
-  console.error(`fli requires Bun 1.4 or later. You have ${process.versions.bun}.`)
+if (major < 1 || (major === 1 && minor < 5)) {
+  console.error(`fli requires Bun 1.5 or later. You have ${process.versions.bun}.`)
   console.error('Upgrade with: bun upgrade')
   process.exit(1)
 }

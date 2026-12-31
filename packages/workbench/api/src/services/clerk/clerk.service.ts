@@ -23,8 +23,8 @@
 //   GET /clerk  review     the finished proposal's changed files, each { path, status, diff, content, truncated, stray }, beside its reply
 //   POST /clerk accept     one commit of the changed paths and the source -> { commit, files }; 400 on a stray path or a refused commit (the hook's output); the subject is `ingest: <title>` or `ask: <question>`
 //   POST /clerk discard    restore tracked changes, delete the proposal's new files -> { clean, left }
-//   POST /clerk ask        { question, computer } ask the repo and the chosen folders, or with computer: true search the whole machine without Basecamp, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written
-//   GET /clerk  chat       the open thread -> { running, turns: [{ id, question, computer, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
+//   POST /clerk ask        { question, computer, channelExternalId, rootExternalId } ask the repo and the chosen folders, or with computer: true search the whole machine without Basecamp, answering at once; the first question starts the thread and a follow-up resumes it -> the chat; 400 for an empty question or an answer still being written. With a channel (and a thread's root) it was typed to `@clerk` there: the run is told the newest posts, and the thread is that place's own
+//   GET /clerk  chat       the open thread -> { running, place, turns: [{ id, question, computer, state: running | done | failed | interrupted, answer, error, steps, elapsedMs }] }; read from logs/clerk-chat.ndjson, so it survives a restart
 //   POST /clerk newChat    close the thread (stopping an answer in progress) and start empty -> the chat
 //   GET /clerk  chats      every chat, the last used first -> { chats: [{ id, title, questions, at, open }] }
 //   POST /clerk openChat   { id } put a past chat back on the screen; the next question continues it -> the chat; 400 while an answer is being written

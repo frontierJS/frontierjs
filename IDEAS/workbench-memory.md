@@ -166,6 +166,10 @@ Links are quoted wikilinks by file name (`"[[ssh-keys]]"`).
   - **B** — The chat starts a second run, as Keep this does, and the owner reviews that.
   - **C** — The chat writes and commits, with no Save.
   - **Recommend A** — the run that offered a page knows its name and text, so "store that" is one step, and the commit stays the owner's yes, which is what keeps a poisoned source out of the wiki.
+- ~~**Q21 — What `@clerk` in Workbench Messages is.**~~ **Answered 2026-12-31 (`FJS-D2672`): A — The owner's alone: a message that starts with `@clerk` goes to Clerk and never to the room, the answer is in a pane beside it, and every change in that chat waits on a card, a Don't ask skill included.**
+  - **A** — The owner's alone: a message that starts with `@clerk` goes to Clerk and never to the room, the answer is in a pane beside it, and every change in that chat waits on a card, a Don't ask skill included.
+  - **B** — A bot account on the chat server that the whole team can call.
+  - **Recommend A** — Clerk acts with the owner's accounts and reads their notes, so a team's Clerk needs its own account and limits; and a room's posts are other people's words in the run, so no change in it may go unasked.
 
 ---
 
@@ -308,3 +312,14 @@ another, and allows a folder from a card.
 - [x] 10.4 Commands that only print the machine's specs run with no card
   - Run on real `claude` over a clone, 2026-12-31: the specs question, then "yes store that as this-machine file", left `wiki/this-machine.md` and its `index.md` line as a draft; a pasted link was opened and checked by search
 - [ ] 10.5 The owner uses it for a day and says what still gets in the way
+
+### Phase 11 — `@clerk` in Messages
+
+Goal: the owner asks Clerk from the room they are reading, about what is in it (`Q21`).
+Done when: `verify:messages` asks from a room and from a thread, sees the answer beside it and nothing in the room,
+and sees a send wait on a card with its skill set to Don't ask.
+
+- [x] 11.1 `ask` takes the room or thread it was typed in; the API reads its newest posts with the caller's own client, and each place has a chat of its own
+- [x] 11.2 The picker offers Clerk at the start of the box; `@clerk` further in is held, not posted
+- [x] 11.3 The pane beside the room: the answer, Allow and Deny, the draft's Save, follow-ups; `@clerk` alone opens it again
+- [ ] 11.4 The owner uses it on the live rooms, with the real `claude`

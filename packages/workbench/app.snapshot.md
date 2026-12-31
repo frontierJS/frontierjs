@@ -55,8 +55,8 @@ name when it declares none.
 
 ### `atlas` · model `atlas`
 
-- **methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`
-- **custom methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`
+- **methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `cloud`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`, `startCloud`, `closeCloud`, `setCloud`
+- **custom methods** — `overview`, `rings`, `autopilot`, `record`, `queue`, `explanation`, `batch`, `cloud`, `discuss`, `decide`, `explain`, `run`, `turn`, `tickRow`, `startBatch`, `stopBatch`, `askBatch`, `closeFixed`, `prepBatch`, `startCloud`, `closeCloud`, `setCloud`
 - **who may call** —
   - `overview` — standing 5 or above — declared `gate: 5`
   - `rings` — standing 5 or above — declared `gate: 5`
@@ -65,6 +65,7 @@ name when it declares none.
   - `queue` — standing 5 or above — declared `gate: 5`
   - `explanation` — standing 5 or above — declared `gate: 5`
   - `batch` — standing 5 or above — declared `gate: 5`
+  - `cloud` — standing 5 or above — declared `gate: 5`
   - `discuss` — standing 5 or above — declared `gate: 5`
   - `decide` — standing 5 or above — declared `gate: 5`
   - `explain` — standing 5 or above — declared `gate: 5`
@@ -76,6 +77,9 @@ name when it declares none.
   - `askBatch` — standing 5 or above — declared `gate: 5`
   - `closeFixed` — standing 5 or above — declared `gate: 5`
   - `prepBatch` — standing 5 or above — declared `gate: 5`
+  - `startCloud` — standing 5 or above — declared `gate: 5`
+  - `closeCloud` — standing 5 or above — declared `gate: 5`
+  - `setCloud` — standing 5 or above — declared `gate: 5`
 
 | Phase | Method | Chain |
 | --- | --- | --- |

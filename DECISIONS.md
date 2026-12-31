@@ -6230,6 +6230,18 @@ written and is `@frontierjs/mcp` since `FJS-D258`.
 
 ## Query & write semantics (Litestone)
 
+### <a id="fjs-d2670"></a>2026-12-31 · `FJS-D2670` — A call that writes one row is refused unless its `where` names one, and a composite key is named whole.
+
+Asked finishing the second junction bug hunt ([`FJS-5184`](ISSUES.md#fjs-5184), [`FJS-5185`](ISSUES.md#fjs-5185)). `delete({ where: { k } })` over two rows removed both and answered one, and `transition(1, 'close')` on an `@@id([a, b])` moved every row sharing `a`. [`FJS-D238`](#fjs-d238) refused the same for services. Prisma types this `where` as a unique one, and Rails and Django address such a row by the whole key. Lost: refusing only when two rows really match, which shows the mistake once the data has a second one; and teaching `due()` the whole key, which no model here needs.
+
+- **Names one row** means one non-null value, at the top level, for every column of the `@id`, a `@unique` or a `@@unique`. Other filters only narrow. A partial unique does not count.
+- **Covered:** `update`, `delete`, `remove`, `upsert`, their nested forms and named scopes. `restore` answers a list and is unchanged.
+- **A composite key:** `@@commitment` is a schema error, and `transition(null, name, { where: { a, b } })` names the row.
+
+*Lives in:* `packages/litestone/src/core/one-row.js` · `packages/litestone/src/core/client.js` · `packages/litestone/src/core/parser.js`
+
+*Enforced by:* `packages/litestone/test/single-row-writes-name-one-row.test.ts` § names the model, the keys and the verb for several rows (covers: a single-row write whose `where` names no one row) · `packages/litestone/test/single-row-writes-name-one-row.test.ts` § refuses one id, and a where naming only part of the key (covers: a move on a composite key)
+
 ### <a id="fjs-d2623"></a>2026-12-30 · `FJS-D2623` — May an update change a row's key, and who chooses the key of a new `User` — A different value for any member of the key is refused on every update verb, `asSystem()` included, with no lift; the stored value is accepted; `upsertMany` keeps the stored key. `User.id` becomes `@system`, whose `system: ['id']` is the override at create.
 
 Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **A** was picked over **B** (refuse the key by name, as `@immutable` does. Junction's client sends `id` in its patch body, so every such caller changes), **C** (A with a per-call lift. No caller found needs one).
@@ -10388,6 +10400,17 @@ generated BLOCKED (commented out, with fix options); `autoMigrate` reports
 tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
+
+### <a id="fjs-d2671"></a>2026-12-31 · `FJS-D2671` — A webhook's owner turns it off and on with one switch, and turning it back on stops its earlier failures counting.
+
+Asked finishing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G169`). Three dead deliveries switched a registration off, and only `store.setActive` could undo it. The switch is `app.webhooks.setActive(id, active)` and `PATCH /webhooks/{id}` taking `{ active }`, limited as every management route is ([`FJS-D2663`](#fjs-d2663)). GitHub's update call takes `active`, and Stripe's takes `disabled`. Lost: GitLab's way, where a passing test request turns it on, since an owner could not pause one; and Shopify's, registering again, which changes the secret.
+
+- **The failure count** starts from the last time it went from off to on. Counted from before, one more failure switched it off again.
+- **Retries that waited** while it was off go out once it is on.
+
+*Lives in:* `packages/junction/src/plugins/webhooks/index.ts`
+
+*Enforced by:* `packages/junction/test/outbox-and-webhooks-recover.test.ts` § the route switches it off and on, and answers it without the secret (covers: the switch) · `packages/junction/test/outbox-and-webhooks-recover.test.ts` § the failures that switched it off stop counting, and new ones count again (covers: the count) · `packages/junction/test/outbox-and-webhooks-recover.test.ts` § has its own retries due again once it is active (covers: waiting retries)
 
 ### <a id="fjs-d2667"></a>2026-12-31 · `FJS-D2667` — What a paused job, a tenant calendar, an unknown backfill, an hourly counter, an optional variable and the default API server do.
 
@@ -20079,6 +20102,18 @@ verified admin 5. Invariant 6 has no exceptions. Basecamp's gates are outstandin
 work, not a decision.)*
 
 ## Repo conventions
+
+### <a id="fjs-d2673"></a>2026-12-31 · `FJS-D2673` — Q12 — How a cloud run's outcome gets back to the screen — The session pushes `result.json` and its report to a branch of one private GitHub repository, and Workbench reads it with `gh`.
+
+Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (The session pushes to a branch of this repository), **C** (The screen links the session, and the owner reads it there).
+
+The paper's recommendation, taken as written: B publishes unfixed holes, and C leaves nothing to show or count. Reopen path: a read door on claude.ai's side.
+
+### <a id="fjs-d2672"></a>2026-12-31 · `FJS-D2672` — Q21 — What `@clerk` in Workbench Messages is — The owner's alone: a message that starts with `@clerk` goes to Clerk and never to the room, the answer is in a pane beside it, and every change in that chat waits on a card, a Don't ask skill included.
+
+Asked in [`IDEAS/workbench-memory.md`](IDEAS/workbench-memory.md) § Open questions. **A** was picked over **B** (A bot account on the chat server that the whole team can call).
+
+As recommended: the owner approved it in chat: Clerk acts with their accounts and reads their notes, so only they may call it. It narrows FJS-D2652: in a chat started from a room, Don't ask is treated as Ask me, follow-ups included, because the room's posts are other people's words in the run.
 
 ### <a id="fjs-d2669"></a>2026-12-31 · `FJS-D2669` — Q20 — How Clerk stores something when the owner asks it to in the chat — The chat writes the draft itself, and the owner's Save under the answer commits it.
 

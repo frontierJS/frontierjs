@@ -9804,6 +9804,14 @@ function validate(schema) {
         target = schema.models.find(m => m.name === rel.type.name)
         if (!target) continue
       }
+      const targetKey = target.attributes.find(a => a.kind === 'id')?.fields
+      if (targetKey?.length > 1) {
+        errors.push(
+          `Model '${model.name}': ${label} moves ${c.via ? `${target.name}, which` : `a row of this model, which`} is ` +
+          `keyed by ${targetKey.join(' + ')}. A commitment names the row it owes by one id, so it would move every row ` +
+          `sharing '${targetKey[0]}'. Give ${target.name} a single @id and keep the pair as @@unique([${targetKey.join(', ')}])`)
+        continue
+      }
       const moves = movesOf(target)
       if (!moves.has(c.transition)) {
         errors.push(

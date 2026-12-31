@@ -167,6 +167,16 @@ and not here. Read the section for a path before changing code under it.
   caught as well as a service-level hook. The check matches **marked** hooks, not
   names: an app may call its own hook `announce`, and suppressing a real one on a
   name collision would silently stop broadcasting (`FJS-045`).
+- **The removal an update owes is the tap's to send on either path.** Only the
+  write tap holds the row's before-image, and a service announcing through
+  `announce()` declares no `channel:` for it to send to. The hook leaves the
+  channels it resolved for each row on the call's record (`announcedTo`,
+  `core/context.ts`) and the tap sends its removals-only pass to them
+  (`whenAnnouncedTo`). Either may arrive first — the tap hears a write one
+  `setImmediate` after it, the hook runs once the method has returned — so a
+  removal waits on the record until a channel is named; under a transaction the
+  events arrive at the commit with the outermost call in force, so the channels
+  are kept on the commit scope too (`FJS-5156`, `test/realtime-grading.test.ts`).
 - **`channel:` takes three shapes.** A string names the channel, `false` is the
   declared opt-out (from `announceDefault` too), and a function `(data, ctx) =>
   app.channel(…)` picks the target per write — the shape for a workspace or a

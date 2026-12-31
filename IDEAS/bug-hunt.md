@@ -24,7 +24,7 @@ nobody has proved, and some will be wrong.
 | auth | whole package | 71 (3 high) | 70 on main, `6c962e30e`; `FJS-5064` open | 52, `FJS-5065` |
 | mesa | whole package | 49 (9 high) | on main: `ec0f71244`, then the leads' fixes up to `bf966269e` | none unchecked. The 884 leads were run 2026-12-29: 745 real (24 high, 188 medium, 533 low), of which the 24 high and 188 medium are fixed and 515 low are open (`FJS-5145`), 72 fixed or not reproduced, 30 repeats, 20 wrong, 14 intended, 3 untestable, in `.cache/bug-hunt/mesa-884/REPORT.md` |
 | junction, request path | 25 files, 22,035 lines | 50 (28 high) | on main, `ec0f71244`; `FJS-5085` half open | most of 733 raised, `FJS-5086` |
-| junction, second half | 24,223 lines | 212 (26 high) | high on main, `4e210ef34`; medium fixed, uncommitted; 61 low open, `FJS-5170` | none |
+| junction, second half | 24,223 lines | 212 (26 high) | high on main, `4e210ef34`; medium on main, `f79d3511e`; 61 low open, `FJS-5170` | none |
 | conduit | whole package, but see below | 33 (10 high) | on main, `32b34aba8` | 308, `FJS-5106` |
 | caravan | 7 files, 5,013 lines | 48 (1 high) | on main, `4c30ce52f` | 180, `FJS-5098` |
 | outpost | whole package, 8,571 lines | 76 (5 high) | 75 on main, `FJS-5117` to `FJS-5132`; 1 proved and open, `FJS-5133` | 11, `FJS-5134` |

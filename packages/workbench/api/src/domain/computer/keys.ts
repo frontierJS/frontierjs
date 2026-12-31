@@ -75,10 +75,11 @@ function rows({ home }: Where = {}): Key[] {
   for (const [root, r] of Object.entries(report.roots)) {
     for (const e of r.entries) if (e.secret && !e.pattern) addTree(`${root}/${e.name}`, e.path)
   }
-  // Workbench's own two files and Haven's signing key are outside the catalog's four roots.
+  // Workbench's own files and Haven's signing key are outside the catalog's four roots.
   const wb = workbenchDir()
   add('workbench/peer.json', join(wb, 'peer.json'))
   add('workbench/push.json', join(wb, 'push.json'))
+  add('workbench/cloud.json', join(wb, 'cloud.json'))
   add('state/haven/key.json', join(stateDir(pinned(home)), 'haven', 'key.json'))
   return out
 }

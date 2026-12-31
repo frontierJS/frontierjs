@@ -114,7 +114,7 @@ describe('the stored key is accepted', () => {
     await expect(db.tag.update({ where: { slug: 't' }, data: { key: 'z' } })).rejects.toThrow(REFUSED)
     const at = new Date('2026-01-01T00:00:00.000Z')
     await db.reading.create({ data: { at, value: 1 } })
-    expect((await db.reading.update({ where: { value: 1 }, data: { at, value: 2 } })).value).toBe(2)
+    expect((await db.reading.update({ where: { at }, data: { at, value: 2 } })).value).toBe(2)
   })
 
   test('a row the where does not reach is still a miss', async () => {

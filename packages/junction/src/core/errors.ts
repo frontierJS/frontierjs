@@ -4,6 +4,7 @@
 
 import { redactBy } from '@frontierjs/toolbelt/redact'
 import { FAULTS, faultOf, type FaultKind } from '@frontierjs/toolbelt/fault'
+import { isBulkFailure } from './envelope.ts'
 
 /**
  * One thing wrong with the request, as code writes it: a place in the body by
@@ -479,6 +480,20 @@ export function redactProtected(
   return redactBy(value, (k) => Object.hasOwn(fields, k), seen)
 }
 
+// A write of many that wrote nothing carries each row's thrown value in
+// `data.errors`. The walk copies an Error holding own members into a bare
+// object, which the boundary answers as a 500, so only the row beside it is
+// walked; the thrown value is redacted where it is answered itself.
+function redactRefusal(data: unknown, fields: Record<string, string>): unknown {
+  const rows = (data as { errors?: unknown }).errors
+  if (!Array.isArray(rows) || !rows.length || !rows.every(isBulkFailure)) return redactProtected(data, fields)
+  const { errors: _, ...rest } = data as Record<string, unknown>
+  return {
+    ...(redactProtected(rest, fields) as object),
+    errors: rows.map(row => ({ data: redactProtected(row.data, fields), error: row.error })),
+  }
+}
+
 /**
  * Is this a development machine? Unset reads as development, as `loadConfig`
  * does; any OTHER value but `development` and `test` is a deployment, so a
@@ -500,7 +515,7 @@ function inDebug(debug: boolean | undefined): boolean {
 export function sanitizeError(fe: FrameworkError, opts: SanitizeOptions = {}): FrameworkError {
   const fields = opts.protectedFields
   if (fields && Object.keys(fields).length && fe.data != null) {
-    fe.data = redactProtected(fe.data, fields)
+    fe.data = redactRefusal(fe.data, fields)
   }
 
   if (opts.correlationId) fe.instance = opts.correlationId

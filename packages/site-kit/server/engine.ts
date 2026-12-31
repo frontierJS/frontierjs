@@ -5,6 +5,7 @@ import type { Stream } from '@frontierjs/conduit-anthropic'
 import { siteCheckout, type SiteCheckout } from './checkout.ts'
 import { editableRules, type EditableRules } from './editable.ts'
 import { ADDRESS_WAIT_SECONDS, waitForAddress } from './await-address.ts'
+import type { Schedule, Schedules } from './schedules.ts'
 import type { Release, Site, SiteCloudflare, Sites, SystemSite } from './sites.ts'
 
 export interface BuildRequest {
@@ -54,6 +55,22 @@ export interface Published {
   outcome: 'succeeded' | 'failed'
   /** The step a failed publish stopped at. */
   step: string | null
+  /** The schedule it came from, as it ended. Absent on one a person pressed. */
+  schedule?: Schedule
+}
+
+export interface ScheduleHeld {
+  site: Site
+  schedule: Schedule
+  /** The draft's head now, which is not `schedule.head` and will not go live. */
+  head: string
+}
+
+export interface ScheduleFailed {
+  site: Site
+  schedule: Schedule
+  /** In words for whoever scheduled it. */
+  reason: string
 }
 
 export interface Previewed {
@@ -88,12 +105,23 @@ export interface SiteDraftsOptions {
    * many were told. It is all that `ready` does, so without it `ready` refuses.
    */
   draftWaiting?: (event: DraftWaiting) => Promise<number>
+  /** Publishing at a time somebody chose. The app also keeps the clock (`SiteDraftsPlugin.publishScheduled`). Absent: a schedule is refused, saying it is not set up. */
+  schedules?: Schedules
   /** Told after the fact. A throw is logged and changes nothing. */
   observers?: {
     /** A release ended. */
     published?(event: Published): unknown
     /** A draft's build ended, before its preview reads ready. */
     previewed?(event: Previewed): unknown
+    /**
+     * A scheduled draft was edited by somebody who may not publish it, so it
+     * will not go live until somebody who may schedules it again. Told on every save that leaves it
+     * so: a notice keyed on `schedule.id` and `schedule.head` is one per
+     * approved version.
+     */
+    scheduleHeld?(event: ScheduleHeld): unknown
+    /** A schedule ended before it became a release. One that became a release is told by `published`. */
+    scheduleFailed?(event: ScheduleFailed): unknown
   }
   /** How long a build's address is waited for once it has uploaded; 0 is no wait. */
   addressWaitSeconds?: number
@@ -106,6 +134,10 @@ export interface Engine extends SiteDraftsOptions {
   rules: EditableRules
   /** The app's logger once the plugin is configured. */
   log: Log
+  /** The publishes this process is running, by release. */
+  publishing: Map<string, Promise<{ outcome: string }>>
+  /** The last turn taken on each site (`inTurn`). */
+  turns: Map<string, Promise<unknown>>
 }
 
 export function createEngine(options: SiteDraftsOptions): Engine {
@@ -114,7 +146,20 @@ export function createEngine(options: SiteDraftsOptions): Engine {
     core:  siteCheckout({ dir: options.dir, env: options.env }),
     rules: editableRules({ components: options.components }),
     log:   { warn: (message, meta) => console.warn(message, meta ?? '') },
+    publishing: new Map(),
+    turns:      new Map(),
   }
+}
+
+/**
+ * One at a time per site: what decides whether a release may start, and queues
+ * it. Two drafts due the same minute would each find no release in flight, and
+ * the second deploy would take the first one's change off the live site.
+ */
+export function inTurn<T>(engine: Engine, site: string, fn: () => Promise<T>): Promise<T> {
+  const turn = (engine.turns.get(site) ?? Promise.resolve()).catch(() => {}).then(fn)
+  engine.turns.set(site, turn)
+  return turn
 }
 
 /** Run one observer. */

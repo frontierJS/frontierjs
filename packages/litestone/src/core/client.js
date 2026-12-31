@@ -24,6 +24,7 @@ import {
   sqlFragment, ident, quoteIdent, and, join as sqlJoin, pageSql } from './query.js'
 import { scoreByDistance, DISTANCE_FIELD } from './vector.js'
 import { hasTransforms, buildValidationMap, zoneOffsetFields, validateJsonPatch, typeMemberDefault, ValidationError } from './validate.js'
+import { namesOneRow, oneRowRefusal, rowKeysOf } from './one-row.js'
 import { createCardinalityLedger, refuseChildlessCreate } from './cardinality.js'
 import { createExclusionLedger } from './exclusion.js'
 import { buildZonedMap, makeZoned, zonedDayCompare } from './zoned.js'
@@ -3582,6 +3583,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     const vis = visibleWhere('remove', where, { withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf })
     const w = whereFragment(vis.where)
     if (!w) throw new Error(`remove on "${tableName}" requires a where clause`)
+    requireOneRow('remove', where)
     const where0 = and(w, vis.policy)
     const result = { select: undefined, include: undefined }
     if (!softDelete && !stamp) return deletePlan('remove', where, vis, null, true, result)
@@ -3612,6 +3614,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     // stop being refused.
     if (!buildWhere(where, [], null, null, null, null, fieldKinds, columnMap))
       throw new Error(`delete on "${tableName}" requires a where clause — use deleteMany({}) to delete all rows`)
+    requireOneRow('delete', where)
     // Through `whereFragment` like every other where in the client: a
     // `@encrypted(deterministic: true)` or `@hashed` column stores bytes the
     // caller never sends, so a raw comparison against the plaintext matches
@@ -3952,6 +3955,14 @@ function makeTable(readDb, writeDb, shape, ctx) {
     return rest
   }
 
+  // After the gate, so a caller it refuses hears that first. An empty where
+  // is each verb's own refusal.
+  function requireOneRow(verb, where) {
+    if (!where || !Object.keys(where).length) return
+    const refusal = oneRowRefusal(verb, where, shape.model, ctx)
+    if (refusal) throw refusal
+  }
+
   // Everything an update decides before its unit opens, and the planner its
   // unit runs: `plan(extraFKs)` takes the foreign keys a belongsTo nested
   // write made and answers the plan, or null for a row outside the caller's
@@ -3966,6 +3977,7 @@ function makeTable(readDb, writeDb, shape, ctx) {
     refuseSoftDeleteWrite(data, 'update')
     refuseSystemEntries(system, ['update'])
     if (plugins?.hasPlugins) await plugins.beforeUpdate(modelName, { where, data, include, select, system }, ctx)
+    requireOneRow('update', where)
     await enforceValueSets(modelName, [data], ctx, { where })
     const stamped = new Set()
     data = stampFromAuth(data, shape.updatedBy, ctx.auth, stamped)
@@ -5334,6 +5346,7 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // update would write, or an upsert against an excluded row reads as
       // absent and tries to INSERT one that is already there.
       const _upFlags = { withDeleted, onlyDeleted, withTemplates, onlyTemplates, withExpired, onlyExpired, asOf }
+      requireOneRow('upsert', where)
       // Use findFirst to determine path, but wrap the create in a savepoint so
       // a concurrent insert between our check and our insert doesn't cause a
       // unique constraint error — instead we retry as an update.
@@ -5618,6 +5631,16 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
         throw new TransitionNotFoundError(tableName, transitionName, [...new Set(available)])
       }
 
+      // One value cannot name a row whose key is several columns: it matched
+      // every row sharing the first of them, and moved them all.
+      const keyCols = _keyCols()
+      const whole   = where != null && namesOneRow(where, [keyCols])
+      if (keyCols.length > 1 && !whole && !namesOneRow({ [by]: id }, rowKeysOf(shape.model)))
+        throw new ValidationError([{ path: ['id'], message:
+          `${modelName}.transition() moves one row, and ${modelName} is keyed by ${keyCols.join(' + ')}, so one id ` +
+          `names several. Name every key column: transition(null, '${transitionName}', { where: { ${keyCols.join(', ')} } }).` }])
+      const byId = id == null && keyCols.length > 1 ? {} : { [by]: id }
+
       // `{ system: true }` becomes the column mechanism: a move is a write to
       // this field, so the two hatches are one. Stated as a boolean here because
       // the caller has already named the move, and the field it writes is not
@@ -5630,7 +5653,8 @@ SELECT _id, MIN(_depth) AS _depth FROM _t GROUP BY _id`.trim()
       // `where` narrows the one row, as it does for update(): a row it excludes
       // answers null like an absent id. In AND so it cannot replace the id.
       return this.update({
-        where: where ? { AND: [where], [by]: id } : { [by]: id },
+        where: keyCols.length > 1 && whole ? { ...where, AND: [...[where.AND ?? []].flat(), byId] }
+             : where ? { AND: [where], ...byId } : byId,
         data:  { [targetField]: targetValue },
         _move: transitionName,
         ...(system ? { system: [targetField] } : {}),

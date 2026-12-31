@@ -342,6 +342,37 @@ so its fixes land in the working tree (Q11) and the day's cap does not count it.
 Build record: `docs/plan-done.md` § IDEAS/autopilot.md. Still owed for *Done
 when*: the owner's one real batch, Prep to last row.
 
+### Phase 6 — Runs off this machine
+
+Goal: the owner sees how main stands and starts the heavy work in a Claude Code
+cloud session from the screen, so CI and hunts stop using this laptop.
+Done when: one real CI run and one real hunt go from the button to a report on
+the screen, and `verify-atlas.mjs` covers setup, start and report on stand-ins.
+
+Each is started by hand; none is a schedule entry, so § Guards' day caps do not
+count them. They are not in the loops' logs either: `~/.fli/cloud-runs.json`
+holds what was started, and an outcome is read off its branch, never stored.
+
+- [x] 6.1 The Cloud tab: main's last CI run, its last green and what failed; the
+      hunts and stranger runs so far; what this machine has that GitHub lacks.
+      *Built 2026-12-31: `api/src/domain/atlas/cloud.ts`, `AtlasCloud.mesa`.*
+- [x] 6.2 Start and report: a saved cloud task's Fire URL and token, the order it
+      sends, and `result.json` read back from the private repository (Q12).
+      *Built 2026-12-31. No report in eight hours shows as overdue.*
+- [x] 6.3 What a session does, as the `cloud-run` skill: get CI green, or hunt
+      one package. The prompt saved at claude.ai only points at it. The hunt's
+      agent limit is typed on the screen and starts at 100; the skill's own
+      default for a hunt on this machine stays 20.
+      *Built 2026-12-31.*
+- [ ] 6.4 Setup: the two cloud tasks and their tokens, by the owner, once
+      `cloud-run` is on main.
+- [ ] 6.5 The first real CI run, then the first real hunt.
+  - Nothing but the skill's own words keeps an unfixed security bug out of a
+    public branch here: a session that can open a CI fix can push anything.
+- [ ] 6.6 Brief 02 for stranger runs, a change to an app. Brief 01 has had its
+      three blind runs.
+- [ ] 6.7 Fix a hunt's bugs from the screen, once 6.5 shows what a report holds.
+
 ## Open questions
 
 - ~~**Q1 — Can the shipped Basecamp reach `scripts/`?**~~ **Answered 2026-11-02 (`FJS-D1776`): A — V1 is local dev only: the job refuses with the same message the atlas screen gives when not offered.** In local dev the checkout
@@ -454,3 +485,13 @@ when*: the owner's one real batch, Prep to last row.
     guards against is a merge with nobody present. B leaves a patch per closed
     row to apply by hand, about 49 for the first batch. Reopen path: B as a tick
     on Start, if a batch is ever left running overnight in a shared tree.
+- ~~**Q12 — How a cloud run's outcome gets back to the screen.**~~ **Answered 2026-12-31 (`FJS-D2673`): A — The session pushes `result.json` and its report to a branch of one private GitHub repository, and Workbench reads it with `gh`.** Starting a saved
+  cloud task answers with a session link and nothing after it, and its token
+  cannot read anything. This repository is public, and a hunt's report names
+  bugs nobody has fixed.
+  - **A** — The session pushes `result.json` and its report to a branch of one
+    private GitHub repository, and Workbench reads it with `gh`.
+  - **B** — The session pushes to a branch of this repository.
+  - **C** — The screen links the session, and the owner reads it there.
+  - **Recommend A** — B publishes unfixed holes, and C leaves nothing to show or
+    count. Reopen path: a read door on claude.ai's side.

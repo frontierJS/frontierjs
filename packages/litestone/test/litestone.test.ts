@@ -2887,7 +2887,7 @@ describe('client — soft delete', () => {
 
   afterEach(async () => {
     // hard delete everything between tests
-    await db.user.delete({ where: { id: { in: [1,2,3] } } })
+    await db.user.deleteMany({ where: { id: { in: [1,2,3] } } })
     await db.account.delete({ where: { id: 1 } })
   })
 
@@ -17243,7 +17243,7 @@ describe('generateTypeScript', () => {
       model Note { id Int @id }
     `)
     const dts = generateTypeScript(withMoves)
-    expect(dts).toContain('transition(id: TRow | string | number, name: TMove, opts?: { system?: boolean }): Promise<TRow>')
+    expect(dts).toContain('transition(id: TRow | string | number | null, name: TMove, opts?: { system?: boolean; by?: string; where?: TWhere }): Promise<TRow>')
     expect(dts).toContain("readonly order: TableClient<Order, OrderCreate, OrderUpdate, OrderWhere, OrderRelations, 'pay' | 'ship', 'status' | 'id', {}, {}, 'Order'>")
     expect(dts).toContain("readonly note: TableClient<Note, NoteCreate, NoteUpdate, NoteWhere, NoteRelations, never, 'id', {}, {}, 'Note'>")
   })
@@ -24224,7 +24224,7 @@ describe('@@hasTemplates — runtime', () => {
   afterAll(() => db.$close())
 
   beforeEach(async () => {
-    await db.quote.delete({ where: { id: { in: [1,2,3,4,5] } }, withTemplates: true })
+    await db.quote.deleteMany({ where: { id: { in: [1,2,3,4,5] } }, withTemplates: true })
     await db.quote.createMany({ data: [
       { id: 1, number: 'INST-1', total: 100, isTemplate: false },
       { id: 2, number: 'INST-2', total: 200, isTemplate: false },
@@ -24473,7 +24473,7 @@ describe('@@hasTemplates + @@softDelete — composition', () => {
   afterAll(() => db.$close())
 
   beforeEach(async () => {
-    await db.item.delete({ where: { id: { in: [1,2,3,4] } }, withTemplates: true })
+    await db.item.deleteMany({ where: { id: { in: [1,2,3,4] } }, withTemplates: true })
     await db.item.createMany({ data: [
       { id: 1, name: 'I-1', isTemplate: false },
       { id: 2, name: 'I-2', isTemplate: false },
@@ -24540,7 +24540,7 @@ describe('@@hasTemplates — nested includes', () => {
   afterAll(() => db.$close())
 
   beforeEach(async () => {
-    await db.quote.delete({ where: { id: { in: [1,2,3] } }, withTemplates: true })
+    await db.quote.deleteMany({ where: { id: { in: [1,2,3] } }, withTemplates: true })
     await db.account.delete({ where: { id: 1 } })
     await db.account.create({ data: { id: 1, name: 'Acme' } })
     await db.quote.createMany({ data: [
@@ -24629,8 +24629,8 @@ describe('write payload — unknown fields are silently stripped', () => {
   afterAll(() => db.$close())
 
   beforeEach(async () => {
-    await db.user.delete({ where: { id: { in: [1,2,3,99] } } })
-    await db.account.delete({ where: { id: { in: [1,2,3,99] } } })
+    await db.user.deleteMany({ where: { id: { in: [1,2,3,99] } } })
+    await db.account.deleteMany({ where: { id: { in: [1,2,3,99] } } })
   })
 
   test('flat create with bogus field succeeds — key stripped, no SQLite error', async () => {

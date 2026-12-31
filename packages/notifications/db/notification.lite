@@ -28,7 +28,7 @@
 // No `channel` and no `sentAt`. Delivery is a TRANSPORT concern and a transport
 // is not this row: one notification fans out to in-app, email and whatever else
 // is registered, so a delivery column here would be one of N answers. In this
-// framework a *channel* is junction's broadcast set (FJS-D06).
+// framework a *channel* is junction's broadcast set.
 //
 // No `dismissedAt` beside `readAt`. Read and dismissed is a product decision
 // rather than a shape one; add it when a screen distinguishes them.
@@ -65,11 +65,11 @@ model Notification {
   // "has this gone out" stays a query on (type, subjectId) -- the same trade
   // User.accountId makes in auth.
   //
-  // Spelt subjectType/subjectId like AuditEvent's pair (FJS-D1361).
+  // Spelt subjectType/subjectId like AuditEvent's pair.
   subjectType String?
   subjectId   String?
   // What the definition's `key` answered, so a retried send finds the row its
-  // first attempt wrote rather than writing a second (FJS-D872). Null for a
+  // first attempt wrote rather than writing a second. Null for a
   // notification that declares no key, and SQLite counts nulls as distinct, so
   // the unique below never holds an unkeyed send back.
   deliveryKey String?
@@ -98,7 +98,7 @@ model Notification {
 // A writable handle to somebody's device: whoever holds the endpoint and both
 // keys can put a notification on that screen. So the keys are @encrypted, which
 // means an app installing this fragment passes `encryptionKey` to createClient
-// whether or not it sends push (FJS-D1442), and the gate is the owner's alone.
+// whether or not it sends push, and the gate is the owner's alone.
 // The webPush() driver reads them through asSystem() to encrypt a payload.
 //
 // The column names are the ones `subscription.toJSON()` and the driver's
@@ -123,7 +123,7 @@ model PushSubscription {
   lastSeenAt DateTime?
   createdAt  DateTime  @default(now())
   // A 404 or 410 from the push service retires the row here. A retired row
-  // keeps its endpoint (FJS-D65), so a browser that hands the same endpoint
+  // keeps its endpoint, so a browser that hands the same endpoint
   // back is restored by the subscribe route rather than refused as a duplicate.
   deletedAt  DateTime?
 

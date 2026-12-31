@@ -3,8 +3,10 @@
 //
 //   GET  /drafts  sites  the sites the caller may edit, with their role
 //   GET  /drafts  list   { appId } — the site's open drafts, newest first, its last publish, and
-//                        whether it has a first release (`hasRelease`)
+//                        whether it has a first release (`hasRelease`); its schedules, whether it can
+//                        be scheduled (`canSchedule`), and where a new post goes (`newPost`, null for none)
 //   POST /drafts  open   { appId, name } — a draft branched from the site's branch
+//   POST /drafts  post   { appId, title, timeZone? } — a draft holding one new post, from the site's template
 //   GET  /drafts  files  { appId, draft } — the markdown and components an owner may edit on it: { files, code }, code the `.mesa` subset
 //   GET  /drafts  read   { appId, draft, path } — one file as a form, with the blob a save names; a component as its whole `body`, `kind: 'code'`
 //   POST /drafts  save   { appId, draft, path, blob, body?, values?, message? } — one commit, pushed
@@ -20,7 +22,10 @@
 //   POST /drafts  discard { appId, draft } — that ask's answer dismissed
 //   POST /drafts  undo    { appId, draft } — the ask's commit reverted on the draft
 //   POST /drafts  ready  { appId, draft } — tell whoever holds `publish` the draft is waiting (the `edit` role)
-//   POST /drafts  publish { appId, draft } — merge, build, deploy (the `publish` role)
+//   POST /drafts  publish { appId, draft, timeZone? } — merge, build, deploy (the `publish` role)
+//   POST /drafts  schedule { appId, draft, head, publishAt, timeZone } — publish that version at that time
+//                         (the `publish` role); asked again, the draft's new time or its new version
+//   POST /drafts  unschedule { appId, draft } — that called off (the `publish` role)
 //   POST /drafts  firstRelease { appId } — the production branch, deployed and recorded (an administrator)
 //   GET  /drafts  history { appId } — the site's live releases, newest first, each with what it shipped
 //   POST /drafts  revert  { appId, release } — a draft undoing one publish
@@ -68,17 +73,20 @@
 // a draft; it undoes a publish and never a developer's deploy.
 
 import { $, BadRequest, Conflict, createService, Forbidden, LEVELS, NotFound, refuseDelegated, Unauthorized, type IAuth } from '@frontierjs/junction'
+import { isZoneName } from '@frontierjs/toolbelt/datetime'
 import { parseFrontmatter, splitFrontmatter } from '@frontierjs/toolbelt/frontmatter'
 import { locateText } from '@frontierjs/toolbelt/textedit'
 import { byOrder } from '../src/collection.js'
 import { ACTS, applyEdit, applyPhoto, arrangeCollection, collectionOf, formOf, mediaFolder, photoName } from '../src/editable.js'
 import { ASK_MAX_REQUEST, askBusy, askMessage, askPage, askStatuses, askStreamFor, dropAsk, markAsk, queueAsk, type AskStatus } from './ask.ts'
 import { CheckoutError, StaleDraft, type Author, type FileChange } from './checkout.ts'
-import type { Engine } from './engine.ts'
+import { inTurn, type Engine } from './engine.ts'
 import type { SiteJobs } from './jobs.ts'
 import { checkedSvg, isSvg, PhotoRefused, reencodePhoto } from './photo.ts'
+import { newPostOf, postDate, stampPosts, startPost } from './posts.ts'
 import { isSitePreviewOrigin, settledPreviews } from './previews.ts'
 import { releasedCommit, releaseInFlight } from './publish.ts'
+import { isOpen, openSchedule, type Schedules } from './schedules.ts'
 import type { Caller, SiteRole, SystemSite } from './sites.ts'
 
 type Granted = SystemSite & { role: SiteRole }
@@ -93,6 +101,14 @@ const HISTORY = 20
 
 /** How long a preview's key works: a sitting, not a standing credential. */
 const EDIT_KEY_MS = 8 * 60 * 60 * 1000
+
+/** The soonest a publish is scheduled for: nearer than this it is Publish. */
+const SOONEST_MS = 60_000
+
+/** A date and time that says which instant it is: with no offset it would be read in the server's zone. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/
+
+const MAX_TITLE = 200
 
 const SCOPE = { read: 'drafts:read', write: 'drafts:write' }
 const EDIT_SCOPES = Object.values(SCOPE)
@@ -136,6 +152,14 @@ function arg(name: string): string {
   const v = (($.data ?? {}) as Record<string, unknown>)[name] ?? ($.reserved as Record<string, unknown>)[name]
   if (typeof v !== 'string' || !v) throw new BadRequest(`${name} is required`)
   return v
+}
+
+/** The zone the call names, or null where it names none. */
+function zoneArg(): string | null {
+  const zone = ($.data as { timeZone?: unknown } | undefined)?.timeZone
+  if (zone === undefined || zone === null) return null
+  if (!isZoneName(zone)) throw new BadRequest(`'${String(zone).slice(0, 60)}' is not a time zone — one is named like America/Denver`)
+  return zone
 }
 
 function signedIn(): void {
@@ -220,6 +244,9 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
 
   const queuePreview = (site: string, draft: string, head: string) => jobs.queuePreview($.app, { site, draft, by: caller().id }, head)
 
+  /** After every save of a draft: its schedule follows it, and its preview is built. */
+  const draftMoved = (site: string, draft: string, head: string) => jobs.draftMoved($.app, { site, draft, by: caller().id }, head)
+
   const previewsOf = (site: string) => settledPreviews(dir, site, () => jobs.cutOffPreviews($.app, site))
 
   /** Each person's name by id. Never an email: a history is read by people who may not see one. */
@@ -243,14 +270,53 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
     return { id, outcome, draft, commit, by, byName, step, output, at: row.finishedAt ?? row.startedAt ?? row.createdAt }
   }
 
-  /** Queue a release of the site: a draft's publish, or with none its first. */
-  async function queueRelease(site: Granted, draft: string | null) {
-    const releases = sites.releases(site.id)
-    const running  = await releaseInFlight(releases)
-    if (running) throw new Conflict(`a release of this site is already ${running.outcome} — publish once it finishes`)
-    const publisher = await author()
-    const release   = await releases.queue({ draft, by: caller().id })
-    await jobs.dispatchPublish($.app, { site: site.id, release: release.id, publisher })
+  /** Queue a release of the site: a draft's publish, or with none its first. `ready` is asked once nothing is in its way. */
+  function queueRelease(site: Granted, draft: string | null, ready?: (publisher: Author) => Promise<unknown>) {
+    return inTurn(engine, site.id, async () => {
+      const releases = sites.releases(site.id)
+      const running  = await releaseInFlight(releases)
+      if (running) throw new Conflict(`a release of this site is already ${running.outcome} — publish once it finishes`)
+      const publisher = await author()
+      await ready?.(publisher)
+      const release = await releases.queue({ draft, by: caller().id })
+      await jobs.dispatchPublish($.app, { site: site.id, release: release.id, publisher })
+      if (draft) await dropSchedule(site.id, draft)
+    })
+  }
+
+  /** A draft published by hand is not published again at its time. */
+  async function dropSchedule(site: string, draft: string) {
+    if (!engine.schedules) return
+    try {
+      const open = await openSchedule(engine.schedules, site, draft)
+      if (open) await engine.schedules.cancel(open.id)
+    } catch (err) {
+      // The release is on its way, so the call has succeeded.
+      engine.log.warn('a draft was published by hand and its schedule could not be cancelled', { site, draft, error: (err as Error).message })
+    }
+  }
+
+  function publisherOnly(site: Granted): void {
+    if (site.role !== 'publish')
+      throw new Forbidden('Publishing this site takes the publish role — ask whoever runs it to publish, or to grant it')
+  }
+
+  function schedulesHere(): Schedules {
+    if (!engine.schedules) throw new BadRequest('Scheduling is not set up here — publish the draft yourself when it is time')
+    return engine.schedules
+  }
+
+  /** The site's schedules as a screen shows them. A failed one whose draft is gone was settled some other way. */
+  async function schedulesOf(site: string, drafts: { name: string, head: string }[]) {
+    const heads = new Map(drafts.map((d) => [d.name, d.head]))
+    const every = (await engine.schedules?.list(site) ?? []).filter((s) => isOpen(s) || heads.has(s.draft))
+    const names = await namesOf(every.map((s) => s.by))
+    return every.map((s) => ({
+      ...s,
+      byName: names.get(s.by) ?? null,
+      // Its own release moves the draft, which nobody edited.
+      changed: s.release === null && heads.get(s.draft) !== s.head,
+    }))
   }
 
   /** The draft's last ask, in one of `states`, or a refusal saying what it is instead. */
@@ -291,6 +357,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       { method: 'files', read: true, gate: LEVELS.VISITOR },
       { method: 'read', read: true, gate: LEVELS.VISITOR },
       { method: 'open', gate: LEVELS.VISITOR },
+      { method: 'post', gate: LEVELS.VISITOR },
       { method: 'save', gate: LEVELS.VISITOR },
       { method: 'arrange', gate: LEVELS.VISITOR },
       { method: 'photo', gate: LEVELS.VISITOR },
@@ -301,6 +368,8 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       { method: 'undo', gate: LEVELS.VISITOR },
       { method: 'ready', gate: LEVELS.VISITOR },
       { method: 'publish', gate: LEVELS.VISITOR },
+      { method: 'schedule', gate: LEVELS.VISITOR },
+      { method: 'unschedule', gate: LEVELS.VISITOR },
       { method: 'firstRelease', gate: LEVELS.ADMINISTRATOR },
       { method: 'history', read: true, gate: LEVELS.VISITOR },
       { method: 'revert', gate: LEVELS.VISITOR },
@@ -334,6 +403,9 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
         drafts: drafts.map((d) => ({ ...d, preview: previews[d.name] ?? null, ask: asks[d.name] ?? null })),
         published: await lastPublish(site),
         hasRelease: (await releasedCommit(sites.releases(site.id))) !== null,
+        schedules: await schedulesOf(site.id, drafts),
+        canSchedule: !!engine.schedules,
+        newPost: await checkout(() => newPostOf(engine, site, LIST_FETCH_MS)),
       }
     },
 
@@ -350,11 +422,63 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
 
     async publish() {
       const site = await grantedSite()
-      if (site.role !== 'publish')
-        throw new Forbidden('Publishing this site takes the publish role — ask whoever runs it to publish, or to grant it')
+      publisherOnly(site)
+      const zone = zoneArg() ?? 'UTC'
       const found = await draftOf(site)
-      await queueRelease(site, found.name)
+      // No preview of the dated post: the draft is on its way out.
+      await queueRelease(site, found.name, (by) => checkout(() => stampPosts(engine, site, found.name, found.head, postDate(Date.now(), zone), by)))
       return { draft: found.name, published: await lastPublish(site) }
+    },
+
+    async schedule() {
+      const site = await grantedSite()
+      publisherOnly(site)
+      const schedules = schedulesHere()
+      const seen = arg('head')
+      const said = arg('publishAt')
+      const at   = INSTANT.test(said) ? Date.parse(said) : Number.NaN
+      if (Number.isNaN(at)) throw new BadRequest('publishAt is a date and time with its offset, like 2027-01-05T07:00:00-07:00')
+      if (at - Date.now() < SOONEST_MS) throw new BadRequest('Choose a time at least a minute from now, or publish it now')
+      const timeZone = zoneArg()
+      if (!timeZone) throw new BadRequest('timeZone is required')
+      if ((await releasedCommit(sites.releases(site.id))) === null)
+        throw new BadRequest('no release of this site is recorded, so what is live is unknown — an administrator makes its first release first')
+
+      let dated: { draft: string, head: string } | null = null
+      const set = () => inTurn(engine, site.id, async () => {
+        const found = await draftOf(site)
+        if (found.head !== seen) throw new Conflict(`${found.name} changed since you looked at it — look at it again, then schedule it`)
+        const flight = await releaseInFlight(sites.releases(site.id))
+        if (flight?.draft === found.name) throw new Conflict(`${found.name} is being published now`)
+
+        // What is approved is what will ship, and that is the dated post.
+        const by   = await author()
+        const head = await checkout(() => stampPosts(engine, site, found.name, found.head, postDate(at, timeZone), by))
+        if (head !== found.head) dated = { draft: found.name, head }
+        const schedule = await schedules.set({ site: site.id, draft: found.name, head, publishAt: new Date(at).toISOString(), timeZone, by: caller().id })
+        return { draft: found.name, head, schedule }
+      })
+      try {
+        return await set()
+      } finally {
+        // Out of turn, which following a schedule takes for itself, and after the dated version is approved.
+        const { draft, head } = (dated ?? {}) as { draft?: string, head?: string }
+        if (draft && head) await draftMoved(site.id, draft, head)
+      }
+    },
+
+    async unschedule() {
+      const site = await grantedSite()
+      publisherOnly(site)
+      const schedules = schedulesHere()
+      const draft = arg('draft')
+      return inTurn(engine, site.id, async () => {
+        const open = await openSchedule(schedules, site.id, draft)
+        if (!open) throw new NotFound(`${draft} is not scheduled`)
+        if (open.release) throw new Conflict(`${draft} is being published now, so it is too late to call it off`)
+        await schedules.cancel(open.id)
+        return { draft }
+      })
     },
 
     async firstRelease() {
@@ -458,6 +582,22 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       return opened
     },
 
+    async post() {
+      const site = await grantedSite()
+      const data = ($.data ?? {}) as { title?: unknown }
+      const title = typeof data.title === 'string' ? data.title.replace(/\s+/g, ' ').trim() : ''
+      if (!title) throw new BadRequest('Give the post a title')
+      if (title.length > MAX_TITLE) throw new BadRequest(`A title is at most ${MAX_TITLE} characters`)
+      const file = await checkout(() => startPost(engine, site, title, postDate(Date.now(), zoneArg() ?? 'UTC')))
+      if ('refused' in file) throw new BadRequest(file.refused)
+      // A draft's name starts with a letter, and "5 ways to…" is an ordinary title.
+      const name = /^[a-z]/.test(file.slug) ? file.slug : `post-${file.slug}`
+      const by = await author()
+      const opened = await checkout(() => core.openDraftWith(site, name, file, by, `New post: ${title}`))
+      await queuePreview(site.id, opened.name, opened.head)
+      return { ...opened, path: file.path, address: file.address }
+    },
+
     async preview() {
       const site = await grantedSite()
       const found = await draftOf(site)
@@ -506,7 +646,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
         core.revertOnDraft(site, draft, ask.kept!, by, `Undo ${askMessage(ask.request).split('\n')[0]}`, pathRefusal),
       )
       markAsk(dir, site.id, draft, { state: 'undone' })
-      await queuePreview(site.id, draft, saved.commit)
+      await draftMoved(site.id, draft, saved.commit)
       return { draft, commit: saved.commit }
     },
 
@@ -565,7 +705,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
         const by = await author()
         const saved = await checkout(() => core.saveDraftFile(site, draft, { path, blob: file.blob, text, message }, by))
         const changed = saved.blob !== file.blob
-        if (changed) await queuePreview(site.id, draft, saved.commit)
+        if (changed) await draftMoved(site.id, draft, saved.commit)
         return { path, ...saved, changed }
       }
 
@@ -584,7 +724,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
       const by = await author()
       const saved = await checkout(() => core.saveDraftFile(site, draft, { path, blob: file.blob, text: edit.text, message }, by))
       const changed = saved.blob !== file.blob
-      if (changed) await queuePreview(site.id, draft, saved.commit)
+      if (changed) await draftMoved(site.id, draft, saved.commit)
       return { path, ...saved, changed }
     },
 
@@ -619,7 +759,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
           ),
         )
         const changed = saved.blob !== file.blob
-        if (changed) await queuePreview(site.id, draft, saved.commit)
+        if (changed) await draftMoved(site.id, draft, saved.commit)
         return { path, ...saved, changed }
       }
 
@@ -651,7 +791,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
         ),
       )
       const changed = plan.writes.length > 0
-      if (changed) await queuePreview(site.id, draft, saved.commit)
+      if (changed) await draftMoved(site.id, draft, saved.commit)
       return { path: plan.path ?? path, commit: saved.commit, changed, ...(plan.path ? { copy: plan.path } : {}) }
     },
 
@@ -700,7 +840,7 @@ export function draftsService(engine: Engine, jobs: SiteJobs) {
         ),
       )
       const changed = saved.commit !== file.head
-      if (changed) await queuePreview(site.id, draft, saved.commit)
+      if (changed) await draftMoved(site.id, draft, saved.commit)
       return { path, commit: saved.commit, changed, ...(src ? { photo: writes[0].path } : {}) }
     },
 

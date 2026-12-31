@@ -155,7 +155,7 @@ describe('search() under trigram, a word shorter than three characters', () => {
       { name: 'Émile Jöns', email: 'e@x.com'   },
       { name: 'Joan Gone',  email: 'jg@x.com'  },
     ] })
-    await db.contact.remove({ where: { name: 'Joan Gone' } })
+    await db.contact.removeMany({ where: { name: 'Joan Gone' } })
   })
   afterAll(() => db.$close())
 

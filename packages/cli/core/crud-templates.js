@@ -227,7 +227,8 @@ ${idFieldLine(o.res)}
   //
   // omitted is every column this table does NOT show, each with the reason, so
   // a column added to the schema that does not appear here is answerable
-  // without reading this file.
+  // without reading this file. The ones the resource file excludes are left
+  // out of it: somebody chose those.
   //
   // Asked AGAIN once declaredFields() has answered: on an @@extensible model
   // the custom fields one workspace declared are not in the schema, so the
@@ -242,7 +243,7 @@ ${idFieldLine(o.res)}
   function layout() {
     const ranked = ${o.res}.columns(${only})
     cols    = ranked.columns
-    omitted = ranked.omitted
+    omitted = ranked.omitted.filter(o => !o.reason.startsWith('excluded'))
 
     // A header is sortable where the SCHEMA says the column can be ordered by —
     // x-sortable is emitted only as an exception, so absent means yes and a
@@ -357,7 +358,7 @@ title: ${frontmatterValue(o.title)}
   // There is no form in this file, and no field name, type, enum value,
   // required flag or control choice either. <${o.form} /> IS the form — the
   // markup half of the Resource — so a create page and an edit page render the
-  // same fields and neither of them says what the fields are (Invariant 18).
+  // same fields and neither of them says what the fields are.
   //
   // What a page decides is what a page knows: the wording on the button, where
   // Cancel leads, and where a save goes afterwards.
@@ -466,8 +467,8 @@ ${idFieldLine(o.res)}${watch}
   // WATCHED, not fetched once. service.get() is the raw proxy and answers a
   // plain object, so a write from another tab, a job or a webhook reaches the
   // store and never this screen — which looks correct the whole time, because a
-  // screen re-reads after its OWN actions and never after anyone else's
-  // (FJS-533). record() subscribes to the same node the list is a view over,
+  // screen re-reads after its OWN actions and never after anyone else's.
+  // record() subscribes to the same node the list is a view over,
   // and is released when this page is torn down.
   //
   // Where this service's get() answers MORE than the row — an include, a count

@@ -14,7 +14,7 @@ import {
   type ServiceContext, type ServiceMethod, type AnyMethod,
   type CallOptions, type QueryDirectives,
 } from '../core/context.ts'
-import { isServiceResult, unwrapResult, type BulkFailure, type ServiceResult } from '../core/envelope.ts'
+import { isServiceResult, isBulkFailure, unwrapResult, type BulkFailure, type ServiceResult } from '../core/envelope.ts'
 import { splitParams } from '@frontierjs/toolbelt/directives'
 import { encodePairs, LIMITS } from '@frontierjs/toolbelt/query'
 
@@ -523,9 +523,6 @@ function bodyOf(fe: FrameworkError, ctx?: ServiceContext): ProblemBody {
   }
   return body
 }
-
-const isBulkFailure = (v: unknown): v is BulkFailure =>
-  v != null && typeof v === 'object' && 'data' in v && 'error' in v
 
 // The request's `instance` is said once, on the answer that carries the rows.
 const rowBody = (row: BulkFailure, ctx?: ServiceContext): BulkFailure => {

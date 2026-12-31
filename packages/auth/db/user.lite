@@ -14,7 +14,7 @@
 // exactly — it is what both substitutions match on.
 
 /// Who an account is. `user` is a person. `bot` is an automation a person set
-/// up, and `peer` is another app calling this one (`FJS-D1196`). It is what the
+/// up, and `peer` is another app calling this one. It is what the
 /// audit trail files as `actorType`, and only a `user` may sign in: the other
 /// two hold API keys and nothing else.
 enum UserKind { user bot peer }
@@ -63,7 +63,7 @@ model User {
   // @@auth names the principal model, which is what makes `auth().x` GRADED:
   // without it litestone can check no claim name, and a misspelling compiles to
   // NULL — which the SQL half reads as "nobody" and the JS half as "everybody",
-  // so one typo is a lockout on read and an open door on create (FJS-666). Every
+  // so one typo is a lockout on read and an open door on create. Every
   // app scaffolded with `fli new --auth` booted with that warning and its
   // policies unchecked.
   @@auth

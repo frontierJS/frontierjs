@@ -572,7 +572,7 @@ export interface TableClient<
   delete(args: { where: TWhere }): Promise<TRow | null>
   deleteMany(args: { where: TWhere; announce?: AnnounceMode }): Promise<{ count: number }>
   /** `system: true` makes a move declared `@system` — the gate, the row policies and the audit actor all survive, where asSystem() drops all three. */
-  transition(id: number | string, name: string, opts?: { system?: boolean; by?: string; where?: TWhere }): Promise<TRow>
+  transition(id: number | string | null, name: string, opts?: { system?: boolean; by?: string; where?: TWhere }): Promise<TRow>
   /** `refusedBy` says which half said no: a screen renders *not senior enough*, *not this record* and *not you, ever* differently, and neither the status nor a non-null `gate` separates them. */
   transitions(idOrRow: number | string | TRow): Promise<Array<{ name: string; field: string; from: string; to: string; gate: number | null; system: boolean; allowed: boolean; refusedBy: 'system' | 'gate' | 'capability' | 'policy' | 'guard' | null }>>
   /**

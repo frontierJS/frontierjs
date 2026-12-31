@@ -36,7 +36,7 @@ import { CRUD_METHODS } from './methods.ts'
 import type { ServiceContext, QueryDirectives, CallDb } from './context.ts'
 import { clampPagination, pageBounds, type PageBounds } from './directives.ts'
 import { columnsUnmoved } from './write-narrowing.ts'
-import { coveredWrite, stripProtected, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall, reenterAs } from './context.ts'
+import { coveredWrite, whenAnnouncedTo, stripProtected, freezeUser, setPrincipal, requestMeta, currentCall, callDb, setCallDb, enterCall, reenterAs } from './context.ts'
 import { toBulkFailure, partitionBulk, BULK_FAILURES, list, type BulkFailure } from './envelope.ts'
 import { singularize } from '@frontierjs/toolbelt/inflect'
 import { CALLER_TOKEN, COMBINATORS, parseDirectives, resolveCallerTokens } from '@frontierjs/toolbelt/directives'
@@ -5489,7 +5489,7 @@ export function announceDataWrites(
     mode: 'row' | 'gate' = 'row', tenants: readonly unknown[] | null = null,
     narrowed: { before: object; removalsOnly?: boolean } | null = null,
   ): void => {
-    const svc = app.services.get(name) as { channel?: unknown; model?: string | null } | undefined
+    const svc = app.services.get(name) as { channel?: unknown; model?: string | null; idField?: string } | undefined
     const manager = ('channels' in app ? app.channels : undefined) as {
       channel?:    (n: string) => { send?: (event: string, data: unknown) => void }
       sendGraded?: (
@@ -5502,7 +5502,35 @@ export function announceDataWrites(
     // Resolved as `announceToChannels` resolves it: a declaration, else the
     // app's default, and `false` is the opt-out from both.
     const decl = svc?.channel === undefined ? manager?.defaultAnnouncer ?? undefined : svc.channel
-    if (decl === undefined || decl === null || decl === false) return
+    const send = (targets: Target[]): void => {
+      if (typeof manager?.sendGraded === 'function') {
+        // Duck-typed like every other reach into the manager here, so a channel
+        // implementation predating grading still receives the announcement.
+        manager.sendGraded(targets, `${name} ${event}`, payload, {
+          db:       db,
+          accessor: serviceAccessor({ name, model: svc?.model }) ?? '',
+          label:    name,
+          ...(mode === 'gate' ? { tenants } : {}),
+          ...(narrowed ?? {}),
+        }, mode).catch(() => { /* a dead socket is not a background job's problem */ })
+        return
+      }
+      if (narrowed?.removalsOnly) return
+      for (const t of targets) {
+        const ch = typeof t === 'string' ? manager?.channel?.(t) : t
+        if (!ch?.send) continue
+        try { ch.send(`${name} ${event}`, payload) }
+        catch { /* a dead socket is not a background job's problem */ }
+      }
+    }
+    if (decl === undefined || decl === null || decl === false) {
+      // A service announcing through announce() declares no channel, and the
+      // removal an update owes is still this side's to send: to the channels
+      // the hook resolved for the row (FJS-5156).
+      const id = (payload as Record<string, unknown> | null)?.[svc?.idField ?? 'id']
+      if (narrowed?.removalsOnly) whenAnnouncedTo(name, id, to => send(to as Target[]))
+      return
+    }
 
     let targets: Target[]
     if (typeof decl === 'string') targets = [decl]
@@ -5540,25 +5568,7 @@ export function announceDataWrites(
     }
     else return
 
-    if (typeof manager?.sendGraded === 'function') {
-      // Duck-typed like every other reach into the manager here, so a channel
-      // implementation predating grading still receives the announcement.
-      manager.sendGraded(targets, `${name} ${event}`, payload, {
-        db:       db,
-        accessor: serviceAccessor({ name, model: svc?.model }) ?? '',
-        label:    name,
-        ...(mode === 'gate' ? { tenants } : {}),
-        ...(narrowed ?? {}),
-      }, mode).catch(() => { /* a dead socket is not a background job's problem */ })
-      return
-    }
-    if (narrowed?.removalsOnly) return
-    for (const t of targets) {
-      const ch = typeof t === 'string' ? manager?.channel?.(t) : t
-      if (!ch?.send) continue
-      try { ch.send(`${name} ${event}`, payload) }
-      catch { /* a dead socket is not a background job's problem */ }
-    }
+    send(targets)
   }
 
   // Covered only for a ROW the call announces. A write with no row -- a

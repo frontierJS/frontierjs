@@ -170,6 +170,10 @@ export function makeScopes(/** @type {any} */ deps) {
     return wheres.length === 1 ? wheres[0] : { AND: wheres }
   }
 
+  // The caller's keys stay at the top, where a single-row verb reads which row
+  // is named; the scope is one more AND conjunct.
+  const narrowWhere = (scope, where) => (!scope ? where : !where ? scope
+    : { ...where, AND: [...[where.AND ?? []].flat(), scope] })
   const andWhere = (a, b) => (!a ? b : !b ? a : { AND: [a, b] })
 
   // ── buildScopedAccessor ───────────────────────────────────────────────────
@@ -254,7 +258,7 @@ export function makeScopes(/** @type {any} */ deps) {
       if (typeof tableAccessor[m] !== 'function') continue
       callable[m] = (callerArgs = {}) => {
         const resolved = resolveScopeStack(scopeStack, ctxResolver())
-        return tableAccessor[m]({ ...callerArgs, where: andWhere(scopeWhereClause(resolved), callerArgs?.where) })
+        return tableAccessor[m]({ ...callerArgs, where: narrowWhere(scopeWhereClause(resolved), callerArgs?.where) })
       }
     }
 

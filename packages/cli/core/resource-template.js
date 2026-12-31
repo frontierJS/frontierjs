@@ -32,7 +32,6 @@ export function resourceFile(model, service, exportName = service) {
   return `<script module>
 // src/resources/${model}.mesa — the Resource layer.
 //
-// A Resource is a UI-realm noun, so it is a .mesa file (repo invariant 18).
 // The data half lives in <script module>, which runs once at import and whose
 // named exports any other module can import. The markup below it is this
 // model's default form, which is why a create page can be <${model} /> and
@@ -53,7 +52,12 @@ export const ${exportName} = createResource('${service}', {
   // The payload pipeline — coerce, blankToNull, validate — is on. Each is off
   // with an explicit \`false\`, which is worth stating on the resource where it
   // is wrong: \`validate: false\` where a column the form cannot see is required.
-  //
+
+  // What this model's lists leave out: the columns every model has, which say
+  // little about one row. Delete a name to show it. A page that passes its own
+  // \`only\` or \`except\` replaces this.
+  columns: { except: ['id', 'createdAt', 'updatedAt'] },
+
   // The reads this model answers for its own callers, declared once here rather
   // than at every call site. Both take { query, directives }.
   //
@@ -67,7 +71,7 @@ export const ${exportName} = createResource('${service}', {
 // The form below reads the resource under this name. The instance half
 // declares props of its own, and one sharing the service's name shadows it
 // there: \`Action\` is \`actions\`, the button-row prop, so <Form> was handed
-// the snippet as its resource and drew no field (FJS-1959).
+// the snippet as its resource and drew no field.
 const resource = ${exportName}
 </script>
 

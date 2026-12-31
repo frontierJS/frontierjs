@@ -5,8 +5,9 @@
 export { siteDrafts } from './plugin.ts'
 export type { SiteDraftsPlugin } from './plugin.ts'
 export type {
-  AskFor, Builder, BuildRequest, BuildResult, DraftWaiting, Previewed, Published, SiteDraftsOptions,
+  AskFor, Builder, BuildRequest, BuildResult, DraftWaiting, Previewed, Published, ScheduleFailed, ScheduleHeld, SiteDraftsOptions,
 } from './engine.ts'
+export type { Schedule, Schedules, ScheduleState } from './schedules.ts'
 export type {
   Caller, EditorKey, Person, Release, ReleaseEnd, ReleaseOutcome, Releases, Site, SiteCloudflare, SiteRole, Sites, SystemSite,
 } from './sites.ts'

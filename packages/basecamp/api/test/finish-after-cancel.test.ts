@@ -198,10 +198,11 @@ describe('a release run a second time', () => {
     const { sweepStuckReleases } = await import('../src/domain/release/release-record.ts')
     const d = await pending(), retried = await pending(), site = await pending()
     const jobs: Record<string, object[]> = {
-      dead:    [{ deployment_id: d.id }, { deployment_id: retried.id }, { deploymentId: site.id }],
-      running: [{ deployment_id: retried.id }],
+      'deployments dead':    [{ deployment_id: d.id }, { deployment_id: retried.id }],
+      'deployments running': [{ deployment_id: retried.id }],
+      'site dead':           [{ site: site.appId, release: site.id }],
     }
-    const app = Object.create(env.app, { jobs: { value: { list: ({ status }: any) => (jobs[status] ?? []).map(data => ({ data: JSON.stringify(data) })) } } })
+    const app = Object.create(env.app, { jobs: { value: { list: ({ queue, status }: any) => (jobs[`${queue} ${status}`] ?? []).map(data => ({ data: JSON.stringify(data) })) } } })
     const failed = await sweepStuckReleases(app)
     expect(failed).toContain(d.id)
     expect(failed).toContain(site.id)

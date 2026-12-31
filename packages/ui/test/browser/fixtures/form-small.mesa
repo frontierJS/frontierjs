@@ -6,6 +6,7 @@
   // The service records and answers; nothing else is stubbed.
   import Form        from '../../../components/forms/Form.mesa'
   import Button      from '../../../components/forms/Button.mesa'
+  import Checkbox    from '../../../components/forms/Checkbox.mesa'
   import RadioGroup  from '../../../components/forms/RadioGroup.mesa'
   import {
     formFieldList, validateAgainstFields, coerceToSchema, toFieldErrors,
@@ -65,6 +66,13 @@
     requiredFields: (rec, mode) => (mode === 'patch' ? ['active'] : []),
   })
 
+  // The same column on a create, where the schema itself says required: litestone
+  // emits that for a not-null Boolean with no @default.
+  const UNTICKED = resourceOver({
+    id:     { type: 'string',  readOnly: true, title: 'Id' },
+    isRead: { type: 'boolean', required: true, title: 'Is read' },
+  }, { make: () => ({ isRead: false }) })
+
   // -10, -17
   let picked = null
   const ITEMS = [
@@ -98,6 +106,11 @@
 <div id="bool">
   <Form resource={BOOL} record={BOOL_ROW} />
 </div>
+
+<div id="bool-create">
+  <Form resource={UNTICKED} />
+</div>
+<Checkbox name="consent" label="I agree" required />
 
 <div id="radio">
   <RadioGroup name="pick" items={ITEMS} value={null} onchange={(v) => picked = v} />

@@ -2048,7 +2048,7 @@ export interface TableClient<TRow, TCreate, TUpdate, TWhere, TRel = {}, TMove ex
   groupBy(args: Record<string, unknown>): Promise<Record<string, any>[]>
   query(args?: Record<string, unknown>): Promise<any>
   /** A named move of a @@transitions machine; `system: true` makes one declared @system. TMove is never on a model with no machine, so the call is a type error there. */
-  transition(id: TRow | string | number, name: TMove, opts?: { system?: boolean }): Promise<TRow>
+  transition(id: TRow | string | number | null, name: TMove, opts?: { system?: boolean; by?: string; where?: TWhere }): Promise<TRow>
   /** @@transitions — [] on a model that declares none. */
   transitions(idOrRow: TRow | string | number): Promise<TransitionOption[]>
   /** @@trail — one row's entries since it was created, oldest first, cut to what the caller may read; [] where they may not read the row. */

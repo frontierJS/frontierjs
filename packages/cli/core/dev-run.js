@@ -52,6 +52,9 @@ const BOOTING_MS = 400
 const CRASH_QUIET_MS = 1000
 const CRASH_LINE = /^error\b/i
 
+// "Erase the screen" and "go to the top", in every spelling bun writes.
+const CLEAR = /\x1b\[(?:[0-3]?J|H)/g
+
 /**
  * Run each row's script from `root` until every one has exited.
  *
@@ -180,18 +183,25 @@ export function runSurfaces({
       const tone  = TONES[i % TONES.length]
       const label = row.surface.padEnd(width)
       let quiet   = null
-      const say   = (line) => {
+      const say   = (raw) => {
         if (g.stopping) return
+        // Under FORCE_COLOR `bun --watch` starts each reload by clearing the
+        // screen. Passed on, that wipes the terminal; left in front of the ready
+        // line, the line no longer parses and prints as raw JSON.
+        const line = raw.replace(CLEAR, '')
+        if (raw && !line) return
         const text = plain(line)
         // bun echoes each script's command before running it, and the header has
         // already named the script. Read without escapes: FORCE_COLOR styles it.
         if (text.startsWith('$ ')) return
         const message = parseDevLine(text)
         if (message?.ready) {
+          const again = g.summarized && g.ready.has(row.surface)
           clearTimeout(quiet)
           g.down.delete(row.surface)
           g.ready.set(row.surface, message.ready)
           if (rows.every(r => g.ready.has(r.surface) || g.down.has(r.surface))) summarize(g)
+          if (again) emit(() => print(tone, label, chalk.dim('reloaded')))
           return
         }
         if (message?.warn) return emit(() => printWarn(label, message.warn))

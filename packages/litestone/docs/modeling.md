@@ -543,7 +543,9 @@ Two fields carrying `@id` produce a correct composite `PRIMARY KEY (a, b)` in th
 DDL (`tableConstraints` in `src/core/ddl.js`), and the client addresses it properly: `findUnique`
 with the full key answers one row, `findUnique` with a partial key **throws**
 `returned more than one row` rather than answering the first match, and
-`update`/`delete` reach exactly the intended row. Measured, not assumed.
+`update`, `upsert`, `remove` and `delete` refuse a partial key by name. `transition()`
+takes the whole key as `transition(null, 'close', { where: { a, b } })`, and
+`@@commitment` on such a model is a schema error.
 
 What it costs is narrower than the shape suggests, and sharper. A `@from`
 derived field across a relation into a composite key correlates on the FIRST key

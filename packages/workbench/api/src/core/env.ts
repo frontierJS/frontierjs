@@ -41,6 +41,10 @@ export const spec = {
   // pays for sessions.
   BATCH_SCRIPT:  {},
 
+  // Where the Cloud tab's saved tasks are started, in place of Anthropic's API.
+  // Only a drive sets it: the real one opens a paid session.
+  CLOUD_ORIGIN:  {},
+
   // The Basecamp command-line program Clerk's action-item check reads through
   // and a to-do is made with. Named TODOS, not BASECAMP: that key is the
   // FrontierJS Basecamp. A drive points it at a stand-in.

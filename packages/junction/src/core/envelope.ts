@@ -402,6 +402,9 @@ export function toBulkFailure(data: unknown, err: unknown): BulkFailure {
   return { data, error: err }
 }
 
+export const isBulkFailure = (v: unknown): v is BulkFailure =>
+  v != null && typeof v === 'object' && 'data' in v && 'error' in v
+
 // ─── Unwrap ───────────────────────────────────────────────────────────────
 
 export interface UnwrapOptions {

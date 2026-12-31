@@ -29,6 +29,7 @@ title: Autopilot
   import TabPanel from '@frontierjs/ui/components/layout/TabPanel.mesa'
   import AtlasTown from '../../../components/AtlasTown.mesa'
   import AtlasBatch from '../../../components/AtlasBatch.mesa'
+  import AtlasCloud from '../../../components/AtlasCloud.mesa'
   import { B, TRAVEL_REAL, bOf, dotsAt, histogram, nameOf, officeSites, stateAt, withTime } from '../../../lib/town.js'
 
   const POLL_MS = 15_000
@@ -289,6 +290,7 @@ title: Autopilot
         <TabList>
           <Tab id="town">Town</Tab>
           <Tab id="batch">Batch</Tab>
+          <Tab id="cloud">Cloud</Tab>
           <Tab id="schedule">Schedule · {data.switch.on ? 'on' : 'off'}</Tab>
           <Tab id="dock">Dock · {data.dock.patches.length}</Tab>
           <Tab id="day">Day · {data.events.length}</Tab>
@@ -392,6 +394,10 @@ title: Autopilot
 
         <TabPanel id="batch">
           <AtlasBatch active={tab === 'batch'} />
+        </TabPanel>
+
+        <TabPanel id="cloud">
+          <AtlasCloud active={tab === 'cloud'} />
         </TabPanel>
 
         <TabPanel id="schedule">

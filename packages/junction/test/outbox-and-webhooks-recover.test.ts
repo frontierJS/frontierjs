@@ -286,6 +286,56 @@ describe('a subscriber that has stopped answering', () => {
   })
 })
 
+describe('turning a registration back on', () => {
+  const patch = async (app: any, id: string, body: object) =>
+    request(app).patch(`/webhooks/${id}`).auth(app.tokenFor('admin')).send(body as never)
+
+  test('the route switches it off and on, and answers it without the secret', async () => {
+    const { app, store } = await webhookApp()
+    const hook = await store.register('http://127.0.0.1:1/x', ['x:y'], 'super-secret', null)
+    const seen: unknown[] = []
+    for (const active of [false, true]) {
+      const res = await patch(app, hook.id, { active })
+      seen.push([res.status, (res.body as any).active, (await store.findForEvent('x:y')).length])
+      expect(JSON.stringify(res.body)).not.toContain('super-secret')
+    }
+    const { secret } = (await store.getRegistration(hook.id))!
+    await app.stop()
+    expect(seen).toEqual([[200, false, 0], [200, true, 1]])
+    expect(secret).toBe('super-secret')
+  })
+
+  test('anything but a true or false `active` is refused and changes nothing', async () => {
+    const { app, store } = await webhookApp()
+    const hook = await store.register('http://127.0.0.1:1/x', ['x:y'], 's', null)
+    const statuses: number[] = []
+    for (const body of [{}, { active: 'false' }, { active: false, url: 'https://x.com' }])
+      statuses.push((await patch(app, hook.id, body)).status)
+    statuses.push((await patch(app, 'nope', { active: false })).status)
+    const { active } = (await store.getRegistration(hook.id))!
+    await app.stop()
+    expect(statuses).toEqual([400, 400, 400, 404])
+    expect(active).toBe(true)
+  })
+
+  test('the failures that switched it off stop counting, and new ones count again', async () => {
+    const rx = receiver(500)
+    const { app, store } = await webhookApp({ deactivateAfterDead: 2 })
+    const hook   = await store.register(rx.url, ['x:y'], 's', null)
+    const active = async () => (await store.getRegistration(hook.id))!.active
+    const die    = async () => { await app.webhooks.retry(await lastChance(store, hook.id)); await Bun.sleep(2); return active() }
+    const before = [await die(), await die()]
+    expect((await app.webhooks.setActive(hook.id, true))?.active).toBe(true)
+    await Bun.sleep(2)
+    const after = [await die(), await app.webhooks.setActive(hook.id, true).then(active), await die()]
+    await app.stop()
+    rx.stop()
+    expect(before).toEqual([true, false])
+    // The second `setActive` found it already on, so it forgave nothing.
+    expect(after).toEqual([true, true, false])
+  })
+})
+
 // ─── Webhooks: a scoped API key ─────────────────────────────────────────────
 
 describe('managing webhooks with an API key', () => {
@@ -294,6 +344,7 @@ describe('managing webhooks with an API key', () => {
     ['post',   () => '/webhooks'],
     ['get',    (hook: string) => `/webhooks/${hook}`],
     ['post',   (hook: string) => `/webhooks/${hook}/test`],
+    ['patch',  (hook: string) => `/webhooks/${hook}`],
     ['get',    () => '/webhook-deliveries'],
     ['get',    (_: string, delivery: string) => `/webhook-deliveries/${delivery}`],
     ['post',   (_: string, delivery: string) => `/webhook-deliveries/${delivery}/retry`],
@@ -308,7 +359,8 @@ describe('managing webhooks with an API key', () => {
     const answers: number[] = []
     for (const [verb, path] of ROUTES) {
       const call = (request(app) as any)[verb](path(hook.id, delivery.id)).auth(app.tokenFor('k'))
-      answers.push((await (verb === 'post' ? call.send({ url: rx.url, events: ['*'] }) : call)).status)
+      const body = verb === 'patch' ? { active: true } : { url: rx.url, events: ['*'] }
+      answers.push((await (verb === 'post' || verb === 'patch' ? call.send(body) : call)).status)
     }
     await app.stop()
     rx.stop()
@@ -320,7 +372,7 @@ describe('managing webhooks with an API key', () => {
   })
 
   test('one that names none does what its owner may', async () => {
-    expect(await statuses({ isAdmin: true })).toEqual([200, 201, 200, 200, 200, 200, 200, 204])
+    expect(await statuses({ isAdmin: true })).toEqual([200, 201, 200, 200, 200, 200, 200, 200, 204])
     expect(await statuses({ isAdmin: false })).toEqual(ROUTES.map(() => 403))
   })
 })

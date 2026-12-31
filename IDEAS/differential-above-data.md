@@ -290,7 +290,7 @@ self-check catches its planted defects, and the hidden exam's grade is recorded 
       when the row closes.
   - `FJS-5146` to `FJS-5151`. `FJS-5148` is the one with teeth: an array create
     that writes no row answers each refused row a 500 on a model with a protected
-    column.
+    column. Fixed 2026-12-31 and its excuse deleted.
 - [x] 1.8 A new `docs/differential.md` in junction (rules a change must keep, what
       the translation rests on, observed only, not generated), a paragraph in
       Junction's `CLAUDE.md` § proving a change, and the fixed run in `test` per Q5.
@@ -374,7 +374,7 @@ Done when: the same three proofs as Phase 1, for `--through frames`.
 model's read and field rules, with no sleep in the barrier; eight sweeps of 60
 seconds in four shards from fresh seeds are clean after the last change (about
 14,000 cases through frames and 37,000 through HTTP). It filed eight rows,
-`FJS-5152` to `FJS-5159`; one is still excused by id in `owed.ts` (`FJS-5156`; `FJS-5154` was ruled and fixed 2026-12-31, `FJS-D2658`). One is an S1
+`FJS-5152` to `FJS-5159`; none is excused in `owed.ts` any more (`FJS-5154` ruled and fixed as `FJS-D2658`, `FJS-5156` fixed, both 2026-12-31). One is an S1
 leak, and it was found only after the exam pointed at a rule nobody generated:
 the same lesson as Phase 1, from the other side. To carry forward: a transaction
 is graded only where the documents say which image a frame holds, which leaves

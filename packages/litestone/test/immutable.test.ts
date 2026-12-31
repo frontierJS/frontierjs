@@ -89,13 +89,13 @@ describe('the write half', () => {
 
   test('updateMany and upsert refuse it on the same terms', async () => {
     const db = await client()
-    await db.doc.create({ data: { number: 'INV-6', total: 1000 } })
+    const { id } = await db.doc.create({ data: { number: 'INV-6', total: 1000 } })
     await expect(db.doc.updateMany({ where: {}, data: { number: 'X' } }))
       .rejects.toThrow(/number is @immutable/)
     // The insert branch of an upsert is a create and writes it; the update
     // branch is an update and does not.
     await expect(db.doc.upsert({
-      where:  { number: 'INV-6' },
+      where:  { id },
       create: { number: 'INV-6', total: 1 },
       update: { total: 7 },
     })).rejects.toThrow(/total is @immutable/)

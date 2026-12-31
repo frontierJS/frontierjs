@@ -208,7 +208,7 @@ function answered(model: any, op: any, i: number, off: string | null) {
 function predict(model: any, op: any, i: number, off: string | null = null) {
   const p = answered(model, op, i, off)
   if (!FRAMES || p.skip) return p
-  const owed = owedFrames({ model, op, exp: p, listeners: LISTENERS, path: home(op, model.spec) ? 'tap' : 'service', announce: settingsOf(model.spec).announce, off, known: KNOWN })
+  const owed = owedFrames({ model, op, exp: p, listeners: LISTENERS, path: home(op, model.spec) ? 'tap' : 'service', announce: settingsOf(model.spec).announce, off })
   return { ...p, frames: owed.frames, regrades: owed.regrades, hits: [...p.hits, ...owed.hits] }
 }
 

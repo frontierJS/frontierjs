@@ -34,6 +34,10 @@
 //   the real one, so the batch, its lane lock and its log lines are not the
 //   owner's.
 //
+//   The Cloud tab is set up, started and reported to against a stand-in `gh`
+//   first on PATH and a stand-in for claude.ai's fire door (CLOUD_ORIGIN), so
+//   it asks GitHub nothing and opens no session.
+//
 //   The decide screen's queue is `openDecisions`' order, swiped with real
 //   touch events at 390px wide; Explain is the read-only ask (its argv is
 //   recorded), a follow-up resumes its session, and a ruling waits out its
@@ -56,6 +60,7 @@ export const holds = []
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer as createHttp } from 'node:http'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -141,7 +146,7 @@ mkdirSync(join(FLI, 'lanes'), { recursive: true })
 mkdirSync(join(FLI, 'batches'))
 const linkAll = (from, to, skip) => { if (existsSync(from)) for (const n of readdirSync(from)) if (!skip(n)) symlinkSync(join(from, n), join(to, n)) }
 linkAll(homedir(), HOME, n => n === '.fli')
-linkAll(join(homedir(), '.fli'), FLI, n => ['lanes', 'batches', 'fix-loop.jsonl'].includes(n))
+linkAll(join(homedir(), '.fli'), FLI, n => ['lanes', 'batches', 'fix-loop.jsonl', 'cloud-runs.json'].includes(n))
 linkAll(join(homedir(), '.fli', 'lanes'), join(FLI, 'lanes'), n => n.endsWith('.lock'))
 const FIX_LOG = join(FLI, 'fix-loop.jsonl')
 if (existsSync(join(homedir(), '.fli', 'fix-loop.jsonl'))) copyFileSync(join(homedir(), '.fli', 'fix-loop.jsonl'), FIX_LOG)
@@ -170,9 +175,37 @@ process.on('SIGUSR2', () => {
 })
 `)
 
+// GitHub and claude.ai, as the Cloud tab meets them: a `gh` first on PATH that
+// answers a red main and one report, and a door that takes the fire.
+const BIN     = join(SCRATCH, 'bin')
+const REPORT  = join(SCRATCH, 'result.json')
+mkdirSync(BIN)
+writeFileSync(join(BIN, 'gh'), `#!/usr/bin/env node
+const fs = require('fs')
+const [a, b] = process.argv.slice(2)
+const run = (id, conclusion) => ({ databaseId: id, headSha: String(id).repeat(40), status: 'completed', conclusion, createdAt: '2026-01-0' + id + 'T09:00:00Z', url: 'https://github.com/x/y/actions/runs/' + id, displayTitle: 'commit ' + id })
+if (a === 'repo') console.log('PRIVATE')
+else if (b === 'list') console.log(JSON.stringify([run(2, 'failure'), run(1, 'success')]))
+else if (b === 'view') console.log('verify\\tstep\\t2026-01-02T00:00:00.1Z   ✗ packages/css test exited 1')
+else if (fs.existsSync(${JSON.stringify(REPORT)})) process.stdout.write(fs.readFileSync(${JSON.stringify(REPORT)}))
+else { console.error('gh: Not Found (HTTP 404)'); process.exit(1) }
+`, { mode: 0o755 })
+const fires = []
+const cloudDoor = createHttp((req, res) => {
+  let sent = ''
+  req.on('data', d => sent += d).on('end', () => {
+    fires.push({ path: req.url, auth: req.headers.authorization, text: JSON.parse(sent).text })
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ type: 'routine_fire', claude_code_session_url: 'https://claude.ai/code/session_drive' }))
+  })
+})
+await new Promise(done => cloudDoor.listen(0, '127.0.0.1', done))
+cloudDoor.unref()
+const CLOUD = `http://127.0.0.1:${cloudDoor.address().port}`
+
 children.push(spawn('bun', ['api/index.ts'], {
   cwd: PKG, stdio: 'ignore', detached: true,
-  env: { ...process.env, ...dbEnv, HOME, BATCH_SCRIPT: FAKE_LOOP, FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY,
+  env: { ...process.env, ...dbEnv, HOME, BATCH_SCRIPT: FAKE_LOOP, CLOUD_ORIGIN: CLOUD, PATH: `${BIN}:${process.env.PATH}`, FRONTIER_APP_URL: BASE, PORT: String(API_PORT), WORKBENCH_KEY: KEY,
          WORKBENCH_DIR: WORKBENCH, CLAUDE_BIN: FAKE_CLAUDE },
 }))
 children.push(spawn('bun', ['run', 'web'], {
@@ -393,6 +426,7 @@ try {
   await decideScreen()
   await autopilotScreen()
   await batchTab()
+  await cloudTab()
 
   check('DECISIONS.md is still untouched', hash('DECISIONS.md') === decisionsBefore)
   check('no console errors on the screens', !consoleErrors.length, consoleErrors.join(' | ').slice(0, 300))
@@ -682,6 +716,51 @@ async function batchTab() {
   await until(`document.getElementById('bt-run')?.dataset.state`, v => v === 'over', 'the run never ended after Stop', 30_000)
   check('Stop let the row under way finish', await evaluate(`document.querySelector('[data-row="${a}"] [data-outcome]')?.dataset.outcome`) === 'closed')
   check('and the run\'s last words are on the screen', (await textOf('#bt-summary'))?.includes('stopped: by hand'), await textOf('#bt-summary'))
+}
+
+// Setup, a start and a report, against the stand-ins: no session is opened.
+async function cloudTab() {
+  console.log('\n  /atlas/autopilot/ Cloud — set up, start, read the report')
+  await goto('/atlas/autopilot/')
+  await until(`document.querySelectorAll('[role=tab]').length`, v => v > 0, 'the tabs never drew', 30_000)
+  await clickText('[role=tab]', 'Cloud')
+  await until(`document.getElementById('ap-cloud')?.dataset.ready`, v => v === 'true', 'the Cloud tab never drew', 30_000)
+  check('a red main says so, and names its last green', await evaluate(`document.getElementById('cl-main').dataset.ci`) === 'red' && (await textOf('#cl-lastgreen'))?.startsWith('Last green'), await textOf('#cl-lastgreen'))
+  const off = await evaluate(`['cl-ci', 'cl-hunt', 'cl-stranger'].map(id => document.getElementById(id)?.disabled)`)
+  check('and nothing can be started before Setup', off.every(d => d !== false), JSON.stringify(off))
+
+  const press = async (id) => {
+    await until(`document.getElementById('${id}')?.disabled`, v => v === false, `${id} never enabled`)
+    await evaluate(`document.getElementById('${id}').click()`)
+  }
+  await fill({ 'cl-reports': 'x/reports' })
+  await press('cl-reports-save')
+  await until(`document.getElementById('cl-reports-now')?.textContent`, v => v === 'x/reports', 'the reports repository was never saved')
+  await fill({ 'cl-url-work': `${CLOUD}/v1/claude_code/routines/trig_drive/fire`, 'cl-token-work': 'drive-token' })
+  await press('cl-save-work')
+  await until(`document.querySelector('[data-task=work]')?.dataset.set`, v => v === 'true', 'the task was never saved')
+  check('the token does not come back to the page', !(await evaluate(`document.documentElement.outerHTML + [...document.querySelectorAll('input')].map(i => i.value).join()`)).includes('drive-token'))
+  check('a stranger run still waits for its own task', await evaluate(`document.getElementById('cl-stranger')?.disabled`) !== false)
+
+  await until(`document.getElementById('cl-failures')?.textContent`, v => v?.includes('packages/css test exited 1'), 'what failed never drew', 60_000)
+  ok('what failed is on the screen')
+  await press('cl-hunt')
+  const id = await until(`document.querySelector('[data-run]')?.dataset.run`, v => !!v, 'the hunt never showed')
+  const pkg = await evaluate(`document.getElementById('cl-pkg').value`)
+  check('the hunt was ordered with the package and 100 agents', fires.length === 1 && fires[0].auth === 'Bearer drive-token' && fires[0].text === `run: ${id}\ntask: hunt\npackage: ${pkg}\nagents: 100\nreports: x/reports`, JSON.stringify(fires))
+  check('and shows as running', await evaluate(`document.querySelector('[data-run]').dataset.state`) === 'running')
+  await press('cl-hunt')
+  await until(`document.querySelector('[data-refused=hunt]')?.textContent`, v => v?.includes('already going'), 'a second hunt of one package was not refused')
+  check('a second one of that package is refused, and nothing is sent', fires.length === 1)
+
+  writeFileSync(REPORT, JSON.stringify({ run: id, outcome: 'done', summary: '<b>Two</b> bugs.', bugs: { high: 1, medium: 1, low: 0, leads: 3 } }))
+  await until(`document.querySelector('[data-run]')?.dataset.state`, v => v === 'reported', 'the report was never read', 100_000)
+  const said = await textOf('[data-run]')
+  check('its report lands on the screen as text', said.includes('<b>Two</b> bugs.') && said.includes('1 high · 1 medium · 3 leads'), said)
+  if (process.env.FRONTIER_DRIVE_SHOT_CLOUD) {
+    const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
+    await Bun.write(process.env.FRONTIER_DRIVE_SHOT_CLOUD, Buffer.from(data, 'base64'))
+  }
 }
 
 await cleanup()

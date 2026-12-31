@@ -188,6 +188,36 @@ export function applyEdit(source, { body, values = {}, field, entry } = {}) {
   return { text }
 }
 
+/**
+ * A new post out of a site's template: the template without its `folder` key,
+ * its `title` the one given, added when the template holds none, and its `date`
+ * the one given where the template holds one. Written by `applyEdit`, so a
+ * title is quoted, graded and read back as any other edit of a value is.
+ *
+ * @param {string} template
+ * @param {{ title: string, date: string }} post
+ * @returns {{ text: string } | { refused: string }}
+ */
+export function postFrom(template, { title, date }) {
+  const { block, body } = splitFrontmatter(template)
+  let held
+  try {
+    held = block === null ? {} : parseFrontmatterBlock(block)
+  } catch (err) {
+    return { refused: `the template does not read, so a developer fixes it first: ${err.message}` }
+  }
+  const at = keyLines(block ?? '', held).get('folder')
+  if (!at) return { refused: 'the template names no folder on one line' }
+  const lines = block.split('\n')
+  lines.splice(at.line, 1)
+  // An empty key for `applyEdit` to write into.
+  if (!Object.hasOwn(held, 'title')) lines.unshift('title:')
+  const head  = template.slice(0, template.length - body.length)
+  const start = head.indexOf('\n') + 1
+  const text  = head.slice(0, start) + lines.join('\n') + head.slice(start + block.length) + body
+  return applyEdit(text, { values: { title, ...(Object.hasOwn(held, 'date') ? { date } : {}) } })
+}
+
 // One value's words, swapped where the file writes them and read back.
 function applyField(source, { line, old, next }) {
   let before, at

@@ -162,7 +162,9 @@ export interface DeliveryQuery {
   tenant?:    string
   limit?:     number
   /** Only `delivered` and `dead` ones, the most recently ENDED first. A retry
-   *  ladder runs for days, so a delivery that just died is an old row. */
+   *  ladder runs for days, so a delivery that just died is an old row. None that
+   *  ended before `setActive` last turned the registration on: counted, one more
+   *  failure would switch it straight back off. */
   finished?:  boolean
 }
 
@@ -299,6 +301,8 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
   // NULL on a row written before it, which no tenant's admin is shown.
   if (!hookCols.some(c => c.name === 'tenant_id'))
     db.run(`ALTER TABLE webhooks ADD COLUMN tenant_id TEXT`)
+  if (!hookCols.some(c => c.name === 'activated_at'))
+    db.run(`ALTER TABLE webhooks ADD COLUMN activated_at INTEGER`)
   const delCols = db.prepare(`PRAGMA table_info(webhook_deliveries)`).all() as Array<{ name: string }>
   if (!delCols.some(c => c.name === 'tenant_id'))
     db.run(`ALTER TABLE webhook_deliveries ADD COLUMN tenant_id TEXT`)
@@ -351,7 +355,13 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
      VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
   )
   const stmtDeleteHook = db.prepare(`DELETE FROM webhooks WHERE id = ?`)
-  const stmtSetActive  = db.prepare(`UPDATE webhooks SET active = ? WHERE id = ?`)
+  // Stamped only on the way from off to on, or turning on one already on would
+  // forgive its failures.
+  const stmtSetActive  = db.prepare(
+    `UPDATE webhooks
+     SET activated_at = CASE WHEN active = 0 AND ?1 = 1 THEN ?3 ELSE activated_at END, active = ?1
+     WHERE id = ?2`
+  )
   const stmtListHooks     = db.prepare(`SELECT * FROM webhooks ORDER BY created_at DESC`)
   // Find hooks subscribed to this event, or to the wildcard '*'.
   //
@@ -428,6 +438,8 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
      WHERE status IN ('delivered', 'dead')
        AND (?1 IS NULL OR webhook_id = ?1)
        AND (?2 IS NULL OR webhook_id IN (SELECT id FROM webhooks WHERE tenant_id = ?2))
+       AND COALESCE(finished_at, created_at) >= COALESCE(
+         (SELECT activated_at FROM webhooks WHERE id = webhook_deliveries.webhook_id), 0)
      ORDER BY COALESCE(finished_at, created_at) DESC
      LIMIT ?3`
   )
@@ -535,7 +547,7 @@ export function createSqliteWebhookStore(db: Database): IWebhookStore {
     },
 
     async setActive(id, active) {
-      stmtSetActive.run(active ? 1 : 0, id)
+      stmtSetActive.run(active ? 1 : 0, id, Date.now())
     },
 
     async list(): Promise<WebhookRegistration[]> {
@@ -753,6 +765,10 @@ export interface WebhookManager {
   register:   (url: string, events: string[], secret?: string,
                subscriber?: string | number | null) => Promise<WebhookRegistration>
   unregister: (id: string)  => Promise<void>
+  // Off, nothing new is sent and waiting retries hold. On again, those retries
+  // go out and the failures that turned it off no longer count (`FJS-D2671`).
+  // Null where there is no such registration.
+  setActive:  (id: string, active: boolean) => Promise<WebhookRegistration | null>
   list:       ()            => Promise<WebhookRegistration[]>
 
   // Manual delivery — bypasses the event listener, useful for testing
@@ -1239,6 +1255,11 @@ export function webhooks(opts: WebhookOptions): Plugin {
           return store.unregister(id)
         },
 
+        async setActive(id, active) {
+          await store.setActive(id, active)
+          return store.getRegistration(id)
+        },
+
         async list() {
           return store.list()
         },
@@ -1373,6 +1394,19 @@ export function webhooks(opts: WebhookOptions): Plugin {
 
       app.get(`/webhooks/{id}`, async (ctx) => {
         return ctx.json(redact(await managed(ctx, ctx.route.id)))
+      })
+
+      // `active` alone: a url or an event list sent here would be answered with a
+      // 200 and not saved.
+      app.patch(`/webhooks/{id}`, async (ctx) => {
+        const hook = await managed(ctx, ctx.route.id)
+        const body = (ctx.body ?? {}) as Record<string, unknown>
+        const rest = Object.keys(body).filter(key => key !== 'active')
+        if (rest.length) throw new BadRequest(`only 'active' can be changed, got ${rest.map(k => `'${k}'`).join(', ')}`)
+        if (typeof body.active !== 'boolean') throw new BadRequest('active must be true or false')
+        const changed = await manager.setActive(hook.id, body.active)
+        if (!changed) throw new NotFound()
+        return ctx.json(redact(changed))
       })
 
       app.delete(`/webhooks/{id}`, async (ctx) => {

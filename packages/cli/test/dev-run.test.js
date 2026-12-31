@@ -70,6 +70,22 @@ describe('compact', () => {
     expect(out[head]).toMatch(/^  probe  READY \(\d+ms\)$/)
   })
 
+  // Under FORCE_COLOR `bun --watch` clears the screen before each reload. It
+  // printed the next ready line as raw JSON and wiped the terminal above it.
+  test('a reload is one line, with no raw message and no clear-screen code', async () => {
+    const ready = formatDevLine({ ready: { url: 'http://localhost:1/api', rows: [{ name: 'Junction', facts: [] }] } })
+    const clear = '\x1b[2J\x1b[3J\x1b[H'
+    const root = app({ api: say(ready) + 'setTimeout(() => {' + say(clear + clear + ready) + say(clear + 'GET /api/x') + '}, 200)' })
+    const raw = []
+    const { out } = await run(root, ['api'], { echo: (l) => raw.push(l) })
+    expect(out).toEqual([])
+    const text = raw.join('\n')
+    expect(text).not.toContain('::fli')
+    expect(text).not.toMatch(/\x1b\[[0-3]?J|\x1b\[H/)
+    expect(raw.filter(l => l.includes('reloaded')).length).toBe(1)
+    expect(text).toContain('GET /api/x')
+  })
+
   // FJS-3355: a surface that reported and exited (a probe) is not a surface that
   // is gone; the summary waits for the one still starting.
   test('a surface that reported and exited does not draw the summary before a slower one reports', async () => {

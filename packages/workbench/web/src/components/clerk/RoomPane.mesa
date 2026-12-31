@@ -93,13 +93,13 @@
 
 <mesa:window onkeydown={onKey} />
 
-<aside class="pane" aria-label="Clerk" data-clerk-pane={rootExternalId ?? 'room'} data-running={chat?.running ? 'yes' : 'no'}>
+<aside class="room-pane" aria-label="Clerk" data-clerk-pane={rootExternalId ?? 'room'} data-running={chat?.running ? 'yes' : 'no'}>
   <header class="pane-head">
-    <div class="stack gap-2xs">
+    <div class="stack gap-2xs pane-name">
       <h2 class="h5 pane-title">Clerk</h2>
       <span class="text-sm text-muted">Only you see this · {rootExternalId ? `a thread in ${label}` : label}</span>
     </div>
-    <div class="cluster gap-xs">
+    <div class="cluster gap-xs pane-tools">
       {#if turns.length}<button type="button" class="btn ghost dense text-sm" onclick={newChat} data-clerk-new>New chat</button>{/if}
       <a class="btn ghost dense text-sm" href="/clerk/">Open Clerk</a>
       <button type="button" class="btn ghost square" aria-label="Close Clerk" title="Close (Esc)" data-clerk-close onclick={() => onclose?.()}><Icon name="close" /></button>
@@ -126,9 +126,11 @@
 </aside>
 
 <style>
-  .pane { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-inline-start: var(--border-width) solid var(--rule); background: var(--surface) }
-  .pane > :global(.fjs-transcript) { flex: 1; min-block-size: 0; padding: var(--space-md) }
+  .room-pane { display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0; border-inline-start: var(--border-width) solid var(--rule); background: var(--surface) }
+  .room-pane > :global(.fjs-transcript) { flex: 1; min-block-size: 0; padding: var(--space-md) }
   .pane-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-block-end: var(--border-width) solid var(--rule) }
   .pane-title { margin: 0 }
+  .pane-name { min-inline-size: 0 }
+  .pane-tools { flex-wrap: nowrap; flex-shrink: 0 }
   .pane-box { padding: var(--space-sm) var(--space-md) var(--space-md); border-block-start: var(--border-width) solid var(--rule) }
 </style>

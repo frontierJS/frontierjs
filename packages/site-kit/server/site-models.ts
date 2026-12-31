@@ -215,8 +215,9 @@ function releasesOf(siteId: string, sys: () => Promise<SiteDb>, options: SiteMod
       return row && releaseOf(row)
     },
 
-    async queue({ draft, by }) {
-      const { db } = await options.caller($.me as unknown as Caller)
+    async queue({ draft, by, as }) {
+      // A scheduled publish runs in no call, so there is no `$.me` to read.
+      const { db } = await options.caller(as ?? $.me as unknown as Caller)
       const site = await db.site.findFirst({ where: { id: siteId } }) as SiteRow
       return releaseOf(await db.deployment.create({
         data: { ...mine, branch: site.productionBranch, outcome: 'queued', draft, requestedById: by },

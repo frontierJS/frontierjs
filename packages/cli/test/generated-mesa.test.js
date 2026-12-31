@@ -338,6 +338,25 @@ describe('the moves a row may make', () => {
     }
   })
 
+  test('no generated file cites a framework issue, ruling or invariant', () => {
+    for (const [what, source] of Object.entries(GENERATED))
+      expect(source.match(/FJS-D?\d+|\binvariant \d+/i)?.[0] ?? null, what).toBe(null)
+  })
+
+  // Every model has these three and they say little about one row, so the
+  // resource file leaves them out where its owner can see and undo it. The
+  // page's "Not shown" line is for a column nobody chose to leave out.
+  test('a resource leaves id and the timestamps out of its lists, and the page does not report them', () => {
+    expect(GENERATED['make:resource — resource file']).toContain("columns: { except: ['id', 'createdAt', 'updatedAt'] }")
+    const line = GENERATED['make:scaffold — list page'].match(/omitted = (ranked.*)\n/)[1]
+    const omitted = new Function('ranked', `return ${line}`)({ omitted: [
+      { name: 'id', reason: 'excluded by the caller' },
+      { name: 'updatedAt', reason: 'excluded, but no such field on this model' },
+      { name: 'notes', reason: 'beyond the 6-column limit (ranked rest)' },
+    ] })
+    expect(omitted.map(o => o.name)).toEqual(['notes'])
+  })
+
   // A list opened to visitors through publicRoutes offered them New, and the
   // create behind it wants a sign-in (the admin's list disables it instead).
   test('a scaffolded list draws New only where the service offers create and the gate allows it', () => {

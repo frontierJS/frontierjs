@@ -26,7 +26,7 @@ import { spawn } from 'node:child_process'
 import { createClient, GatePlugin, parse, autoMigrate } from '../../litestone/src/index.js'
 import { createApp }      from '../src/core/app.ts'
 import { createService }  from '../src/core/service.ts'
-import { channels }       from '../src/transport/channels.ts'
+import { channels, announce } from '../src/transport/channels.ts'
 
 const SCHEMA = `
   model Order {
@@ -70,7 +70,7 @@ const LITESTONE = resolve(import.meta.dir, '../../litestone/src/index.js')
 const running: Array<{ stop: () => Promise<void> }> = []
 afterEach(async () => { for (const a of running.splice(0)) await a.stop().catch(() => {}) })
 
-async function mkApp(opts: { telemetry?: boolean; second?: boolean; named?: boolean; schema?: string; file?: string; getLevel?: (u: unknown) => number; service?: Record<string, unknown> } = {}) {
+async function mkApp(opts: { telemetry?: boolean; second?: boolean; named?: boolean; schema?: string; file?: string; getLevel?: (u: unknown) => number; service?: Record<string, unknown>; also?: Record<string, unknown> } = {}) {
   const db: any = await createClient({
     ...(opts.file ? {} : { db: ':memory:' }), schema: opts.schema ?? SCHEMA,
     ...(opts.getLevel ? { plugins: [new GatePlugin({ getLevel: opts.getLevel })] } : {}),
@@ -95,6 +95,7 @@ async function mkApp(opts: { telemetry?: boolean; second?: boolean; named?: bool
   // name is only a fallback — grading off the name alone refused everybody here.
   if (opts.second)
     app.services.register(createService({ name: 'orders2', model: 'Order', channel: 'orders2' }))
+  if (opts.also) app.services.register(createService(opts.also as never))
   app.configure(channels((a: any) => {
     a.channels.on('connection', (_s: unknown, conn: unknown) => {
       a.channel('orders').join(conn)
@@ -529,6 +530,66 @@ describe('a removal goes only to a reader who could read the row before (FJS-174
     expect(owner.events[1].data).toEqual({ id: row.id })
     expect(stranger.events).toEqual([])
   })
+})
+
+// ─── FJS-5156 ─────────────────────────────────────────────────────────────
+
+// A service that announces through the hook declares no channel:, so the tap
+// had no target for the removal only it can send, and the reader an update took
+// the row from kept it on screen.
+describe('an update through a service that announces with announce() tells the reader it took the row from (FJS-5156)', () => {
+
+  const toOrders = announce((_row: unknown, ctx: any) => ctx.app.channel('orders'))
+  const hooked = (more: Record<string, unknown> = {}) => ({
+    channel: undefined,
+    hooks: { after: { all: [toOrders] } },
+    ...more,
+  })
+  // The tap hears the write one tick after it, which is before a hook that waited has named a channel.
+  const waits = { hooks: { after: { all: [async () => { await sleep(20) }, toOrders] } } }
+  // Litestone hands a transaction's events over at its commit, under the outer call.
+  const desks = {
+    name: 'desks', model: null, transactional: true,
+    create: async (ctx: any) => ctx.app.service('orders').patch(ctx.data.id, { customerId: ctx.data.customerId }),
+  }
+
+  const CASES: Array<[string, Parameters<typeof mkApp>[0], string]> = [
+    ['outside a transaction',                  { service: hooked() },                      'orders'],
+    ['under transactional:',                   { service: hooked({ transactional: true }) }, 'orders'],
+    ['when another hook waits before it',      { service: hooked(waits) },                 'orders'],
+    ['inside another service\'s transaction', { service: hooked(), also: desks },         'desks'],
+  ]
+
+  for (const [named, opts, through] of CASES)
+    test(named, async () => {
+      const { db, port } = await mkApp(opts)
+      const owner    = open(port, 'u5')
+      const next     = open(port, 'u6')
+      const stranger = open(port, 'u9')
+      for (const s of [owner, next, stranger]) expect(await ready(s)).toBe(true)
+
+      const row = await (db as any).asSystem().order.create({ data: { customerId: '5' } })
+      await settle()
+      const res = through === 'orders'
+        ? await fetch(`http://localhost:${port}/orders/${row.id}`, {
+            method:  'PATCH',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer admin' },
+            body:    JSON.stringify({ customerId: '6' }),
+          })
+        : await fetch(`http://localhost:${port}/desks`, {
+            method:  'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer admin' },
+            body:    JSON.stringify({ id: row.id, customerId: '6' }),
+          })
+      expect(res.ok).toBe(true)
+      await settle()
+
+      // The create went through no service call, and the tap has no channel to send it to.
+      expect(owner.events.map(e => e.event)).toEqual(['orders removed'])
+      expect(owner.events[0].data).toEqual({ id: row.id })
+      expect(next.events.map(e => e.event)).toEqual(['orders patched'])
+      expect(stranger.events).toEqual([])
+    })
 })
 
 // ─── FJS-2159 ─────────────────────────────────────────────────────────────

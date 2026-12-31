@@ -128,7 +128,7 @@ if (process.argv.includes('--permission-prompt-tool')) {
     if (m.type === 'control_request') return out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
     if (m.type === 'control_response') return answered(m.response.response)
     const input = m.message.content.map(b => b.text).join('')
-    fs.writeFileSync(\${JSON.stringify(FAKE_CLERK)}, input)
+    fs.writeFileSync(${JSON.stringify(FAKE_CLERK)}, input)
     out({ type: 'system', subtype: 'init', session_id: require('crypto').randomUUID() })
     const command = input.split('RUN ')[1]
     if (!command) return end('CLERK ANSWER, see [SSH keys](wiki/keys.md).')

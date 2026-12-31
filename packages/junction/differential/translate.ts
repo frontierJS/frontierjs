@@ -94,7 +94,6 @@ export const EXCUSES: { id: string; says: string }[] = [
   { id: 'FJS-5136', says: 'an anonymous restore answers 403 where the read level is open; either is taken' },
   { id: 'FJS-5138', says: 'a gated model named in $populate answers a stranger 403 (FJS-D2632 ruled, unbuilt); either is taken' },
   { id: 'FJS-5146', says: 'a restore by filter answers its list with no total; the count is not graded' },
-  { id: 'FJS-5148', says: 'an array create that writes no row answers each refused row a 500 on a model with a protected column; the pairs are not graded there' },
   { id: 'FJS-5149', says: 'allowBulk off refuses an array create and a restore by filter, which the documents do not say; run on the client' },
   { id: 'FJS-5151', says: 'an array create above bulkMax is carried out when validation refuses enough of its rows first; run on the client where a row names a @guarded key' },
   { id: 'FJS-5150', says: 'a refused row comes back with defaults filled in and a @version or protected key gone; the keys both hold are compared' },
@@ -532,11 +531,9 @@ function sharedKeysAgree(sent: any, back: any) {
 function samePairs(want: Answer, got: Seen['pairs'], known: boolean) {
   const pairs = want.pairs!
   if (!Array.isArray(got) || got.length !== pairs.length) return false
-  // FJS-5148: none written on a model with a protected column answers every pair a 500.
-  const lost = (pair: SeenPair) => known && want.status === 422 && pair.status === 500
   const fits = (pair: Pair, back: SeenPair) =>
     (known ? sharedKeysAgree(pair.data, back.data) : stable(pair.data) === stable(back.data))
-    && (lost(back) || pair.any.some(a => a.status === back.status && a.kind === back.kind))
+    && pair.any.some(a => a.status === back.status && a.kind === back.kind)
   const place = (k: number, left: SeenPair[]): boolean =>
     k === pairs.length || left.some((back, at) => fits(pairs[k], back) && place(k + 1, left.filter((_, j) => j !== at)))
   return place(0, got)

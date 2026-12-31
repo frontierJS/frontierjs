@@ -42,6 +42,8 @@ const MUTANTS: Mutant[] = [
     find: "const status = ctx.statusCode ?? (ctx.method === 'create' ? 201 : 200)", replace: 'const status = ctx.statusCode ?? 200' },
   { name: 'conflict-answers-gone', file: 'src/core/errors.ts', breaks: 'a thrown 409 answers 410',
     find: '    409: Conflict,', replace: '    409: Gone,' },
+  { name: 'refused-rows-walked-for-redaction', file: 'src/core/errors.ts', breaks: 'an array create that wrote nothing answers each refused row a 500 on a model with a protected column',
+    find: 'fe.data = redactRefusal(fe.data, fields)', replace: 'fe.data = redactProtected(fe.data, fields)' },
   { name: 'total-is-the-page', file: ADAPTER, breaks: "a list's total is the rows on its page",
     find: 'total = counted.total', replace: 'total = counted.rows.length' },
   { name: 'has-more-at-the-last-row', file: ADAPTER, breaks: 'a list that ends on its last row says more follow',
@@ -191,6 +193,8 @@ const MUTANTS: Mutant[] = [
     find: "const data = src.removalsOnly ? null : wireData(", replace: "const data = wireData(" },
   { name: "changed-operation-wrong", through: 'frames', file: "src/core/litestone.ts", breaks: "A bulk write's 'changed' frame names the wrong operation",
     find: "const detail = { model: e.model, operation: e.operation ?? past, count: e.count ?? null }", replace: "const detail = { model: e.model, operation: past, count: e.count ?? null }" },
+  { name: 'hook-removal-never-sent', file: ADAPTER, through: 'frames', weak: true, breaks: 'a service announcing through announce() sends no removed to the reader an update took the row from; about one case in 800 is a hook service whose update takes a row from a listener, and test/realtime-grading.test.ts pins it',
+    find: 'if (narrowed?.removalsOnly) whenAnnouncedTo(name, id, to => send(to as Target[]))', replace: '' },
 ]
 
 const say = (text: string) => process.stdout.write(`${text}\n`)

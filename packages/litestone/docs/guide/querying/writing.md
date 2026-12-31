@@ -1,6 +1,6 @@
 # Writing rows
 
-`create`, `update`, `upsert` and `remove` each write one row and return it. The `Many` forms return `{ count }`. An explicit `null` clears a field; a key left out is untouched.
+`create`, `update`, `upsert` and `remove` each write one row and return it. The `where` of the last three must hold one value for the `@id` or for every column of a unique, and may narrow further; anything else is refused. The `Many` forms take any `where` and return `{ count }`. An explicit `null` clears a field; a key left out is untouched.
 
 ```lite
 model Contact {

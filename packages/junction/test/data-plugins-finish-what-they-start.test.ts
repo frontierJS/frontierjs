@@ -252,7 +252,7 @@ describe('audit: a row is found by its own key', () => {
   })
 
   test('a service addressed by a slug: a patch diffs only what moved', async () => {
-    const [c, p] = await run('slug', { idField: 'slug' })
+    const [, p] = await run('slug', { idField: 'slug' })
     expect(p.diff).toEqual({ state: { before: 'up', after: 'down' } })
   })
 

@@ -27,7 +27,8 @@
 
 import { describe, test, expect } from 'bun:test'
 import { createTestApp, request } from '../src/testing/index.ts'
-import { buildService } from '../src/core/service.ts'
+import { buildService, createService } from '../src/core/service.ts'
+import { createApp } from '../src/core/app.ts'
 import { createSchema } from '../src/core/schema.ts'
 import { BULK_FAILURES, partitionBulk, wrapResult, type BulkFailure } from '../src/core/envelope.ts'
 import { createClient }        from '../../litestone/src/index.js'
@@ -567,5 +568,42 @@ describe('an in-process caller sends the bulk form the type names', () => {
 
     const raw = await app.service('things')._create(rows) as { data: unknown[] }
     expect(raw.data).toHaveLength(2)
+  })
+})
+
+describe('an array create that writes no row says why each row was refused', () => {
+
+  const schemaWith = (column: string) => `
+    model Box {
+      id    Int    @id
+      code  String @unique
+      ${column}
+      @@gate(0)
+    }
+  `
+
+  async function refusedPairs(column: string) {
+    const db  = await createClient({ db: ':memory:', schema: schemaWith(column) })
+    const app = createApp({ db: db as never, config: { port: 0 } })
+    app.services.register(createService({ name: 'boxes', model: 'Box', allowBulk: true } as never))
+    await request(app).post('/boxes').send({ id: 1, code: 'a' })
+
+    const res = await request(app).post('/boxes').send([{ id: 2, code: 'a' }, { id: 3, code: 'a' }])
+    expect(res.status).toBe(422)
+    return (res.body as { data: { errors: { data: unknown; error: { status: number } }[] } }).data.errors
+  }
+
+  // The control: with no protected column nothing walks the refusal's data.
+  test('on a model with no protected column', async () => {
+    const pairs = await refusedPairs('note String?')
+    expect(pairs.map(p => p.error.status)).toEqual([409, 409])
+  })
+
+  // FJS-5148: the redaction walk copied each row's thrown value into a bare
+  // object, and the boundary answered a bare object as a 500.
+  test('on a model with a protected column', async () => {
+    const pairs = await refusedPairs('secret String? @guarded')
+    expect(pairs.map(p => p.error.status)).toEqual([409, 409])
+    expect(pairs.map(p => p.data)).toMatchObject([{ code: 'a' }, { code: 'a' }])
   })
 })

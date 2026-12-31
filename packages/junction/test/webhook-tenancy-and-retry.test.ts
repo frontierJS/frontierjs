@@ -90,7 +90,7 @@ async function makeApp(data: Record<string, unknown>, opts: Record<string, unkno
   cleanups.push(() => app.stop())
 
   /** One management request as `who`: the status and the body as text. */
-  const as = async (who: string, method: 'get' | 'post' | 'delete', path: string, body?: unknown, headers: Record<string, string> = {}) => {
+  const as = async (who: string, method: 'get' | 'post' | 'patch' | 'delete', path: string, body?: unknown, headers: Record<string, string> = {}) => {
     let req: any = (request(app) as any)[method](path).auth(`test-token-${who}`)
     for (const [k, v] of Object.entries(headers)) req = req.set(k, v)
     const res = await (body === undefined ? req : req.send(body))
@@ -127,13 +127,17 @@ async function twoTenants(t: Awaited<ReturnType<typeof makeApp>>, first: [string
   return { mine: await make(first, '/mine'), theirs: await make(second, '/theirs') }
 }
 
-const ROUTES: Array<[string, 'get' | 'post' | 'delete', (ids: { hook: string; delivery: string }) => string]> = [
+const ROUTES: Array<[string, 'get' | 'post' | 'patch' | 'delete', (ids: { hook: string; delivery: string }) => string]> = [
   ['read',          'get',    ids => `/webhooks/${ids.hook}`],
+  ['switch',        'patch',  ids => `/webhooks/${ids.hook}`],
   ['test ping',     'post',   ids => `/webhooks/${ids.hook}/test`],
   ['delivery read', 'get',    ids => `/webhook-deliveries/${ids.delivery}`],
   ['manual retry',  'post',   ids => `/webhook-deliveries/${ids.delivery}/retry`],
   ['delete',        'delete', ids => `/webhooks/${ids.hook}`],
 ]
+
+// What a route needs to be answered rather than refused for its body.
+const sent = (method: string) => method === 'patch' ? { active: true } : undefined
 
 const ALL_ROUTES: typeof ROUTES = [
   ...ROUTES,
@@ -180,21 +184,21 @@ for (const s of STRATEGIES) describe(`management under ${s.name}`, () => {
     const { mine, theirs } = await twoTenants(t, mineAs, theirsAs)
     const ids = (of: typeof mine) => ({ hook: of.hook.id, delivery: of.delivery.id })
 
-    const other   = await t.as(mineAs[0], method, path(ids(theirs)), undefined, mineAs[1])
-    const missing = await t.as(mineAs[0], method, path({ hook: 'nope', delivery: 'nope' }), undefined, mineAs[1])
+    const other   = await t.as(mineAs[0], method, path(ids(theirs)), sent(method), mineAs[1])
+    const missing = await t.as(mineAs[0], method, path({ hook: 'nope', delivery: 'nope' }), sent(method), mineAs[1])
     expect(other.status).toBe(404)
     expect(other.body).toEqual(missing.body)
     expect(t.rx.bodies).toEqual([])
     expect(await t.store.getRegistration(theirs.hook.id)).not.toBeNull()
 
-    expect((await t.as(mineAs[0], method, path(ids(mine)), undefined, mineAs[1])).status).toBeLessThan(300)
-    if (operator) expect((await t.as(operator, method, path(ids(theirs)))).status).toBeLessThan(300)
+    expect((await t.as(mineAs[0], method, path(ids(mine)), sent(method), mineAs[1])).status).toBeLessThan(300)
+    if (operator) expect((await t.as(operator, method, path(ids(theirs)), sent(method))).status).toBeLessThan(300)
   })
 
   for (const [name, method, path] of ALL_ROUTES) test(`${name}: an admin who names no tenant is refused`, async () => {
     const t = await s.boot()
     const { mine } = await twoTenants(t, mineAs, theirsAs)
-    const body = method === 'post' ? { url: t.rx.url('/new'), events: ['x:y'] } : undefined
+    const body = method === 'post' ? { url: t.rx.url('/new'), events: ['x:y'] } : sent(method)
     const res  = await t.as(s.nobody[0], method, path({ hook: mine.hook.id, delivery: mine.delivery.id }), body)
     expect(res.status).toBe(s.refusal)
     expect(res.text).not.toContain('/mine')
@@ -237,7 +241,7 @@ for (const [name, method, path] of ALL_ROUTES) test(`${name}: a shop admin who l
   const t = await shopApp()
   expect([t.mine.hook.tenant, t.theirs.hook.tenant]).toEqual(['1', '2'])
   const to   = path({ hook: t.theirs.hook.id, delivery: t.theirs.delivery.id })
-  const body = method === 'post' ? { url: t.rx.url('/new'), events: ['x:y'] } : undefined
+  const body = method === 'post' ? { url: t.rx.url('/new'), events: ['x:y'] } : sent(method)
   const unnamed = await t.as('amy', method, to, body)
   expect(unnamed.status).toBe(400)
   expect(unnamed.text).toContain('the X-Shop-Id header')

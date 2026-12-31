@@ -43,6 +43,10 @@ export async function run(t) {
 
   t.is(await t.evaluate(`return document.querySelector('#bool [name=active]').required;`), false,
     'a not-null Boolean on a patch is not native required')
+  t.is(await t.evaluate(`return document.querySelector('#bool-create [name=isRead]').required;`), false,
+    'a Boolean the schema requires is not a box that must be ticked')
+  t.is(await t.evaluate(`return document.querySelector('[name=consent]').required;`), true,
+    'a box whose caller says required still is')
 
   /* ── -10: a number item is written as a number ────────────────────────── */
 

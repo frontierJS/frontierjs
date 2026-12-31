@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS "idx_verification_expiresAt" ON "verification" ("expi
 -- `VerificationPurpose` for the reason `OauthFlow` below is not one either:
 -- nobody is proving control of an ADDRESS here — there is no `identifier` and
 -- the address was settled a step ago. Three answers to what a column means is
--- three tables wearing one name (`FJS-D261`).
+-- three tables wearing one name.
 -- 
 -- `attempts` is the whole of what stands between a six-digit code and a
 -- million guesses, so it is counted on the row rather than in a limiter: a

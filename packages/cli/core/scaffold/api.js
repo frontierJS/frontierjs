@@ -212,7 +212,7 @@ ${storagePath}
   // — the name is one of three it warns about for length and placeholder values
   // — and NOT required, because no code in @frontierjs/auth or junction reads it:
   // auth signs with encryptionKey. A required refusal over a value nothing uses
-  // is a container that will not boot for no reason (FJS-360).
+  // is a container that will not boot for no reason.
 
   // No PORT: junction reads FRONTIER_PORT_BE, else PORT, itself, and
   // api/config/junction.config.js states 8100 for a run with neither.

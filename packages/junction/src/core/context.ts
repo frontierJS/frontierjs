@@ -1187,6 +1187,8 @@ export interface CommitScope {
   /** Set once the transaction ended. The store outlives it (a drained effect, a
    *  timer), and work that joins a scope already drained is lost. */
   closed?:       'committed' | 'rolledBack'
+  /** The channels `announce()` resolved for the rows written inside it (`announcedTo`). */
+  told?:         ToldByRow
 }
 
 /**
@@ -1344,6 +1346,8 @@ export interface CallCoverage {
   deferred: Array<{ id: unknown; announce: () => void; removed: boolean }>
   /** Set once the call's own writes have all reached the tap. */
   closed?:  boolean
+  /** The channels `announce()` resolved for the rows the call wrote (`announcedTo`). */
+  told?:    ToldByRow
 }
 
 const _serviceCallStore = new AsyncLocalStorage<CallCoverage>()
@@ -1388,6 +1392,53 @@ export function settleCoverage(call: CallCoverage, ids: CoveredIds): void {
     try { announce() }
     catch (e) { console.error(`[Junction] announcing a write '${call.name}' made to a row it did not return threw: ${(e as Error)?.message}`) }
   }
+}
+
+// ─── The channels announce() resolved for a row ──────────────────────────
+// A service announcing through the hook declares no `channel:`, so the tap has
+// nowhere to send the removal an update owes, and only the tap holds the
+// before-image (`FJS-5156`). The hook leaves the channels it resolved here and
+// the tap sends to them.
+//
+// Either half may arrive first: litestone hands a write to the tap one
+// `setImmediate` after it and the hook runs once the method has returned, so a
+// removal waits on the call's record until the hook has named a channel. Under
+// a transaction the events reach the tap at the commit, with the OUTERMOST
+// call's record in force, so the channels are kept on the commit scope too.
+interface Told { targets?: unknown[]; waiting: Array<(targets: unknown[]) => void> }
+export type ToldByRow = Map<string, Told>
+
+const toldKey = (name: string, id: unknown) => `${name}\0${String(id)}`
+
+/** `announce()`'s half: the channels it resolved for row `id` of service `name`. */
+export function announcedTo(name: string, id: unknown, targets: unknown[]): void {
+  if (id == null || !targets.length) return
+  const key   = toldKey(name, id)
+  const scope = _commitScopeStore.getStore()
+  const call  = _serviceCallStore.getStore()
+  for (const holder of [scope, call?.name === name ? call : undefined]) {
+    if (!holder) continue
+    const rows = holder.told ??= new Map()
+    const told = rows.get(key) ?? { waiting: [] }
+    rows.set(key, told)
+    told.targets = targets
+    for (const send of told.waiting.splice(0)) send(targets)
+  }
+}
+
+/** The tap's half: `send` runs with the channels `announce()` resolved for the row, now or once it has. */
+export function whenAnnouncedTo(name: string, id: unknown, send: (targets: unknown[]) => void): void {
+  if (id == null) return
+  const key  = toldKey(name, id)
+  const call = _serviceCallStore.getStore()
+  const mine = call?.name === name && !call.closed ? call : undefined
+  const known = _commitScopeStore.getStore()?.told?.get(key)?.targets ?? mine?.told?.get(key)?.targets
+  if (known) { send(known); return }
+  if (!mine) return
+  const rows = mine.told ??= new Map()
+  const told = rows.get(key) ?? { waiting: [] }
+  rows.set(key, told)
+  told.waiting.push(send)
 }
 
 /**

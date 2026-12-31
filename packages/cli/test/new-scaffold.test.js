@@ -80,6 +80,22 @@ test('the first commit comes after the initial migration is written', () => {
   expect(commit).toBeGreaterThan(migration)
 })
 
+// The ids are this repo's own registers. In somebody's new app they name nothing,
+// and two newcomers in two reported them.
+test('a new app cites no framework issue, ruling or invariant', () => {
+  const root = scaffold('clean', '--full', '--widgets', '--site')
+  // Not readdirSync recursive: bun follows the linked packages in node_modules
+  // round and round, and the listing took the whole machine's memory.
+  spawnSync('git', ['init', '-q'], { cwd: root })
+  const files = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' })
+  expect(files.status).toBe(0)
+  const names = files.stdout.split('\n').filter(Boolean)
+  const texts = names.filter(f => /\.(js|ts|mesa|lite|md|sql|json|css|html|ya?ml)$|Dockerfile$/.test(f) && existsSync(join(root, f)))
+  expect(texts.length).toBeGreaterThan(40)
+  const cites = texts.filter(f => /FJS-D?\d|\binvariant \d/i.test(readFileSync(join(root, f), 'utf8')))
+  expect(cites).toEqual([])
+}, 60_000)
+
 // A new machine has no git identity, and `fli new` printed git's whole error
 // with nothing to do about it.
 test('fli new with no git identity says how to make the first commit, and with one makes it', () => {

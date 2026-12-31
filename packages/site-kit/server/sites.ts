@@ -71,8 +71,12 @@ export interface Releases {
   /** Newest first. A succeeded release always has its `commit`: the next publish measures from it. */
   list(opts: { limit: number, outcome?: ReleaseOutcome }): Promise<Release[]>
   get(id: string): Promise<Release | null>
-  /** Written as the caller, inside their call, so the app's own rules grade who may release. */
-  queue(release: { draft: string | null, by: string }): Promise<Release>
+  /**
+   * Written as the caller, inside their call, so the app's own rules grade who
+   * may release. A scheduled publish has no call to be inside: `as` is then
+   * whoever scheduled it, by id alone, and the row is written as them.
+   */
+  queue(release: { draft: string | null, by: string, as?: Caller }): Promise<Release>
   /** Marks a queued release running; null when it is not queued, so a job run twice releases once. */
   start(id: string): Promise<Release | null>
   step(id: string, step: string, output?: string): Promise<void>

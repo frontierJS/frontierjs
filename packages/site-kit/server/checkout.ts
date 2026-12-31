@@ -296,13 +296,15 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
   /**
    * Several files on the draft as one commit pushed, the way a collection's
    * reorder writes each item's place. Each change's `blob` is checked as
-   * `saveDraftFile` checks its one; nothing changed is no commit.
+   * `saveDraftFile` checks its one; nothing changed is no commit. With `head`
+   * the draft itself has to be there still, whichever file moved it.
    */
-  function saveDraftFiles(site: GitSite, draft: string, change: { files: FileChange[], message: string },
+  function saveDraftFiles(site: GitSite, draft: string, change: { files: FileChange[], message: string, head?: string },
     author: Author): Promise<{ commit: string, blobs: (string | null)[] }> {
     return serial(site.id, async () => {
       const dir = await synced(site)
       const { branch, head } = await draftHead(site, dir, draft)
+      if (change.head && change.head !== head) throw new StaleDraft(`${draft} changed since you looked at it — look at it again`)
       // `update-index --index-info` rows: a zero mode removes the path, and
       // needs no work tree, which this bare clone does not have.
       const rows: string[] = []
@@ -337,6 +339,14 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
     })
   }
 
+  /** The one commit `commit` was made on, or null for a merge or a first commit. */
+  function parentOf(site: GitSite, commit: string): Promise<string | null> {
+    return serial(site.id, async () => {
+      const [, ...parents] = (await git(await synced(site), ['rev-list', '-1', '--parents', commit])).trim().split(' ')
+      return parents.length === 1 ? parents[0] : null
+    })
+  }
+
   /** `tree` committed on `head` and pushed as the draft's next commit; losing the race to another save is refused by name. */
   async function pushOnDraft(site: GitSite, dir: string, draft: string, branch: string, change: { tree: string, head: string, message: string },
     author: Author): Promise<string> {
@@ -366,6 +376,67 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
         files.push({ path: m[2].slice(prefix.length), blob: m[1], text: await git(dir, ['cat-file', 'blob', m[1]]) })
       }
       return files
+    })
+  }
+
+  // ─── A new post ──────────────────────────────────────────────────────────
+
+  /** One file on the site's branch, or null where it holds none. `maxAgeMs` as in `listDrafts`. */
+  function readSiteFile(site: GitSite, path: string, opts: { maxAgeMs?: number } = {}): Promise<string | null> {
+    return serial(site.id, async () => {
+      const dir  = await synced(site, opts.maxAgeMs ?? 0)
+      const head = await headOf(dir, await baseBranch(site, dir))
+      const blob = head && await blobAt(dir, head, repoPath(site, path))
+      return blob ? git(dir, ['cat-file', 'blob', blob.id]) : null
+    })
+  }
+
+  /** Every `.md` anywhere under `folder` that the draft adds to the site, with its text and blob. */
+  function addedUnder(site: GitSite, draft: string, folder: string): Promise<Array<{ path: string, text: string, blob: string }>> {
+    return serial(site.id, async () => {
+      const dir = await synced(site)
+      const { head } = await draftHead(site, dir, draft)
+      const baseHead = await headOf(dir, await baseBranch(site, dir))
+      if (!baseHead) return []
+      const since  = (await git(dir, ['merge-base', baseHead, head])).trim()
+      const prefix = repoPath(site, '').length
+      // `:(literal)`: a route group's folder is `(blog)`, and one with a parameter is `[slug]`.
+      const added  = (await git(dir, ['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', since, head, '--', `:(literal)${repoPath(site, folder)}/`]))
+        .split('\0').filter((p) => p.endsWith('.md'))
+      const files = []
+      for (const path of added) {
+        const blob = await blobAt(dir, head, path)
+        if (blob) files.push({ path: path.slice(prefix), blob: blob.id, text: await git(dir, ['cat-file', 'blob', blob.id]) })
+      }
+      return files
+    })
+  }
+
+  /** A new draft holding one new file, as one commit: the branch and the file land together or not at all. */
+  function openDraftWith(site: GitSite, name: string, file: { path: string, text: string }, author: Author, message: string): Promise<Draft> {
+    const named = draftBranch(name)
+    if ('refused' in named) return Promise.reject(new CheckoutError(named.refused))
+    return serial(site.id, async () => {
+      const dir = await synced(site)
+      if (await headOf(dir, named.branch)) throw new CheckoutError(`a draft named ${named.slug} is already open`)
+      const base = await baseBranch(site, dir)
+      const head = await headOf(dir, base)
+      if (!head) throw new CheckoutError(`${site.source.repo} has no branch ${base}`)
+      const path = repoPath(site, file.path)
+      if (await blobAt(dir, head, path)) throw new CheckoutError(`${file.path} is already on the site — choose another title`)
+      const tmp = mkdtempSync(join(tmpdir(), 'site-draft-'))
+      try {
+        const index = { GIT_INDEX_FILE: join(tmp, 'index') }
+        const blob  = (await git(dir, ['hash-object', '-w', '--stdin'], { input: file.text })).trim()
+        await git(dir, ['read-tree', head], { env: index })
+        await git(dir, ['update-index', '--index-info'], { env: index, input: `100644 ${blob}\t${path}\n` })
+        const tree   = (await git(dir, ['write-tree'], { env: index })).trim()
+        const commit = await pushOnDraft(site, dir, named.slug, named.branch, { tree, head, message }, author)
+        const at     = (await git(dir, ['log', '-1', '--format=%cI', commit])).trim()
+        return { name: named.slug, branch: named.branch, head: commit, at: new Date(at).toISOString(), author: author.name, subject: message }
+      } finally {
+        rmSync(tmp, { recursive: true, force: true })
+      }
     })
   }
 
@@ -531,11 +602,15 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
    * Three-way, file by file: a path only one side changed is taken from it, and
    * a path both changed is merged with `git merge-file`; any overlap refuses
    * the publish naming the paths, for a developer to resolve.
+   *
+   * `expectHead` is the one version of the draft that was approved; any other
+   * is refused.
    */
-  function mergeDraft(site: GitSite, draft: string, author: Author, message: string, expectBase: string): Promise<Merged> {
+  function mergeDraft(site: GitSite, draft: string, author: Author, message: string, expectBase: string, expectHead?: string): Promise<Merged> {
     return serial(site.id, async () => {
       const dir  = await synced(site)
       const { branch, head } = await draftHead(site, dir, draft)
+      if (expectHead && head !== expectHead) throw new StaleDraft(`${draft} was edited after it was scheduled, so it did not go live. Schedule it again to approve the new version`)
       const base     = await baseBranch(site, dir)
       const baseHead = await headOf(dir, base)
       if (!baseHead) throw new CheckoutError(`${site.source.repo} has no branch ${base}`)
@@ -568,6 +643,31 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
       } finally {
         rmSync(tmp, { recursive: true, force: true })
       }
+    })
+  }
+
+  /**
+   * The merge a publish of `draft` made onto `released` and pushed, for one
+   * whose process died after it: the first commit past `released` on the
+   * draft's own line, since a save may have landed on the merge. A draft whose
+   * branch is gone was already advanced, so its merge is on the site's branch.
+   * Null where that commit is not a merge.
+   */
+  function mergeOf(site: GitSite, draft: string, released: string): Promise<Merged | null> {
+    return serial(site.id, async () => {
+      const dir   = await synced(site)
+      const named = draftBranch(draft)
+      if ('refused' in named) return null
+      const base = await baseBranch(site, dir)
+      const tip  = await headOf(dir, named.branch) ?? await headOf(dir, base)
+      if (!tip) return null
+      const line = (await git(dir, ['rev-list', '--first-parent', '--parents', `${released}..${tip}`])).split('\n').filter(Boolean).pop()
+      const [commit, baseHead, head] = line?.split(' ') ?? []
+      if (!head || baseHead !== released) return null
+      const since  = (await git(dir, ['merge-base', baseHead, head])).trim()
+      const prefix = repoPath(site, '').length
+      const paths  = (await git(dir, ['diff', '--name-only', '--no-renames', '-z', since, head])).split('\0').filter(Boolean)
+      return { commit, base, baseHead, draft: { branch: named.branch, head }, paths: paths.map(p => p.slice(prefix)) }
     })
   }
 
@@ -745,6 +845,10 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
     saveDraftFile,
     saveDraftFiles,
     readDraftFolder,
+    parentOf,
+    readSiteFile,
+    addedUnder,
+    openDraftWith,
     exportDraftContent,
     packedFile,
     treeFromExport,
@@ -752,6 +856,7 @@ export function siteCheckout({ dir: root, env }: CheckoutOptions) {
     commitTree,
     unreleased,
     mergeDraft,
+    mergeOf,
     advanceBase,
     shipped,
     revertDraft,

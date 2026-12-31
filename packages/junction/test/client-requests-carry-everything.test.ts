@@ -8,7 +8,6 @@ import { parseBody } from '../src/transport/body.ts'
 const undo: Array<() => void> = []
 afterEach(() => { while (undo.length) undo.pop()!() })
 
-const tick = (ms = 1) => new Promise<void>(r => setTimeout(r, ms))
 
 class FakeWS {
   static all: FakeWS[] = []
