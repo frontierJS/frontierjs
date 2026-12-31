@@ -51,7 +51,7 @@ const _ensureSession = () => {
 
   if (!_cleanupRegistered) {
     process.on('exit', _cleanupTmp)
-    process.on('SIGINT',  () => { if (!ttyAside()) _signal(130) })
+    process.on('SIGINT',  () => { if (ttyAside()) _asideInterrupt = Date.now(); else _signal(130) })
     process.on('SIGTERM', () => _signal(143))
     _cleanupRegistered = true
   }
@@ -71,6 +71,18 @@ const _stop = (code) => (_stopping ??= (async () => {
 const _signal = (code) => {
   if (++_signals > 1) { _cleanupTmp(); process.exit(code) }
   _stop(code)
+}
+
+// The terminal sends one Ctrl-C to the child and to this process, and the
+// child's exit can be heard first. Ending the aside then left this process's
+// own copy to arrive outside it and stop the command (`FJS-3273`). Capped,
+// because a signal sent to the child alone has no second copy.
+let _asideInterrupt = 0
+const _ownInterrupt = (since, done) => {
+  if (_asideInterrupt >= since) return done()
+  const settle = () => { clearTimeout(timer); process.off('SIGINT', settle); done() }
+  const timer  = setTimeout(settle, 250)
+  process.on('SIGINT', settle)
 }
 
 const _cleanupTmp = () => {
@@ -440,6 +452,7 @@ export async function Command({ file, arg, flag, emit }) {
         ? ['inherit', 'pipe', 'pipe']
         : 'inherit'
 
+      const started = Date.now()
       const child = spawn(command, { shell: true, stdio, ...opts })
 
       if (emit) {
@@ -451,7 +464,7 @@ export async function Command({ file, arg, flag, emit }) {
         // Signal-based exit (Ctrl+C, kill) is not an error — user asked to stop.
         // Inside tty.aside the Ctrl-C was the child's to take, so the command
         // hears about it as a failure and carries on.
-        if (signal === 'SIGINT' && ttyAside()) return reject(new Error(`interrupted: ${command}`))
+        if (signal === 'SIGINT' && ttyAside()) return _ownInterrupt(started, () => reject(new Error(`interrupted: ${command}`)))
         if (signal === 'SIGINT' || signal === 'SIGTERM') {
           const note = signal === 'SIGINT' ? 'aborted (Ctrl+C)' : 'terminated'
           if (emit) emit({ type: 'log', level: 'warn', text: note })
