@@ -44,7 +44,7 @@ async function setup(schema: string, services: any[], tokens: Record<string, str
     return { res, heard }
   }
   const get = (who: string, path: string) => http(port, 'GET', path, { token: tokens[who] })
-  return { sys, port, socks, say, get }
+  return { db, sys, port, socks, say, get }
 }
 
 test('form a: a field protect() strips from the answer is not in the live update', async () => {
@@ -151,4 +151,92 @@ test('form c: a reader is sent the row they can read, whatever the writer may no
   seen.owner = w4.heard('u6'); want.owner = [{ event: 'tasks patched', data: task }]
 
   expect(seen).toEqual(want)
+}, 30000)
+
+test('form d: a row its read rule hides stays hidden once it is a template or soft-deleted', async () => {
+  const { sys, port, say, get } = await setup(`model Note { id Int @id @default(autoincrement())
+    body      String
+    salary    Int?    @allow(read, auth().isAdmin)
+    secret    String? @guarded
+    deletedAt DateTime?
+    @@softDelete
+    @@hasTemplates
+    @@gate(1.1.1.1)
+    @@allow(all, true)
+    @@deny(read, secret != null) }`,
+    [{ name: 'notes', model: 'Note' }], { u6: 'u6', admin: 'admin' })
+  for (const secret of ['s', 's', null, null]) await sys.note.create({ data: { body: 'b', salary: 9, secret } })
+  const patch = (id: number, body: object) => http(port, 'PATCH', `/notes/${id}`, { token: 'u5', body })
+
+  // Controls: nobody reads 1 or 2, and a plain write of one reaches nobody.
+  expect((await get('u6', '/notes/1')).status).toBe(404)
+  expect((await get('admin', '/notes')).json.data.map((r: any) => r.id)).toEqual([3, 4])
+  expect((await say(() => patch(1, { body: 'c' }))).heard('u6')).toEqual([])
+
+  // Set aside, the stored row is one a plain read leaves out, and it is still the row that is graded.
+  const made = await say(() => patch(1, { isTemplate: true }))
+  expect(made.res.status).toBe(200)
+  expect(made.heard('u6')).toEqual([])
+  expect(made.heard('admin')).toEqual([])
+  const gone = await say(() => http(port, 'DELETE', '/notes/2', { token: 'u5' }))
+  expect(gone.res.status).toBe(200)
+  expect(gone.heard('u6')).toEqual([])
+
+  // A row they can read still arrives, each reader's own columns in it (FJS-5153).
+  const open = await say(() => patch(3, { isTemplate: true }))
+  const row  = { id: 3, body: 'b', deletedAt: null, isTemplate: true }
+  expect(open.heard('u6')).toEqual([{ event: 'notes patched', data: row }])
+  expect(open.heard('admin')).toEqual([{ event: 'notes patched', data: { ...row, salary: 9 } }])
+  const left = await say(() => http(port, 'DELETE', '/notes/4', { token: 'u5' }))
+  expect(left.heard('u6')).toEqual([{ event: 'notes removed', data: { id: 4 } }])
+}, 30000)
+
+test('form e: a hard delete of a row its read rule hid tells nobody its key', async () => {
+  const { sys, port, say, get } = await setup(`model Key { id Int @id @default(autoincrement())
+    label  String
+    secret String? @guarded
+    @@gate(1.1.1.1)
+    @@allow(all, true)
+    @@deny(read, secret != null) }
+  model Memo { id Int @id @default(autoincrement())
+    body    String
+    ownerId Int?
+    @@gate(1.1.1.1)
+    @@allow(all, true)
+    @@deny(read, ownerId != auth().id) }`,
+    [{ name: 'keys', model: 'Key' }, { name: 'memos', model: 'Memo' }], { u6: 'u6', u7: 'u7' })
+  await sys.key.create({ data: { label: 'k', secret: 's' } })
+  await sys.memo.create({ data: { body: 'm', ownerId: 6 } })
+
+  // The row is gone when the frame is graded, and the writer's copy has no secret to ask the rule of.
+  expect((await get('u6', '/keys/1')).status).toBe(404)
+  const key = await say(() => http(port, 'DELETE', '/keys/1', { token: 'u5' }))
+  expect(key.res.status).toBe(200)
+  expect(key.heard('u6')).toEqual([])
+
+  // Control: where the copy carries every column the rule reads, a removal reaches who held the row.
+  const memo = await say(() => http(port, 'DELETE', '/memos/1', { token: 'u6' }))
+  expect(memo.res.status).toBe(200)
+  expect(memo.heard('u6')).toEqual([{ event: 'memos removed', data: { id: 1 } }])
+  expect(memo.heard('u7')).toEqual([])
+}, 30000)
+
+test('form f: an expired row is still the stored row its removal is graded on', async () => {
+  const { db, sys, say } = await setup(`model Pass { id Int @id @default(autoincrement())
+    label     String
+    secret    String? @guarded
+    endsAt    DateTime?
+    deletedAt DateTime?
+    @@softDelete
+    @@expires(endsAt)
+    @@gate(0.0.0.0)
+    @@allow(all, true)
+    @@deny(read, secret != null) }`,
+    [{ name: 'passes', model: 'Pass' }], { u6: 'u6' })
+  for (const secret of [null, 's']) await sys.pass.create({ data: { label: 'p', secret, endsAt: '2000-01-01T00:00:00.000Z' } })
+  const remove = (id: number) => db.$setAuth({ id: 5 }).pass.remove({ where: { id }, withExpired: true })
+
+  // The writer is handed no secret, so the verdict is asked of the row a plain read no longer finds.
+  expect((await say(() => remove(1))).heard('u6')).toEqual([{ event: 'passes removed', data: { id: 1 } }])
+  expect((await say(() => remove(2))).heard('u6')).toEqual([])
 }, 30000)

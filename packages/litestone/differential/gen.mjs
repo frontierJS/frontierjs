@@ -160,7 +160,7 @@ function genModel(r, m) {
 }
 
 
-export function genSpec(r) {
+export function genSpec(r, shape = {}) {
   const box = genModel(r, 'box'), doc = genModel(r, 'doc')
   const rel = { softCascade: box.soft && r.chance(0.6), min: null, max: null, onDeleteCascade: r.chance(0.5) }
   if (rel.softCascade) doc.soft = true
@@ -175,6 +175,15 @@ export function genSpec(r) {
     doc.rules = doc.rules.filter(x => x.op !== 'read')
     if (doc.gate) doc.gate[0] = 0
     else if (!doc.rules.length) doc.gate = [0, 0, 0, 0]
+  }
+  // A door that pushes rows asks for a read rule over a column a writer may not
+  // be handed, drawn last so every other door's cases stay as they were.
+  if (shape.hiddenInPolicy) {
+    const quantified = box.rules.some(x => holds(x.pred, p => ['some', 'every', 'none'].includes(p.t)))
+    for (const S of quantified ? [box] : [box, doc]) {
+      if (S.guarded && r.chance(0.5)) S.rules.push({ kind: 'deny', op: 'read', pred: isnull(col('secret'), true) })
+      if (S.noteRead && r.chance(0.3)) S.rules.push({ kind: 'deny', op: 'read', pred: cmp('==', col('note'), lit('x')) })
+    }
   }
   return { box, doc, rel }
 }
@@ -382,7 +391,7 @@ function patch(r, spec, sim, m, as, single) {
   return data
 }
 
-function modelOp(r, spec, sim, m, as) {
+function modelOp(r, spec, sim, m, as, shape) {
   const S = spec[m]
   const ids = idsOf(sim, m)
   const anyId = () => ids.length && r.chance(0.87) ? r.pick(ids) : r.int(1, MAXID[m])
@@ -390,7 +399,10 @@ function modelOp(r, spec, sim, m, as) {
   const wide = () => r.chance(0.35) ? {} : where(r, spec, sim, m)
   const v = weighted(r, VERBS_W)
   const states = as !== 'sys' && ['create', 'createMany', 'upsert', 'upsertMany'].includes(v) && r.chance(0.93)
-  const op = a => ({ m, v, as, a: states ? { ...a, system: ['id'] } : a })
+  // A door that assigns the key sends none: the row lands where the model's sequence says.
+  const assigned = shape.assignedKeys && as !== 'sys' && (v === 'create' || v === 'createMany')
+  const keyless = p => { if (assigned) delete p.id; return p }
+  const op = a => ({ m, v, as, a: states && !assigned ? { ...a, system: ['id'] } : a })
   switch (v) {
     case 'findMany': {
       const a = { where: where(r, spec, sim, m), orderBy: { id: r.chance(0.8) ? 'asc' : 'desc' } }
@@ -409,7 +421,7 @@ function modelOp(r, spec, sim, m, as) {
       if (r.chance(0.3)) a.offset = 1
       return op(flags(r, S, a))
     }
-    case 'create': return op({ data: payload(r, spec, sim, m, r.chance(0.85) ? freshId(r, sim, m) : anyId(), as) })
+    case 'create': return op({ data: keyless(payload(r, spec, sim, m, r.chance(0.85) ? freshId(r, sim, m) : anyId(), as)) })
     case 'createMany': {
       const taken = []
       const data = []
@@ -417,7 +429,7 @@ function modelOp(r, spec, sim, m, as) {
       for (let i = 0; i < count; i++) {
         const id = r.chance(0.88) ? freshId(r, sim, m, taken) : anyId()
         taken.push(id)
-        data.push(payload(r, spec, sim, m, id, as, false))
+        data.push(keyless(payload(r, spec, sim, m, id, as, false)))
       }
       return op({ data })
     }
@@ -483,23 +495,36 @@ function moveOp(r, spec, sim, as) {
   return { m: 'doc', v: 'update', as, a: { where: { id: d.id }, data } }
 }
 
-function genOp(r, spec, sim, depth = 0) {
+function genOp(r, spec, sim, shape, depth = 0) {
   if ((spec.rel.min != null || spec.rel.max != null) && r.chance(0.12)) return moveOp(r, spec, sim, r.chance(0.5) ? 'sys' : pickAs(r, spec))
   if (depth === 0 && r.chance(0.08)) {
     const ops = []
     const count = r.int(2, 4)
-    for (let i = 0; i < count; i++) { const sub = genOp(r, spec, sim, 1); if (sub) ops.push(sub) }
+    for (let i = 0; i < count; i++) { const sub = genOp(r, spec, sim, shape, 1); if (sub) ops.push(sub) }
     return ops.length ? { m: 'tx', v: 'tx', rollback: r.chance(0.4), ops } : null
   }
-  return modelOp(r, spec, sim, r.chance(0.62) ? 'doc' : 'box', pickAs(r, spec))
+  const op = modelOp(r, spec, sim, r.chance(0.62) ? 'doc' : 'box', pickAs(r, spec), shape)
+  // What only a door's wire can ask is added to a top-level operation and never reaches a transaction.
+  if (op && depth === 0 && shape.dress) shape.dress(r, op, spec)
+  return op
 }
 
-export function genOps(r, spec) {
+// `shape` suits the cases to a door. `assignedKeys`: a create by a caller names
+// no key. `predict(model, op, i)`: what the door's operation does to the
+// tables, where that is not what the statement does. `dress(r, op, spec)`: the
+// door's own additions to a top-level operation, drawn from the case's stream.
+export function genOps(r, spec, shape = {}) {
   const sim = new Model(spec)
   const ops = []
+  const apply = op => {
+    if (!shape.predict) return sim.apply(op, ops.length)
+    const p = shape.predict(sim, op, ops.length)
+    if (!p.skip) sim.commit(p)
+    return p
+  }
   const push = op => {
     if (!op) return
-    try { if (!sim.apply(op, ops.length).skip) ops.push(op) }
+    try { if (!apply(op).skip) ops.push(op) }
     catch (e) { if (!(e instanceof Skip)) throw e }
   }
   const boxes = r.int(2, 4)
@@ -513,7 +538,7 @@ export function genOps(r, spec) {
   if (spec.doc.soft) for (let i = r.int(0, 2); i > 0; i--) push({ m: 'doc', v: 'remove', as: 'sys', a: { where: { id: r.int(1, seeds) } } })
   if (spec.box.soft && r.chance(0.25)) push({ m: 'box', v: 'remove', as: 'sys', a: { where: { id: r.int(1, boxes) } } })
   const count = r.int(12, 28)
-  for (let i = 0; i < count; i++) push(genOp(r, spec, sim))
+  for (let i = 0; i < count; i++) push(genOp(r, spec, sim, shape))
   return ops
 }
 

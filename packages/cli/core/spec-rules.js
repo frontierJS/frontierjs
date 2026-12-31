@@ -8,7 +8,8 @@
  * issued twice, spelled outside the form, or cited with nothing behind it.
  *
  * It grades the cases against the rules too. A case naming no rule and a rule
- * no case names both read as covered, so every case names one, and a rule with
+ * no case names both read as covered, so every case names one by its own id
+ * (a group would cover rules no case touches), and a rule with
  * no case is listed under `unpinned` in its entry's `vectors.json`, where a
  * stale line is an error as well.
  *
@@ -79,14 +80,23 @@ function issuedRules(entries, findings) {
   return issued
 }
 
-/** The first case, in any entry, naming `id` or a group above it. */
+/** The first case, in any entry, naming the rule `id`. */
 function caseNaming(id, entries) {
   for (const entry of entries) {
     for (const c of entry.cases ?? []) {
-      if (c.rules.some(name => under(id, name))) return c
+      if (c.rules.includes(id)) return c
     }
   }
   return null
+}
+
+/** Why a case may not name `rule`, or null when it is a rule some entry issues. */
+function unnameable(rule, issued) {
+  if (issued.has(rule)) return null
+  // A group would count every rule beneath it as pinned, the ones no case touches included.
+  if ([...issued.keys()].some(id => under(id, rule)))
+    return `names \`${rule}\`, which is a group of rules. A case names each rule it pins by its own id`
+  return `names the rule \`${rule}\`, and no entry under \`spec/\` issues it`
 }
 
 /** What is wrong between one entry's rules and the cases: unnamed, unlisted, or listed and stale. */
@@ -147,9 +157,8 @@ export function specRuleFindings(entries) {
     if (!entry.cases) continue
     for (const c of entry.cases) {
       for (const rule of c.rules) {
-        if (resolves(rule)) continue
-        findings.push({ file: entry.vectorsFile, line: 1,
-          message: `the case \`${c.id}\` names the rule \`${rule}\`, and no entry under \`spec/\` issues it.` })
+        const why = unnameable(rule, issued)
+        if (why) findings.push({ file: entry.vectorsFile, line: 1, message: `the case \`${c.id}\` ${why}.` })
       }
     }
     findings.push(...coverageFindings(entry, entries, issued))

@@ -27,7 +27,7 @@ one ends by naming the cheapest.
   every edit: `envelope.window.total` in another entry, in a test, and under
   `rule` in a case. `envelope.window` cites every rule beneath it.
 - **Every case names the rules it pins** under `rule`, one id or a list of
-  them, and a case may name a rule of another entry. A rule no case names is
+  them, never a group, and a case may name a rule of another entry. A rule no case names is
   listed under `unpinned` in its own entry's `vectors.json`.
 - **An id is issued once.** A rule that changes keeps its id, and a rule that is
   withdrawn takes its id with it.

@@ -3224,11 +3224,17 @@ export async function announcementPayload(
  * `heldBy == null` admits every reader of a held row and `reviewerId ==
  * auth().id` refuses the reviewer. `restored` names the columns a recipient
  * whose own policy admits them is owed; anything else put back is for the
- * verdict alone. Null when nothing is missing or no row answers to the key.
+ * verdict alone. Null when nothing is missing or the payload names no row.
+ *
+ * `UNDECIDABLE` when the row the payload names is gone and the payload lacks
+ * a column the read verdict reads: graded as it is, a rule over that column
+ * sees NULL and admits every socket to a row it hid from all of them
+ * (`FJS-5157`, `FJS-5158`).
  */
+export const UNDECIDABLE = Symbol('undecidable')
 export async function storedForGrading(
-  client: unknown, accessor: string, payload: Record<string, unknown>, removed = false,
-): Promise<{ row: Record<string, unknown>; restored: Set<string> } | null> {
+  client: unknown, accessor: string, payload: Record<string, unknown>,
+): Promise<{ row: Record<string, unknown>; restored: Set<string> } | typeof UNDECIDABLE | null> {
   try {
     const cols = await modelColumns(client, accessor)
     // The generated schema leaves a `@guarded` column out, and a policy may read one.
@@ -3238,10 +3244,14 @@ export async function storedForGrading(
     const pk = db.$primaryKey(accessor)
     if (!pk.length || pk.some(k => payload[k] == null)) return null
     const where = Object.fromEntries(pk.map(k => [k, payload[k]]))
-    const row   = await tableFor(db.asSystem(), accessor)?.findFirst?.({
-      where, ...(removed && modelSoftDeletes(client, accessor) ? { withDeleted: true } : {}),
-    }) as Record<string, unknown> | null
-    if (!row) return null
+    // The row as stored, whatever a plain read leaves out: a template, a
+    // soft-deleted row and an expired one are each announced by the write
+    // that made them so.
+    // A re-read that throws found no row either, and is no reason to ask the copy instead.
+    const row   = await Promise.resolve(tableFor(db.asSystem(), accessor)?.findFirst?.({
+      where, withDeleted: true, withTemplates: true, withExpired: true,
+    })).catch(() => null) as Record<string, unknown> | null
+    if (!row) return verdictReadsMissing(client, accessor, payload) ? UNDECIDABLE : null
 
     const defsKey  = resolveDefsKey(await _deriveJsonSchema(client) as never, accessor, db.$schema)
     const restored = new Set<string>()
@@ -3253,6 +3263,15 @@ export async function storedForGrading(
     }
     return { row: { ...row, ...payload }, restored }
   } catch { return null }  // not a client that can be asked: the payload is graded as it is
+}
+
+/** Whether a read verdict on this model reads a column of its own row the payload does not carry. */
+function verdictReadsMissing(client: unknown, accessor: string, payload: Record<string, unknown>): boolean {
+  const c = client as { $readColumns?: (a: string) => Record<string, string[]> } | null
+  if (!c || !('$readColumns' in c) || typeof c.$readColumns !== 'function') return false
+  const byModel = c.$readColumns(accessor)
+  const own     = modelNamedBy(Object.keys(byModel).map(name => ({ name })), accessor)
+  return !!own && byModel[own.name].some(col => !isOwnKey.call(payload, col))
 }
 
 function warnOnce(key: string, message: string): void {

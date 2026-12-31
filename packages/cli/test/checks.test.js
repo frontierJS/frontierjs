@@ -2820,7 +2820,8 @@ describe('spec-rule-id', () => {
   })
 
   test('a case naming a rule nobody issues is an error on the vectors file', () => {
-    const root = tree('spec-rule-case', entry('envelope', envelope, [{ id: 'gone', rule: ['envelope.window', 'envelope.window.count'] }]))
+    const root = tree('spec-rule-case', entry('envelope', envelope,
+      [{ id: 'both', rule: ['envelope.window.total', 'envelope.window.hasMore'] }, { id: 'gone', rule: 'envelope.window.count' }]))
     const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
     expect(findings).toHaveLength(1)
     expect(findings[0].file).toMatch(/spec\/envelope\/vectors\.json$/)
@@ -2837,7 +2838,7 @@ describe('spec-rule-id', () => {
 
   test('a case naming no rule is an error', () => {
     const root = tree('spec-rule-untagged', entry('envelope', envelope,
-      [{ id: 'all', rule: 'envelope.window' }, { id: 'untagged' }]))
+      [{ id: 'both', rule: ['envelope.window.total', 'envelope.window.hasMore'] }, { id: 'untagged' }]))
     const { findings } = only(root, 'spec-rule-id', { scope: 'repo' })
     expect(findings).toHaveLength(1)
     expect(findings[0].message).toMatch(/`untagged` names no rule/)
@@ -2857,11 +2858,19 @@ describe('spec-rule-id', () => {
 
   test('an unpinned line a case has since named, or that names no rule of the entry, is an error', () => {
     const root = tree('spec-rule-stale', withList(
-      [{ id: 'all', rule: 'envelope.window' }], ['envelope.window.hasMore', 'envelope.window.count']))
+      [{ id: 'both', rule: ['envelope.window.total', 'envelope.window.hasMore'] }], ['envelope.window.hasMore', 'envelope.window.count']))
     const said = only(root, 'spec-rule-id', { scope: 'repo' }).findings.map(f => f.message)
     expect(said).toHaveLength(2)
-    expect(said[0]).toMatch(/`envelope\.window\.hasMore`, and the case `all` names it/)
+    expect(said[0]).toMatch(/`envelope\.window\.hasMore`, and the case `both` names it/)
     expect(said[1]).toMatch(/`envelope\.window\.count`, and this entry issues no rule/)
+  })
+
+  test('a case naming a group is an error, and pins none of the rules beneath it', () => {
+    const root = tree('spec-rule-group', entry('envelope', envelope, [{ id: 'all', rule: 'envelope.window' }]))
+    const said = only(root, 'spec-rule-id', { scope: 'repo' }).findings.map(f => f.message)
+    expect(said).toHaveLength(3)
+    expect(said[0]).toMatch(/`all` names `envelope\.window`, which is a group/)
+    expect(said[1]).toMatch(/`r\[envelope\.window\.total\]` is named by no case/)
   })
 
   test('an entry with no vectors file is not graded for cases', () => {

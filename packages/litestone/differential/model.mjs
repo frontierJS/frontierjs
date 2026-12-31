@@ -180,6 +180,44 @@ export class Model {
     }
   }
 
+  // Single writes as a door that loops makes them: a refused row rolls back
+  // alone and the rest stand. `oneCommit` is one transaction with a savepoint a
+  // row, so what a commit grades is graded once, after the last, and refuses
+  // the whole; without it each row commits and is graded on its own.
+  predictEach(ops, i, { off = null, oneCommit = false } = {}) {
+    this.off = off
+    this.hits = []
+    this.half = null
+    const hits = this.hits
+    const w = { box: clone(this.tables.box), doc: clone(this.tables.doc), seq: { ...this.tables.seq }, touched: new Set(), touchedBox: new Set(), events: [], inTx: oneCommit }
+    const rows = []
+    try {
+      for (const op of ops) {
+        const save = { box: clone(w.box), doc: clone(w.doc), seq: { ...w.seq }, touched: new Set(w.touched), touchedBox: new Set(w.touchedBox) }
+        const heard = w.events.length
+        try {
+          const r = this.step(w, op, i * 32)
+          if (r.also) throw new Skip('a row of a write of many with two documented answers')
+          if (!oneCommit) { this.grade(w); w.touched.clear(); w.touchedBox.clear() }
+          rows.push({ ok: r.value })
+        } catch (e) {
+          if (!(e instanceof Refusal)) throw e
+          Object.assign(w, save)
+          w.events.length = heard
+          rows.push({ errs: e.errs })
+        }
+      }
+      if (oneCommit) this.grade(w)
+      return { rows, events: w.events, tables: { box: w.box, doc: w.doc, seq: w.seq }, hits }
+    } catch (e) {
+      if (e instanceof Skip) return { skip: e.message }
+      if (e instanceof Refusal) return { out: { errs: e.errs }, events: [], tables: this.tables, hits }
+      throw e
+    } finally {
+      this.off = null
+    }
+  }
+
   commit(r) { this.tables = r.tables }
 
   apply(op, i) {
@@ -226,6 +264,37 @@ export class Model {
   need(m, pos, as) {
     const g = this.gate(m, pos, as)
     if (g) throw new Refusal([g])
+  }
+
+  // The gate alone, for a door whose call is refused ahead of its rows.
+  atGate(m, pos, as, off = null) {
+    this.off = off
+    this.hits = []
+    try {
+      const g = this.gate(m, pos, as)
+      return { errs: g ? [g] : null, hits: this.hits }
+    } finally {
+      this.off = null
+    }
+  }
+
+  // A row as a principal who did not ask for it is shown it, which is what a
+  // door that pushes rows needs: the gate, the row policy, then the field
+  // rules. No statement runs, so no soft-delete or template filter does.
+  shownTo(tables, m, row, as, off = null) {
+    this.off = off
+    this.hits = []
+    const hits = this.hits
+    const w = { box: tables.box, doc: tables.doc }
+    try {
+      if (this.gate(m, 0, as) || !this.admit(m, 'read', row, as, w)) return { row: null, hits }
+      return { row: this.shape(m, w, row, as), hits }
+    } catch (e) {
+      if (e instanceof Skip) return { skip: e.message, hits }
+      throw e
+    } finally {
+      this.off = null
+    }
   }
 
   // FJS-5035: a bare create of a bounded parent answers its ValidationError
@@ -477,15 +546,20 @@ export class Model {
     const born = KNOWN && m === 'doc' && w.born.has(row.boxId) ? w.box.find(x => x.id === row.boxId) : null
     const openBorn = born != null && this.parentVisible(w, born, as)
     w[m].push(row)
+    const seen = m === 'doc' ? w.box.find(x => x.id === row.boxId) : null
     // A create rule that refuses while the parent is hidden is graded again once the row has landed and may have opened it.
     if (!admitted && m === 'doc' && this.readsParent('create')) {
       admitted = this.admitRaw(m, 'create', row, as, w, true)
       // The docs give the second look to a parent the row opened. One readable all along, whose own rule
       // now counts the new row among its children, is not said either way.
-      const seen = w.box.find(x => x.id === row.boxId)
       if (admitted && as !== 'sys' && parent != null && this.parentVisible(start, parent, as) && seen && this.parentVisible(w, seen, as))
         throw new Skip('a create rule that holds only once the parent counts the row being created')
     }
+    // FJS-5159: answers as missing, then graded again, is all the docs say of a parent the row opens.
+    // Litestone reads that parent as it stood before the row, which neither look does.
+    if (as !== 'sys' && parent != null && seen != null && this.readsParent('create') && !this.parentVisible(start, parent, as) && this.parentVisible(w, seen, as)
+      && admitted !== this.admitRaw(m, 'create', row, as, start))
+      throw new Skip('a create rule whose verdict on the parent its row opens turns on how that parent is read')
     if (!admitted) { this.hit(`${m}.create`, m, row); errs.unshift({ name: 'AccessDeniedError' }) }
     if (m === 'doc') {
       w.touched.add(row.boxId)

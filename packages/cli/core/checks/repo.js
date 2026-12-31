@@ -1069,8 +1069,8 @@ function casesAndUnpinned(file) {
   if (!existsSync(file)) return {}
   const vectors = JSON.parse(readFileSync(file, 'utf8'))
   const cases   = Object.values(vectors).filter(Array.isArray).flat()
-    .filter(c => c && typeof c === 'object' && typeof c.id === 'string')
-    .map(c => ({ id: c.id, rules: [].concat(c.rule ?? []) }))
+    .filter(c => c && typeof c === 'object')
+    .map(c => ({ id: c.id ?? '(no id)', rules: [].concat(c.rule ?? []) }))
   return { cases, unpinned: vectors.unpinned ?? [] }
 }
 

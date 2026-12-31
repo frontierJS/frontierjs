@@ -36,6 +36,16 @@ bun run test            # test:all adds the example
 bun run typecheck       # must be clean
 ```
 
+**`test` ends with the differential run, through HTTP and then through live
+frames** (`docs/differential.md`): 1,000 of litestone's random cases from fixed
+seeds, every operation with a route sent as a request and graded against the
+model written from the docs, then the same cases with ten sockets open and
+every frame each is sent graded too. A disagreement prints its replay line and
+the shrunk case as requests. The translation (`differential/translate.ts`,
+`differential/owed.ts`) moves only when a document does, and a planted defect
+whose `src/` line moved fails by name until its anchor in
+`differential/self-check.ts` moves too.
+
 A change to the devtools plugin or `core/call-as.ts` also needs the cli's
 `bun run test:browser:console`: devtools serves no page, and `fli gui`'s
 `:live`, `:call`, `:data` and `:ask` are what read it, in both targets.

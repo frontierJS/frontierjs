@@ -5,6 +5,14 @@ against litestone and against a reference model written from these docs, and
 compares every answer, every row left in the tables and every event. It is not
 shipped (`package.json` `files`) and reaches litestone through its public API alone.
 
+`harness.mjs` is the loop over a case, the comparisons, the shrinker, the shards
+and the report, and it takes a DOOR: the way a case reaches the code under test.
+`run.mjs` is litestone's door, and Junction's is `packages/junction/differential/`
+(`packages/junction/docs/differential.md`), which sends each operation as a
+request. `Model.predictEach` and `Model.atGate` exist for that door: a write of
+many there is a loop of single writes. A change to `harness.mjs` is proved by
+the fixed run printing what it printed before, line for line.
+
 ## Rules a change must keep
 
 - **`model.mjs` is written from `docs/`, never from `src/`** (`FJS-597`). A rule whose only source is litestone's own answer joins § Observed only below, which is the weak part of the oracle: a defect planted there is graded against the behavior it changed from.
@@ -154,6 +162,7 @@ or the foreign key's.
 | a stamp from a principal that carries claims and no `id` | not said |
 | `asSystem()` carrying a version | `FJS-5034` |
 | a create rule delegating by `check()` to a parent rule that holds only once the new row is counted among the parent's children | the second look is described for a parent the row OPENED; litestone grades before the row lands |
+| a create rule whose verdict on the parent its row opens turns on how that parent is read: as missing, as it stood before the row, or counting the row | `FJS-5159`: *answers as missing* and *graded again* are all the docs say; litestone reads it as it stood before the row |
 | `restore` of a soft-deleted template; a quantifier over a template child; `check()` through a soft-deleted or template parent | not said |
 | a field write rule that reads the row, on a create | there is no stored row and the docs say the predicate is never asked of the payload |
 | a negated `check()` | documented for a `@@deny` and a field rule only |

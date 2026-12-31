@@ -102,6 +102,7 @@ references/ — one .lite per common model, never shipped or imported
 test/ — one file per concern; fixtures/scale/openmrp.lite is the 188-model scale fixture
 bench/ — scale-schema.mjs · ablation.mjs, timed and asserting nothing
 differential/ — random cases against litestone and a model written from the docs (docs/differential.md)
-  run.mjs — the runner, the comparison and the report · gen.mjs — schemas, operations, the coverage plan
+  harness.mjs — the loop, the comparisons, the shrinker and the report, over a door · run.mjs — litestone's door
+  gen.mjs — schemas, operations, the coverage plan
   model.mjs — the reference model, never derived from src/ · self-check.mjs — the planted defects
 ```

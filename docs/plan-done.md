@@ -1077,3 +1077,76 @@ and the API applies the verdicts it answers with.
 Proved by `verify-atlas.mjs` (Review, Ask, Start, Stop with stand-ins) and
 `packages/workbench/api/test/batch.test.ts`. A real Ask and a real started batch
 have not been run.
+
+## IDEAS/differential-above-data.md
+
+### Phase 0 — Measure what travels
+
+What Phase 0 found (2026-12-30):
+
+**Cost (0.1).** Boot is 3.4 ms a case in-process and 4.4 ms on a port; a request is
+0.23 ms and 0.63 ms. The fixed run's 1,000 cases, with the model and a read of every
+table after each operation, take 44 seconds in one process and 22 in four.
+
+**What travels (0.2).** Of the fixed run's 29,064 operations, 44% are `asSystem()`
+seeding, 28% have a direct route, 13% a looser one, 10% none, and 5% are transactions.
+
+| Of the 307 decided cells | Cells |
+| --- | --- |
+| decided by an operation with a direct route | 145 |
+| adding `count` and `findFirst` through `find` | 166 |
+| adding the three bulk verbs, once predicted per row | 218 |
+| no route: `upsert` 32, `upsertMany` 28, `delete` 10, `exists` 9, `deleteMany` 8, a transaction 1, a nested create 1 | 89 |
+
+**Sentences (0.3).** Of 20 behaviors asked about, 15 have a sentence in a document and
+5 rest on a test alone (a gate's 403, a get of a hidden row, `upsert`, `restore` and
+`aggregate` over HTTP). With no sentence anywhere: what a 403 body carries, whether
+`$populate` applies the included model's gate, what `$onlyDeleted`, `$withTemplates`
+and `$onlyTemplates` do, and the status of a bulk patch that carries a `@version`. Four
+places disagree with each other:
+
+- `packages/junction/AGENTS.md` says a `@guarded` key in a body is removed and the
+  write proceeds. The `api-hazards` skill and `test/unknown-keys.test.ts` say refused
+  by name, and the replay got 400.
+- `packages/junction/errors.snapshot.md` maps `AccessDeniedError` to 403, and
+  `packages/litestone/docs/access-control.md` has one carrying 401.
+- The error draft stated 422 for a bulk write whose every row is refused, and the
+  envelope draft said the tree does not answer that way yet (`FJS-4798`, closed).
+  Settled when the entries moved to `spec/`: the stale sentence is gone and the
+  `many-none-written` case passes.
+- `README.md` and `docs/guide/services/validation.md` say unknown fields are stripped.
+  That is the hand-written validator; a model service answers 400.
+
+**The replay (0.4).** Seeds 1 to 1,000, direct routes only: 7,620 requests, 7,404 agree
+(97.2%). `count` and `findFirst` through `find` agreed in all 302 of a 400-case run. The
+bulk verbs agreed in 284 of 676 against the statement's prediction, which is the
+measure of how different an operation they are. The 216 disagreements, all of them:
+
+| Family | Requests | Which end |
+| --- | --- | --- |
+| `aggregate` and `groupBy` refuse `$withDeleted`, `$onlyDeleted`, `$withTemplates` and `$onlyTemplates` by name | 134 | the documents: `api-hazards` says every read carries `$withDeleted`, and litestone's `aggregate` honors all four |
+| a patch by id carrying `$onlyDeleted` | 54, and it ended 31 cases | the code |
+| a stranger is answered 403 where a gate refused | 28 | not said |
+
+**Leads, reproduced alone** (`leads.ts`, `lead3.ts`) **and filed 2026-12-30.**
+
+1. **A patch by id neither applies `$onlyDeleted` nor refuses it.** `PATCH
+   /box/1?$onlyDeleted=true` on a live row answers 200 and writes it, where
+   `db.box.update({ …, onlyDeleted: true })` answers `null`. On a deleted row it
+   answers 404, where the direct call writes it. `update` in
+   `packages/junction/src/core/litestone.ts` reads `withDeleted` and `withExpired`
+   and nothing else. Filed `FJS-5135`.
+2. **`aggregate` refuses the four flags**, loudly, so nothing is wrong on the wire.
+   The sentence and the code disagree, and which one moves is the owner's: `FJS-D2631`.
+3. **A stranger gets 403, not 401, in two places.** On `restore` when the model's read
+   level is open and its update level is not (`@@gate(0.1.5.8)`; with every level at 3
+   it is 401): `restore` is missing from `OP_FOR_METHOD`, a defect, `FJS-5136`. From
+   the gate of a model named in `$populate`: an owner question, `FJS-D2632`.
+
+Until each closes, 1.2 leaves its cases out by the row's id, as the litestone run's
+`KNOWN` does.
+
+**What the translation needed**, each a row for 1.2: the last six rows of § Junction is
+not a thin pipe as they now stand, plus two the table does not hold. A model with no
+gate and no rule answers 403 to a stranger too. A stranger refused by anything other
+than the called model's gate gets 403.

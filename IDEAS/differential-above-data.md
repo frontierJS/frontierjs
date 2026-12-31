@@ -27,7 +27,7 @@ performance value is indirect, in § What this makes safe.
 ## Read off the tree 2026-12-30
 
 Read from source by one agent pass and spot-checked. Phase 0 then ran it: the rows it
-corrected are corrected here, and § What Phase 0 found has the measurements.
+corrected are corrected here, and Phase 0's record in `docs/plan-done.md` has the measurements.
 
 **What exists and is reused:**
 
@@ -191,7 +191,7 @@ Q6 came out of Phase 0 and was graded the same day.
 
 Goal: know the cost of a case and how much of the generated space survives the trip,
 before anything is kept.
-Done when: the tables from 0.1 to 0.3 and the list from 0.4 are in this file under
+Done when: the tables from 0.1 to 0.3 and the list from 0.4 are recorded as
 *What Phase 0 found*.
 
 - [x] 0.1 Boot one generated schema as a Junction app (a service per model, a
@@ -212,74 +212,12 @@ translation has eight rows, and what is left is three families that are Junction
 answer. The scripts are in `.cache/differential-above-data/` (`replay.ts` is the
 throwaway translation, `leads.ts` reproduces each lead alone).
 
-### What Phase 0 found (2026-12-30)
-
-**Cost (0.1).** Boot is 3.4 ms a case in-process and 4.4 ms on a port; a request is
-0.23 ms and 0.63 ms. The fixed run's 1,000 cases, with the model and a read of every
-table after each operation, take 44 seconds in one process and 22 in four.
-
-**What travels (0.2).** Of the fixed run's 29,064 operations, 44% are `asSystem()`
-seeding, 28% have a direct route, 13% a looser one, 10% none, and 5% are transactions.
-
-| Of the 307 decided cells | Cells |
-| --- | --- |
-| decided by an operation with a direct route | 145 |
-| adding `count` and `findFirst` through `find` | 166 |
-| adding the three bulk verbs, once predicted per row | 218 |
-| no route: `upsert` 32, `upsertMany` 28, `delete` 10, `exists` 9, `deleteMany` 8, a transaction 1, a nested create 1 | 89 |
-
-**Sentences (0.3).** Of 20 behaviors asked about, 15 have a sentence in a document and
-5 rest on a test alone (a gate's 403, a get of a hidden row, `upsert`, `restore` and
-`aggregate` over HTTP). With no sentence anywhere: what a 403 body carries, whether
-`$populate` applies the included model's gate, what `$onlyDeleted`, `$withTemplates`
-and `$onlyTemplates` do, and the status of a bulk patch that carries a `@version`. Four
-places disagree with each other:
-
-- `packages/junction/AGENTS.md` says a `@guarded` key in a body is removed and the
-  write proceeds. The `api-hazards` skill and `test/unknown-keys.test.ts` say refused
-  by name, and the replay got 400.
-- `packages/junction/errors.snapshot.md` maps `AccessDeniedError` to 403, and
-  `packages/litestone/docs/access-control.md` has one carrying 401.
-- The error draft stated 422 for a bulk write whose every row is refused, and the
-  envelope draft said the tree does not answer that way yet (`FJS-4798`, closed).
-  Settled when the entries moved to `spec/`: the stale sentence is gone and the
-  `many-none-written` case passes.
-- `README.md` and `docs/guide/services/validation.md` say unknown fields are stripped.
-  That is the hand-written validator; a model service answers 400.
-
-**The replay (0.4).** Seeds 1 to 1,000, direct routes only: 7,620 requests, 7,404 agree
-(97.2%). `count` and `findFirst` through `find` agreed in all 302 of a 400-case run. The
-bulk verbs agreed in 284 of 676 against the statement's prediction, which is the
-measure of how different an operation they are. The 216 disagreements, all of them:
-
-| Family | Requests | Which end |
-| --- | --- | --- |
-| `aggregate` and `groupBy` refuse `$withDeleted`, `$onlyDeleted`, `$withTemplates` and `$onlyTemplates` by name | 134 | the documents: `api-hazards` says every read carries `$withDeleted`, and litestone's `aggregate` honors all four |
-| a patch by id carrying `$onlyDeleted` | 54, and it ended 31 cases | the code |
-| a stranger is answered 403 where a gate refused | 28 | not said |
-
-**Leads, reproduced alone** (`leads.ts`, `lead3.ts`) **and filed 2026-12-30.**
-
-1. **A patch by id neither applies `$onlyDeleted` nor refuses it.** `PATCH
-   /box/1?$onlyDeleted=true` on a live row answers 200 and writes it, where
-   `db.box.update({ …, onlyDeleted: true })` answers `null`. On a deleted row it
-   answers 404, where the direct call writes it. `update` in
-   `packages/junction/src/core/litestone.ts` reads `withDeleted` and `withExpired`
-   and nothing else. Filed `FJS-5135`.
-2. **`aggregate` refuses the four flags**, loudly, so nothing is wrong on the wire.
-   The sentence and the code disagree, and which one moves is the owner's: `FJS-D2631`.
-3. **A stranger gets 403, not 401, in two places.** On `restore` when the model's read
-   level is open and its update level is not (`@@gate(0.1.5.8)`; with every level at 3
-   it is 401): `restore` is missing from `OP_FOR_METHOD`, a defect, `FJS-5136`. From
-   the gate of a model named in `$populate`: an owner question, `FJS-D2632`.
-
-Until each closes, 1.2 leaves its cases out by the row's id, as the litestone run's
-`KNOWN` does.
-
-**What the translation needed**, each a row for 1.2: the last six rows of § Junction is
-not a thin pipe as they now stand, plus two the table does not hold. A model with no
-gate and no rule answers 403 to a stranger too. A stranger refused by anything other
-than the called model's gate gets 403.
+The measurements, the four places the documents disagree and the three leads
+(*What Phase 0 found*) moved verbatim to
+[`docs/plan-done.md`](../docs/plan-done.md#ideasdifferential-above-datamd). In
+short: boot is 3.4 ms a case, 218 of litestone's 307 cells are decided by an
+operation with a route once a bulk verb is predicted per row, and the leads are
+`FJS-5135`, `FJS-5136`, `FJS-D2631` and `FJS-D2632`.
 
 ## Phase 1 — HTTP
 
@@ -287,40 +225,87 @@ Goal: every generated operation with a route is graded over HTTP against the mod
 Done when: several `--shards 4 --seconds 60` sweeps from fresh seeds are clean, the
 self-check catches its planted defects, and the hidden exam's grade is recorded here.
 
-- [ ] 1.1 Move the case loop, the comparisons and the shrinker out of
+- [x] 1.1 Move the case loop, the comparisons and the shrinker out of
       `packages/litestone/differential/run.mjs` into a module that takes its executor
       as an argument. Litestone's fixed run still decides 307 cells.
-- [ ] 1.2 The translation: operation to service call, prediction to status, `kind`
+  - `differential/harness.mjs` is the loop, the comparisons, the shrinker, the shards
+    and the report; it takes a door (`load`, `open`, and a session's `exec`, `grade`,
+    `tables`, `close`). `run.mjs` is litestone's door, 79 lines. Seven commands print
+    what they printed before, line for line: the fixed run, a full report, `--json`,
+    two runs with `DIFFERENTIAL_KNOWN=off` (shrunk, and in shards), a short run and
+    the anchors.
+- [x] 1.2 The translation: operation to service call, prediction to status, `kind`
       and body. Pure, one table row per sentence from 0.3, a closed set that throws
       on a verb it does not know. A row cites a rule of `spec/` by its id
       (`errors.kind.named`, `FJS-D2646`), a package document or a ruling id, and the run fails on one that does
       not resolve (`FJS-D2644`).
-- [ ] 1.2a An assigned id in the model. Litestone's tables are `AUTOINCREMENT`, so
+  - `packages/junction/differential/translate.ts`: `ROWS`, each with its source and
+    a grade (`spec`, `docs`, `test`, `observed`). Two rows rest on a test alone
+    (restore by id, aggregate) and one is observed (a stranger refused by
+    something other than a gate level answers 403).
+- [x] 1.2a An assigned id in the model. Litestone's tables are `AUTOINCREMENT`, so
       a create over HTTP lands on the highest id the table ever held plus one. Find
       the sentence, give `model.mjs` the high-water mark, and have the generator aim
       later operations at the id the row got.
-- [ ] 1.2b A bulk call predicted as what the docs say it is: one write per readable
+  - The model already kept `seq`. The generator takes `shape.assignedKeys`, and a
+    caller's create sends no key. The sentence is the api-hazards one for `FJS-889`.
+- [x] 1.2b A bulk call predicted as what the docs say it is: one write per readable
       row, a savepoint each, the rows written in `data` and a pair per refused row
       in `errors`. Covers an array create and a filter patch and remove.
-- [ ] 1.2c Service-shaped operations in the generator for what 1.2b needs and the
+  - `Model.predictEach`: an array create is one commit with a savepoint a row, a
+    filtered write commits each row. A caller below a gate level is refused a row
+    at a time by litestone (a 422 of 403 pairs); only a caller with no principal
+    is refused before the method.
+- [x] 1.2c Service-shaped operations in the generator for what 1.2b needs and the
       statement verbs do not produce: a filter that is never empty, `allowBulk` on
       and off.
-- [ ] 1.3 The runner: boot per case, send as the principal, run routeless operations
+  - The empty filter stays and is graded as the refusal it is. A case's services
+    are registered from its schema (`settingsOf`: `allowBulk`, `bulkMax`, the
+    page). What only a request can say rides `op.wire` (`dress`).
+- [x] 1.3 The runner: boot per case, send as the principal, run routeless operations
       on `db`, compare the answer and the tables. `--through http`. A failure prints
       a replay line and the shrunk case as requests.
-- [ ] 1.4 Cells: an operation counts for a rule only when the rule decided it and the
+  - `bun differential/run.ts`. No `--through` flag: a door is its own entry point.
+- [x] 1.4 Cells: an operation counts for a rule only when the rule decided it and the
       call went over HTTP. A `--cells` floor for the fixed seeds.
-- [ ] 1.5 `self-check` with planted defects in a copy of Junction's `src/`, each with
+  - 204 of 212 planned cells at the fixed seeds, the floor in `test`; a 60-second
+    sweep decides 210.
+- [x] 1.5 `self-check` with planted defects in a copy of Junction's `src/`, each with
       an anchor: a swapped status, a write by id that ignores the filter, a `$`-key
       that reaches the query, a wrong `total`, a dropped field that lands.
-- [ ] 1.6 A separate session writes a hidden exam of planted defects, kept outside
+  - `self-check.ts`, 32 defects, 29 caught and 3 marked `weak`. A write by id
+    carrying a filter is one of the three: the documents do not say what it answers.
+- [x] 1.6 A separate session writes a hidden exam of planted defects, kept outside
       the repo and never shown to the builder. Grade against it on clean and planted
       code.
-- [ ] 1.7 File what it finds through `fli file`; an excuse names its row and goes
+  - `~/.cache/differential-exam/junction-http.json`, 24 entries. **First sitting:
+    11 of 24, clean code silent**, on the day the builder's own list scored 19 of
+    19. Of the 13 misses, 3 were declared unsent before the grade (`$wrap`, a group
+    list's window, a call by id carrying a filter) and 10 were fair: `$total=false`,
+    a negative count, a count at and above the maximum, `$limit=0` graded on its
+    count alone, `bulkMax`, a version or `$offset` on a filtered write, `instance`
+    in a refused pair, a cursor on an offset page. All ten are now sent and graded
+    (21 of 24 on the spent list). The next grade needs a fresh exam.
+- [x] 1.7 File what it finds through `fli file`; an excuse names its row and goes
       when the row closes.
-- [ ] 1.8 A new `docs/differential.md` in junction (rules a change must keep, what
+  - `FJS-5146` to `FJS-5151`. `FJS-5148` is the one with teeth: an array create
+    that writes no row answers each refused row a 500 on a model with a protected
+    column.
+- [x] 1.8 A new `docs/differential.md` in junction (rules a change must keep, what
       the translation rests on, observed only, not generated), a paragraph in
       Junction's `CLAUDE.md` § proving a change, and the fixed run in `test` per Q5.
+  - The fixed run takes about nine seconds.
+
+**Done 2026-12-30.** Every operation with a route travels as a request and is
+graded on status, `kind`, body and the rows left behind; six sweeps of 60
+seconds in four shards from fresh seeds (about 51,000 cases) are clean, three
+of them after the last change. It
+found six disagreements between Junction and its documents, one of them a 500.
+Two things to carry forward. The hidden exam scored 11 of 24 where the
+builder's own planted list scored 19 of 19: every miss was a request shape
+nobody generated, none was a wrong comparison, so Phase 2's exam is written
+before its generator is called done. And two of the translation's own mistakes
+showed only past 10,000 cases.
 
 ## Phase 2 — Live frames
 
@@ -328,19 +313,72 @@ Goal: for every write, each connected principal receives the frame the model's r
 and field rules say it should, and no other.
 Done when: the same three proofs as Phase 1, for `--through frames`.
 
-- [ ] 2.1 One socket per principal, joined to each model's channel. After each
+- [x] 2.1 One socket per principal, joined to each model's channel. After each
       operation, write a marker row and wait for its frame on every socket before
       reading what arrived (the pattern in
       `packages/junction/test/frame-is-graded-on-the-stored-row.test.ts`). No sleeps.
-- [ ] 2.2 Expected frames, derived from the model and never from `$readAs`, which is
+  - A marker alone is not a barrier: a frame is graded per recipient in its own
+    async work, so the marker's can leave before an earlier write's.
+    `differential/frames.ts` first waits for every graded send the app started.
+  - Ten sockets: the eight principals, a second tab of one, and one joined to
+    one channel of the two. The same 1,000 cases take 20 seconds, against 9.
+- [x] 2.2 Expected frames, derived from the model and never from `$readAs`, which is
       what Junction itself grades with: readable after the write is `created` or
       `patched` with the row as that reader's field rules shape it; readable before
       and not after is `removed` with the key alone; neither is nothing.
-- [ ] 2.3 Run what a bulk statement announces (`changed`) and find its sentence, or
+  - `Model.shownTo` is the reader's view; `differential/owed.ts` is the rest. The
+    first reading of the documents agreed on all but seven signatures in 150 cases.
+  - Found and filed: `FJS-5152` (a bulk write on a system-only model tells every
+    socket, anonymous included), `FJS-5153` (a template or soft-deleted row's
+    frame is built from the writer's view), `FJS-5154` (a `removed` graded after
+    the cascade took the children its policy reads), `FJS-5156` (the `announce()`
+    hook never sends `removed` when an update takes a row from a reader),
+    `FJS-5155` (`restored` is in no document).
+  - A write through no service says `updated` where its service says `patched`.
+- [x] 2.3 Run what a bulk statement announces (`changed`) and find its sentence, or
       leave bulk writes out of this layer by name.
-- [ ] 2.4 Planted defects (a frame graded on the payload, a relation in the frame, a
+  - Found: graded by the gate alone (`packages/junction/docs/internals.md`), and
+    no function `channel:` takes one. `changed` with `operation: 'regrade'` is
+    graded on who is told, not how often.
+- [x] 2.4 Planted defects (a frame graded on the payload, a relation in the frame, a
       frame to a reader the row's policy hides it from), a cells floor and a fresh
       hidden exam.
+  - 17 planted defects, 16 caught and one `weak`. A relation in a frame needed a
+    write that asks for one, so a sent create or patch now carries `$populate` and the relation in
+    its answer is graded too.
+  - The layer's own cells: a write against a rule that grades a recipient, 64 of
+    64 at the fixed seeds, the floor in `test`. The fixed run is in `test` twice,
+    about 9 and 20 seconds, each with its own floor.
+  - `~/.cache/differential-exam/junction-frames.json`, 24 entries. **First sitting:
+    21 of 24, clean code silent.** Two misses were fair, both where a frame is
+    graded on the stored row: no case had a read rule over a column the writer's
+    answer lacks. The generator now writes one (`shape.hiddenInPolicy`). The third
+    runs only in an app with no Data boundary and is `weak`. The exam is spent
+    and its entries are in `self-check.ts`: 65 of 70 caught, the 5 misses `weak`.
+  - Those rules found, on clean code, **`FJS-5157` (S1): a row its read policy
+    hides is sent whole to every socket, the anonymous one included, once it is a
+    template or soft-deleted**, and `FJS-5158`: a `removed` for such a row tells
+    its key to sockets that never read it. Both reproduced alone.
+  - Fixed 2026-12-30, with `FJS-5153`: the grading re-read finds a template, a
+    soft-deleted and an expired row, and a row that is gone is graded on the
+    writer's copy only where it carries every column the rule reads. All three
+    excuses are deleted. A hard delete on such a model now tells nobody, which
+    is `FJS-5160`, open and excused.
+  - The closing sweeps found three more at about one case in 30,000: a
+    transaction's upsert on a parent the translation did not count as a write of
+    one, and `FJS-5159`, a create whose verdict turns on how the parent its own
+    row opens is read, which no document says and litestone's model now skips.
+
+**Done 2026-12-30.** Every write's frames are graded on ten sockets against the
+model's read and field rules, with no sleep in the barrier; eight sweeps of 60
+seconds in four shards from fresh seeds are clean after the last change (about
+14,000 cases through frames and 37,000 through HTTP). It filed eight rows,
+`FJS-5152` to `FJS-5159`; four are still excused by id in `owed.ts`. One is an S1
+leak, and it was found only after the exam pointed at a rule nobody generated:
+the same lesson as Phase 1, from the other side. To carry forward: a transaction
+is graded only where the documents say which image a frame holds, which leaves
+most transactions that touch a parent ungraded; and the three sweep finds were
+again past 10,000 cases.
 
 ## Phase 3 — The held list
 

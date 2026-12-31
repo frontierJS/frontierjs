@@ -76,12 +76,74 @@ owner `FJS-552` exists to prevent.
 **4 is the riskiest line.** Nothing has run Outpost against a real daemon, and
 every step after it assumes it works.
 
-## Open before this could move
+## The model to copy — Coolify Cloud (read 2026-12-30)
 
-- **Where the paid/free line sits** for the plane itself: is self-hosted Basecamp
-  free and the managed instance paid, or is the plane source-available?
-- **Names.** *Basecamp* is a 37signals trademark in the same software category,
-  and *Oracle* is Oracle's; a paid product cannot ship under either.
+**The owner's direction, 2026-12-30: offer a hosted version of the plane.**
+Coolify is the nearest precedent.
+
+- **It hosts the control panel, not the apps.** Customers connect their own
+  servers, and self-hosting is free with every feature
+  ([pricing](https://coolify.io/pricing), [philosophy](https://coollabs.io/philosophy)).
+- **$5 a month covers two servers, then $3 each.** Unlimited deploys and team
+  members; the panel's updates, backups and email alerts are managed.
+- **App data is the customer's problem.** Cloud backs up its own database only.
+  If a subscription lapses the containers keep running, and the account's data
+  is kept for 60 days ([docs](https://coolify.io/docs/get-started/cloud)).
+- **It is a volume business.** About $23K a month from hosted services and 3,641
+  to 3,953 Cloud customers, October 2026
+  ([MRRMaker](https://mrrmaker.com/@andrasbacsai/stories/coolify), secondary, and
+  possibly including coolLabs' other products). That is about $6 a customer, on a
+  project with 50,000+ GitHub stars.
+- **Its worst bugs crossed tenants.** In v4.0.0 to v4.1.0 any member of one team
+  could take another team's SSH keys
+  ([SolidPoint](https://solidpoint.net/blog/coolify-cross-tenant-authorization-bypass/)).
+  A terminal bug fixed in v4.3.15 reached a container holding every team's keys
+  ([write-up](https://github.com/xb8/coolify2shell)). Neither source says whether
+  Cloud was affected.
+
+**What we take:** bring your own server, free self-hosting with nothing held
+back, apps that outlive the subscription. **What we do differently:** the app
+backup and its restore drill are the reason to pay.
+
+**The hazard we share.** One install has one signing key, derived from
+`ENCRYPTION_KEY` (`packages/basecamp/api/src/core/credentials.ts`,
+`hubSigningKeys`), and every Outpost obeys it as root. On a shared hub, one
+leaked key or one missed workspace check reaches every customer's servers.
+A hub per customer (Q1 B) closes the missed check, not a breach of the operator:
+the box running the hubs holds every hub's key, and its own Outpost is root
+there. So a hub's key is made on that box and never stored in the operator's
+Basecamp, and `THREATS.md` gains the operator's hub before a stranger signs up.
+
+## Open questions
+
+- **Q1 — Does each customer get a hub, or a Workspace on one hub?**
+  - **A** — one shared hub, a Workspace per customer. One thing to update, and
+    `demo-box.md` chose it for throwaway demos.
+  - **B** — a hub per customer: its own container, database and key.
+  - **Recommend B** — these are strangers' production servers, and B keeps a hub
+    bug inside one customer. It runs the same product people self-host, so
+    leaving means taking the database and key. The cost is updating many hubs,
+    and 70–200 MB of memory each (`demo-box.md` § Sizing, unmeasured for
+    Basecamp). It goes against Coolify, which runs one shared install, so
+    confidence is 2 of 3. The machinery is `customer-installs.md`, with this as
+    its first product. Owed: a test that an Outpost enrolled with one hub refuses
+    another hub's signature. A is the way back in if that memory or the updates prove too much.
+- **Q2 — Where does the paid/free line sit?**
+  - **A** — self-hosted is free and complete; the hosted hub is paid.
+  - **B** — some features are paid or source-available.
+  - **Recommend A** — it is Coolify's line, and § What stays free already says it.
+- **Q3 — What is the price?**
+  - **A** — Coolify's shape, about $5 plus $3 a server.
+  - **B** — about $19 a month for a few servers, backups and restore drills
+    included, stored in the customer's own bucket.
+  - **Recommend B** — $6 a customer needs thousands of customers. The $19 is a
+    guess until someone pays it (confidence 1): Dokploy's docs list
+    [$4.50 a server](https://docs.dokploy.com/docs/core/cloud), and comparison
+    sites put Ploi and Cleavr near $15 with backups, so the drill has to earn
+    the difference.
+- **Q4 — What is it called?** *Basecamp* is a 37signals trademark in the same
+  category and *Oracle* is Oracle's. Owned by `trademark.md`; it blocks a public
+  sale, not a private pilot.
 
 ## Related
 

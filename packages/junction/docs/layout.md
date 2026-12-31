@@ -67,6 +67,12 @@ tools/
   repl.ts — a REPL against a running app
 db/ — outbox.lite · backfill.lite · metrics.lite, shipped for an app to import
 test/ — one file per concern
+differential/ — litestone's random cases sent as requests (docs/differential.md), not shipped
+  translate.ts — an operation as a request, the model's answer as what Junction owes; ROWS, EXCUSES
+  run.ts — the door: one app per case, through app.http.fetch; --through frames adds the sockets
+  frames.ts — one socket per principal and the barrier that says a write's frames have all arrived
+  owed.ts — what each socket is owed for one operation; FRAME_ROWS, FRAME_EXCUSES
+  self-check.ts — planted defects in a copy of the package
 ```
 
 ## Where to look

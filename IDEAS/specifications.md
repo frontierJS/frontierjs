@@ -673,7 +673,7 @@ conforms, and a whole list of the fault kinds, which `spec/errors` leaves to
 it pins under `rule`, and a rule no case names is listed under `unpinned` in its
 entry's file. `spec-rule-id` (`packages/cli/core/spec-rules.js`) fails on a case
 naming no rule, a rule neither named nor listed, and a listed rule a case has
-since named. Five rules are listed, all in `spec/directives`.
+since named. The listed rules are all in `spec/directives`.
 
 ## Questions for when FrontierJS settles
 

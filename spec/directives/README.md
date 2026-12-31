@@ -221,8 +221,8 @@ host with a declared window can make.
 
 The answer-level rules of § 6 (the count alone, the cursor path, a cursor not
 minted here, a count over the maximum) are `answers` cases of
-`../envelope/vectors.json`, which carries the dataset they need. Five rules
-have no case yet and are listed under `unpinned` in `vectors.json`; the cases
+`../envelope/vectors.json`, which carries the dataset they need. The rules
+with no case yet are listed under `unpinned` in `vectors.json`; the cases
 of the NAMES grammar and the registered rows ship with their entries.
 
 ## 9. Neighbors and a second implementation

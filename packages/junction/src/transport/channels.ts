@@ -37,7 +37,7 @@ import { DEV_ENV }            from '@frontierjs/toolbelt/devline'
 import { createPresenceTracker } from './presence.ts'
 import { AUTO_EVENT_MAP, isRemovalEvent, markAnnounceHook } from '../core/events.ts'
 import { unwrapResult, resultData, isServiceResult } from '../core/envelope.ts'
-import { resolveAccessor, storedForGrading, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
+import { resolveAccessor, storedForGrading, UNDECIDABLE, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
 import { PROTOCOL_CALL_HEADERS, acceptedRequestId, callDb, callSlots, stripProtected } from '../core/context.ts'
 import { serviceAccessor, channelsOf, isStreamMethod, isReadMethod } from '../core/service.ts'
 import { columnsUnmoved }       from '../core/write-narrowing.ts'
@@ -365,6 +365,7 @@ export interface GradingSource {
 // mistake, and the two look identical from the send side. Warned once per
 // label so a misresolved accessor is visible without a line per broadcast.
 const _refusedAll = new Set<string>()
+const _undecidable = new Set<string>()
 
 /**
  * Why a whole channel was refused, where the answer is knowable.
@@ -518,6 +519,18 @@ function warnRefusedAll(label: string, accessor: string, size: number, hint = ''
     `'${accessor}'. That is correct where the model is genuinely private, and is what a ` +
     `misresolved accessor also looks like — check that '${accessor}' is the model this service ` +
     `writes, declaring model: on the service if it is not.` + hint
+  )
+}
+
+// A list that keeps a deleted row with nothing in the log is the failure this names.
+function warnUndecidable(label: string, accessor: string, event: string): void {
+  if (_undecidable.has(label)) return
+  _undecidable.add(label)
+  console.warn(
+    `[Junction] '${event}' reached no subscriber: the '${accessor}' row it names is gone, and the ` +
+    `announced copy lacks a column the model's read rule reads, so nobody could be graded for it. ` +
+    `A reader holding the row keeps it until a re-read. A soft delete is graded on ` +
+    `the stored row and is not affected.`
   )
 }
 
@@ -858,7 +871,12 @@ export async function gradeRecipients(
   // What goes out is the payload's own keys, plus a column withheld from the
   // writer that this recipient's own field policy admits.
   const given  = payload as Record<string, unknown>
-  const stored = mode === 'row' ? await storedForGrading(db, accessor, given, removing) : null
+  const stored = mode === 'row' ? await storedForGrading(db, accessor, given) : null
+  // No row to ask and a copy the rule cannot be asked of: refused to everyone, never widened.
+  if (stored === UNDECIDABLE) {
+    if (live > 0 && src.label) warnUndecidable(src.label, accessor, event)
+    return []
+  }
   const graded = stored?.row ?? given
   const framed = (seen: unknown): unknown => {
     if (!stored) return seen

@@ -167,7 +167,7 @@ catalog-reference.js catalog-snapshot.js catalog.js cli-helpers.js cli.js client
 commitment.js computed.js cross-process.js databases.js db-path.js ddl-snapshot.js ddl.js 
 delegation.js device-schema.js eject.js encryption.js engine.js errors.js export.js extensible.js 
 external-ref.js fake.js field-policy.js file-storage.js find-many-cursor.js framework.js 
-frappe.js gate.js gen.mjs group-by.js hooks.js ids.js include.js index.d.ts index.js introspect.js 
+frappe.js gate.js gen.mjs group-by.js harness.mjs hooks.js ids.js include.js index.d.ts index.js introspect.js 
 jsonl-index.js jsonl.js jsonschema-snapshot.js jsonschema.js local.js locks.js migrate.js 
 migrations.js model.mjs mutate.js nested-writes.js node.js none.js operations.js opportunities.js 
 parser.js personal.js plugin.js policy.js polymorphic.js pragmas.js pre-migrate.js principal.js prisma.js 
