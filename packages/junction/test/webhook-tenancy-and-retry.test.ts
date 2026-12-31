@@ -291,9 +291,9 @@ async function routed() {
   const db: any = await createClient({ databases: ':memory:', schema: ROW })
   const t = await makeApp({ db })
   const sys = db.asSystem()
-  await sys.note.create({ data: { id: 1, workspaceId: 1, title: 'one' } })
-  await sys.line.create({ data: { id: 5, noteId: 1, text: 'of one' } })
-  await Bun.sleep(20)
+  // Unannounced, or their own events land in whichever test is counting.
+  await sys.note.createMany({ data: [{ id: 1, workspaceId: 1, title: 'one' }], announce: 'none' })
+  await sys.line.createMany({ data: [{ id: 5, noteId: 1, text: 'of one' }], announce: 'none' })
   for (const [path, who, tenant] of [['/1', 'a', '1'], ['/2', 'b', '2'], ['/any', null, null]] as const)
     await t.store.register(t.rx.url(path), ['*'], 's', who, tenant)
   const refused: string[] = []

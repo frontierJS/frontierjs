@@ -2055,11 +2055,22 @@ read→create→update→delete, read defaults to STRANGER.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G047`). An operator inside a customer's episode ran code that called `runAs` with that customer's id, and the work read as the customer's alone. The episode is carried as a bot's delegate is. Lost: refusing `runAs` inside an episode, which breaks ordinary code for operators only.
 
+- **A job that runs after the episode ended** still runs, as the customer, and the trail names the operator. An episode grants nothing: it names who acted and refuses a few calls. Lost: failing the job, so whatever an operator schedules past the episode's end never happens. Accepted: ending an episode early does not stop work already queued from it.
+- **Where it cannot be carried** (derived from how a delegate is carried, not asked of the owner), the work is refused rather than put down to the customer: an outbox with no `support` column, a Junction that resolves the person without it, or a customer who no longer resolves, whatever `onMissingActor` says. Lost: running it anyway, which leaves the operator off the trail with nothing saying so. Accepted: these refuse an operator where the customer's own work would run. The first two end with a migration or an upgrade; a deleted customer's job under `onMissingActor: 'system'` does not.
+
+*Lives in:* `packages/junction/src/core/app.ts` · `packages/junction/src/plugins/outbox/engine.ts` · `packages/caravan/src/index.ts` · `packages/caravan/src/worker.ts`
+
+*Enforced by:* `packages/junction/test/run-as-keeps-support.test.ts` § runAs for the person in a support episode keeps the episode (covers: the same person) · `packages/caravan/test/support-episode.test.ts` § runs as the customer and names the operator after the episode has ended (covers: a job after the end) · `packages/caravan/test/support-episode.test.ts` § a customer gone by then fails the job, and never runs it as the app (covers: a customer who no longer resolves) · `packages/caravan/test/support-episode.test.ts` § keeps the episode through the outbox (covers: the outbox)
+
 ### <a id="fjs-d2660"></a>2026-12-31 · `FJS-D2660` — An API key that names scopes is refused by both export routes; a key that names none exports what its owner may read.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G159`). A key scoped `tickets:read` downloaded every row its owner can read, because a raw route asks no scope. [`FJS-D916`](#fjs-d916) already refuses a scoped key to anything that names no scope, and an export names none. Refused with the same words a method uses. Lost: `exporter({ scope })`, an option no app would use today; it comes back with the first app that needs a scoped key to export. GitLab refuses its fine-grained tokens on a route that has not decided.
 
 - **Not answered here:** an app's own raw routes ask no scope either.
+
+*Lives in:* `packages/junction/src/plugins/export/index.ts`
+
+*Enforced by:* `packages/junction/test/export-scoped-keys.test.ts` § a key with scopes is refused by both export routes (covers: the refusal) · `packages/junction/test/export-scoped-keys.test.ts` § a session or a key without scopes still exports (covers: who is unaffected)
 
 ### <a id="fjs-d2632"></a>2026-12-30 · `FJS-D2632` — What status does a caller with no principal get from a gate the service's hook did not grade — Litestone's gate refusal carries `status: 401` when the client has no principal, as `refuseAnonymousAuthDefault` in `packages/litestone/src/core/write-data.js` already does for a create. A policy refusal stays 403.
 
@@ -10391,17 +10402,33 @@ Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), cl
 - **The default OpenAPI server** is `/`; an explicit `servers` still wins.
 - **Devtools keeps accepting `same-site`.** Recommended against, since every local port is same-site; the owner kept it.
 
+*Lives in:* `packages/junction/src/scheduler/index.ts` · `packages/junction/src/plugins/commitments/index.ts` · `packages/junction/src/plugins/backfill/index.ts` · `packages/junction/src/plugins/metrics/index.ts` · `packages/junction/src/core/attachments.ts` · `packages/junction/src/plugins/openapi/index.ts`
+
+*Enforced by:* `packages/junction/test/plugin-small-rulings.test.ts` § a once() job whose time passed while paused runs on resume, once (covers: a paused job) · `packages/junction/test/plugin-small-rulings.test.ts` § a set required:false key does not make a service partial (covers: an optional key) · `packages/junction/test/plugin-small-rulings.test.ts` § the default API server is the origin serving the docs, and a stated one wins (covers: the API server) · `packages/junction/test/plugin-small-rulings.test.ts` § metrics() with nowhere to store points warns once at startup (covers: the metrics warning) · `packages/junction/test/commitments-tenant-zone.test.ts` § a row due in its tenant's zone dispatches and one not yet due there does not (covers: the zone) · `packages/junction/test/backfill-undeclared-here.test.ts` § the job fails on a replica that does not declare it, and a declaring sweep queues a new chunk (covers: an unknown backfill) · `packages/junction/test/metrics-counter-across-hours.test.ts` § the reading an hour starts from outlives the prune (covers: the counter)
+
 ### <a id="fjs-d2666"></a>2026-12-31 · `FJS-D2666` — An invalidated tenant config stays readable until its reload settles, and one never loaded is refused by name.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G066`). Both answered the app-wide floor in silence, so a call read another value half way through. LaunchDarkly and TanStack Query also keep the old value on an invalidate. Lost: refusing until reloaded, and pinning the value to the call.
+
+*Lives in:* `packages/junction/src/core/config-scope.ts`
+
+*Enforced by:* `packages/junction/test/tenant-config-while-reloading.test.ts` § an invalidated tenant keeps its value until the reload settles (covers: the old value) · `packages/junction/test/tenant-config-while-reloading.test.ts` § a tenant never loaded is refused by name; no tenant reads the floor (covers: a tenant never loaded)
 
 ### <a id="fjs-d2665"></a>2026-12-31 · `FJS-D2665` — `configure()` refuses a plugin whose `register()` answers a promise, and names `boot()`.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G050`). It warned and went on, so a `register()` that rejected later left the app half set up. Lost: awaiting it at `start()`, which is what Fastify and Rollup do, because a plugin configured after it has already run by then.
 
+*Lives in:* `packages/junction/src/core/app.ts`
+
+*Enforced by:* `packages/junction/test/configure-refuses-async.test.ts` § configure() refuses a register() that returns a promise, and names boot() (covers: the refusal)
+
 ### <a id="fjs-d2664"></a>2026-12-31 · `FJS-D2664` — A bulk call is one row in the call trail, naming the ids it changed; the row-by-row detail is `@@trail(audit)`.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G145`). A bulk patch or remove filed one row with the subject `unknown`. The row stays one per call, which is [`FJS-D873`](#fjs-d873), and now lists the ids and what was set. Before and after for every row is the write trail's, declared on the model. Lost: a plugin setting for per-row entries, a second owner of what `@@trail(audit)` records.
+
+*Lives in:* `packages/junction/src/plugins/audit/index.ts`
+
+*Enforced by:* `packages/junction/test/call-trail-names-bulk-ids.test.ts` § a bulk patch and a bulk remove each file one row naming the ids (covers: one row per call) · `packages/junction/test/call-trail-names-bulk-ids.test.ts` § what a bulk patch set is redacted as a single write is (covers: redaction)
 
 ### <a id="fjs-d2663"></a>2026-12-31 · `FJS-D2663` — A webhook registration belongs to the tenant it was made in, and a retry asks again whether its subscriber may read the row.
 
@@ -10412,12 +10439,20 @@ Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), cl
 - **A registration made in a tenant** receives only that tenant's events, and one made in none receives from every tenant, each graded as its subscriber. Under `strategy row` a row's own tenant column says whose event it is, so a job's write still reaches its tenant. Where each tenant keeps its own users, user 7 of one had been sent the rows of another's user 7. Lost: limiting this to `strategy database`.
 - **Prior art** (excerpts, read 2026-12-31): OWASP says to fail closed on a missing tenant and not fall back to an unscoped query ([cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html)). GitLab gives instance-wide hooks their own admin-only endpoint ([docs](https://docs.gitlab.com/api/system_hooks)), and Kubernetes asks for a cluster-wide grant to list every namespace ([RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)). Svix isolates webhooks per customer application ([overview](https://docs.svix.com/overview)).
 
+*Lives in:* `packages/junction/src/plugins/webhooks/index.ts` · `packages/junction/src/plugins/webhooks/payload.ts`
+
+*Enforced by:* `packages/junction/test/webhook-tenancy-and-retry.test.ts` § a registration records the tenant of the request, and not one the body names (covers: whose registration) · `packages/junction/test/webhook-tenancy-and-retry.test.ts` § an operator manages every shop until they name one, and one they are not in is refused (covers: the platform claim) · `packages/junction/test/webhook-tenancy-and-retry.test.ts` § two people with one id in two tenants' files are not each other's subscriber (covers: whose events) · `packages/junction/test/webhook-tenancy-and-retry.test.ts` § a removal is still retried once its row is gone, and cancelled for a subscriber it is not about (covers: the retry)
+
 ### <a id="fjs-d2662"></a>2026-12-31 · `FJS-D2662` — The browser client says that the caller changed in one event, from `_identityChanged`, and Sierra's lists listen to that alone.
 
 Asked closing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `SIERRA, G008`). Sierra listened to `token`, so a cookie sign-out, another person's cookie sign-in and `setWorkspace` left the last caller's rows on screen. One event covers a path added later. Lost: Sierra listening to `logout`, `authenticated` and `workspace`, which fire when nobody changed.
 
 - **Accepted:** a workspace switch now also clears toasts and closes open dialogs, as a sign-out does.
 - **Presence meta** is cleared on a sign-out, when another person signs in, and when a support episode begins or ends, and kept through the same person's token refresh.
+
+*Lives in:* `packages/junction/src/client/index.ts` · `packages/sierra/src/resource/index.js`
+
+*Enforced by:* `packages/junction/test/client-caller-changed.test.ts` § it is said after the rows are dropped and before the open views read again (covers: the order) · `packages/junction/test/client-caller-changed.test.ts` § a support episode beginning drops it, and so does one ending (covers: presence meta) · `packages/sierra/test/caller-changed.test.js` § are empty after a cookie sign-out (covers: what Sierra drops)
 
 ### <a id="fjs-d2658"></a>2026-12-31 · `FJS-D2658` — What does a removal announce when its cascade took the children its read rule counts — Tell it as the count `FJS-D2655` sends, wherever litestone's `$removalMovesRead` says the removal takes children the read rule counts. Cost: readers re-read the list instead of dropping one row; on a `channel:` service the regrade already makes them.
 

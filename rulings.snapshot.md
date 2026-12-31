@@ -17,15 +17,15 @@ holds.
 | Section | enforced | fails | none | no line | retired | all |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Naming & vocabulary | 1 | 0 | 0 | 170 | 2 | 173 |
-| Access control | 34 | 0 | 2 | 271 | 0 | 307 |
+| Access control | 36 | 0 | 2 | 269 | 0 | 307 |
 | Query & write semantics (Litestone) | 0 | 0 | 0 | 231 | 0 | 231 |
 | Migrations (Litestone) | 1 | 0 | 0 | 32 | 0 | 33 |
-| API design (Junction) | 4 | 0 | 0 | 504 | 1 | 509 |
+| API design (Junction) | 10 | 0 | 0 | 498 | 1 | 509 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
 | Repo conventions | 20 | 0 | 2 | 552 | 3 | 577 |
 | Dependencies & the ecosystem | 24 | 0 | 9 | 206 | 1 | 240 |
-| **All** | 93 | 0 | 14 | 2331 | 8 | 2446 |
+| **All** | 101 | 0 | 14 | 2323 | 8 | 2446 |
 
 ## Naming & vocabulary
 
@@ -99,6 +99,12 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2661](DECISIONS.md#fjs-d2661) | test | `packages/junction/test/run-as-keeps-support.test.ts` § runAs for the person in a support episode keeps the episode | the same person |
+| [FJS-D2661](DECISIONS.md#fjs-d2661) | test | `packages/caravan/test/support-episode.test.ts` § runs as the customer and names the operator after the episode has ended | a job after the end |
+| [FJS-D2661](DECISIONS.md#fjs-d2661) | test | `packages/caravan/test/support-episode.test.ts` § a customer gone by then fails the job, and never runs it as the app | a customer who no longer resolves |
+| [FJS-D2661](DECISIONS.md#fjs-d2661) | test | `packages/caravan/test/support-episode.test.ts` § keeps the episode through the outbox | the outbox |
+| [FJS-D2660](DECISIONS.md#fjs-d2660) | test | `packages/junction/test/export-scoped-keys.test.ts` § a key with scopes is refused by both export routes | the refusal |
+| [FJS-D2660](DECISIONS.md#fjs-d2660) | test | `packages/junction/test/export-scoped-keys.test.ts` § a session or a key without scopes still exports | who is unaffected |
 | [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § the reader gets who, what and when, cut to the columns they may read | the cut |
 | [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a row the policy hides answers as a missing one, and a gate throws | the row's own policy |
 | [FJS-D1055](DECISIONS.md#fjs-d1055) | test | `packages/litestone/test/sql-audit-trail.test.ts` § a reused id does not show the earlier row, its field entries included | the reused id |
@@ -218,7 +224,6 @@ holds.
 
 **No line**
 
-- 2026-12-31: FJS-D2661 FJS-D2660
 - 2026-12-30: FJS-D2632 FJS-D2625
 - 2026-12-28: FJS-D2614
 - 2026-12-23: FJS-D2599
@@ -392,6 +397,25 @@ holds.
 
 | Ruling | Kind | What | Covers |
 | --- | --- | --- | --- |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § a once() job whose time passed while paused runs on resume, once | a paused job |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § a set required:false key does not make a service partial | an optional key |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § the default API server is the origin serving the docs, and a stated one wins | the API server |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/plugin-small-rulings.test.ts` § metrics() with nowhere to store points warns once at startup | the metrics warning |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/commitments-tenant-zone.test.ts` § a row due in its tenant's zone dispatches and one not yet due there does not | the zone |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/backfill-undeclared-here.test.ts` § the job fails on a replica that does not declare it, and a declaring sweep queues a new chunk | an unknown backfill |
+| [FJS-D2667](DECISIONS.md#fjs-d2667) | test | `packages/junction/test/metrics-counter-across-hours.test.ts` § the reading an hour starts from outlives the prune | the counter |
+| [FJS-D2666](DECISIONS.md#fjs-d2666) | test | `packages/junction/test/tenant-config-while-reloading.test.ts` § an invalidated tenant keeps its value until the reload settles | the old value |
+| [FJS-D2666](DECISIONS.md#fjs-d2666) | test | `packages/junction/test/tenant-config-while-reloading.test.ts` § a tenant never loaded is refused by name; no tenant reads the floor | a tenant never loaded |
+| [FJS-D2665](DECISIONS.md#fjs-d2665) | test | `packages/junction/test/configure-refuses-async.test.ts` § configure() refuses a register() that returns a promise, and names boot() | the refusal |
+| [FJS-D2664](DECISIONS.md#fjs-d2664) | test | `packages/junction/test/call-trail-names-bulk-ids.test.ts` § a bulk patch and a bulk remove each file one row naming the ids | one row per call |
+| [FJS-D2664](DECISIONS.md#fjs-d2664) | test | `packages/junction/test/call-trail-names-bulk-ids.test.ts` § what a bulk patch set is redacted as a single write is | redaction |
+| [FJS-D2663](DECISIONS.md#fjs-d2663) | test | `packages/junction/test/webhook-tenancy-and-retry.test.ts` § a registration records the tenant of the request, and not one the body names | whose registration |
+| [FJS-D2663](DECISIONS.md#fjs-d2663) | test | `packages/junction/test/webhook-tenancy-and-retry.test.ts` § an operator manages every shop until they name one, and one they are not in is refused | the platform claim |
+| [FJS-D2663](DECISIONS.md#fjs-d2663) | test | `packages/junction/test/webhook-tenancy-and-retry.test.ts` § two people with one id in two tenants' files are not each other's subscriber | whose events |
+| [FJS-D2663](DECISIONS.md#fjs-d2663) | test | `packages/junction/test/webhook-tenancy-and-retry.test.ts` § a removal is still retried once its row is gone, and cancelled for a subscriber it is not about | the retry |
+| [FJS-D2662](DECISIONS.md#fjs-d2662) | test | `packages/junction/test/client-caller-changed.test.ts` § it is said after the rows are dropped and before the open views read again | the order |
+| [FJS-D2662](DECISIONS.md#fjs-d2662) | test | `packages/junction/test/client-caller-changed.test.ts` § a support episode beginning drops it, and so does one ending | presence meta |
+| [FJS-D2662](DECISIONS.md#fjs-d2662) | test | `packages/sierra/test/caller-changed.test.js` § are empty after a cookie sign-out | what Sierra drops |
 | [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/toolbelt/test/specs/signature.spec.js` § signature: a request for one receiver is refused by another, before the body or the nonce is needed | a verifier told its name refuses any other |
 | [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/toolbelt/test/specs/signature.spec.js` § signature: the audience is signed, so a stripped or changed header does not verify | the audience is in the signed string |
 | [FJS-D2643](DECISIONS.md#fjs-d2643) | test | `packages/outpost/test/process-wiring.test.js` § a command for one machine runs there and is refused by another | the Outpost verifies as its own server id |
@@ -404,7 +428,7 @@ holds.
 
 **No line**
 
-- 2026-12-31: FJS-D2667 FJS-D2666 FJS-D2665 FJS-D2664 FJS-D2663 FJS-D2662 FJS-D2658 FJS-D2655
+- 2026-12-31: FJS-D2658 FJS-D2655
 - 2026-12-30: FJS-D2631 FJS-D2628 FJS-D2049
 - 2026-12-29: FJS-D2621 FJS-D2620 FJS-D2619 FJS-D2622 FJS-D2616 FJS-D2615
 - 2026-12-28: FJS-D2613 FJS-D2612

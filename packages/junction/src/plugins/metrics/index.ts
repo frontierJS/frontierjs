@@ -268,13 +268,29 @@ export function metrics(opts: MetricsPluginOptions = {}) {
           b ? b.push(p) : buckets.set(h, [p])
         }
 
-        for (const [hour, readings] of buckets) {
+        // A counter's increase into an hour starts at the reading before it, so
+        // the last reading of the newest hour past retention outlives the
+        // prune, moved to the hour's last millisecond. Readings are whole
+        // minutes, so that stamp says it is already counted in its hour row.
+        const horizon = Date.now() - retentionMs
+        const seedHour = s.type === 'counter'
+          ? [...buckets.keys()].filter(h => h + HOUR <= horizon).at(-1)
+          : undefined
+        let previous: { at: number, value: number } | undefined
+
+        for (const [hour, bucket] of buckets) {
+          const seed     = bucket.find(p => isSeed(p.at))
+          const readings = seed ? bucket.filter(p => p !== seed) : bucket
+          const before   = seed ?? previous
+          const seeded   = before ? [before, ...readings] : readings
+          previous = readings.at(-1) ?? seed
+          if (!readings.length) continue
           const values = readings.map(r => r.value)
           const sum    = values.reduce((a, b) => a + b, 0)
           // THE ONE FIGURE THAT CANNOT BE COMPUTED LATER — a reset is visible
           // only as a drop between adjacent raw points, and this is the last
           // moment those exist.
-          const increase = s.type === 'counter' ? counterIncrease(readings) : null
+          const increase = s.type === 'counter' ? counterIncrease(seeded) : null
           const figures  = { min: Math.min(...values), max: Math.max(...values), sum, count: values.length, increase }
           const where    = { seriesId: s.id, hour }
 
@@ -282,8 +298,8 @@ export function metrics(opts: MetricsPluginOptions = {}) {
           // hour. Past retention an existing row may be all that is left of it,
           // and the raw beside it only what arrived late: refolding would
           // replace sixty readings with one.
-          const past = hour + HOUR <= Date.now() - retentionMs
-          const kept = past ? await db.metricHour.findFirst({ where }) : null
+          const past = hour + HOUR <= horizon
+          const kept = past || seed ? await db.metricHour.findFirst({ where }) : null
           if (!kept) {
             await db.metricHour.upsert({ where, create: { ...where, ...figures }, update: figures })
             folded++
@@ -313,12 +329,22 @@ export function metrics(opts: MetricsPluginOptions = {}) {
           // Bounded below too, or this takes an earlier hour that was refused.
           await db.metricPoint.deleteMany({ where: { seriesId: s.id, at: { gte: hour, lte: hour + HOUR - 1 } } })
           pruned += values.length
+          if (hour !== seedHour) continue
+          // The seed this one replaces.
+          const spent = raw.filter((p: { at: number }) => isSeed(p.at) && p.at < hour).map((p: { at: number }) => p.at)
+          if (spent.length) await db.metricPoint.deleteMany({ where: { seriesId: s.id, at: { in: spent } } })
+          await db.metricPoint.create({ data: { seriesId: s.id, at: hour + HOUR - 1, value: readings.at(-1)!.value } })
         }
       }
     } catch (err) {
       app.logger?.error?.('[Junction] metrics rollup failed', { error: (err as Error)?.message })
     } finally { folding = false }
   }
+}
+
+/** A reading is a whole minute (`minuteOf`), so anything else is a counter's kept seed. */
+function isSeed(at: number): boolean {
+  return at % 60_000 !== 0
 }
 
 /** The system client, or null when this app has no litestone db — in which case

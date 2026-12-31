@@ -725,6 +725,7 @@ table `outbox_message` · db `main` · gate `8`
 | `lastError` | `String` | yes | — | — |
 | `nextAttemptAt` | `DateTime` | yes | — | — |
 | `payload` | `Json` | no | — | **required on write** |
+| `support` | `Json` | yes | — | — |
 | `tenantId` | `String` | yes | — | — |
 
 ```

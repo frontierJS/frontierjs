@@ -76,6 +76,10 @@ model OutboxMessage {
   /// every other row. Last, for `nextAttemptAt`'s reason.
   delegateId    String?
 
+  /// The support episode an operator was acting in for `actorId`, so the trail
+  /// names them when the job runs. Null on every other row. Last, as above.
+  support       Json?
+
   @@db(main)
   @@gate(8)
   @@index([deliveredAt, createdAt])

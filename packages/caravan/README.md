@@ -288,6 +288,7 @@ long as the retry schedule runs.
 | `{ actor: null }` | the app's own `system`, even inside a request |
 | a bot acting for a person (`app.withDelegate`) | both, re-resolved: `delegate_id` is recorded beside the actor, and the job fails for good where either is gone, whatever `onMissingActor` says |
 | `{ delegate: null }` | the person alone, though a bot is in scope |
+| a support operator acting as a customer | the customer, and the trail names the operator and the episode, though it has ended by then. `support` is recorded beside the actor; `{ support: null }` leaves it off |
 | standalone Caravan (no Junction) | nobody — `ctx.user` is `null` |
 
 An actor that cannot be resolved — a deleted user, or an auth provider with no

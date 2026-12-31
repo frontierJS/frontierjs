@@ -34,12 +34,10 @@ test('a recorded episode stated to runAs is run with', async () => {
   expect(await inside(support, () => app.runAs('u1', { support: null }, () => app.principal()?.support ?? null))).toBeNull()
 })
 
-test('an episode that has ended is refused rather than revived or dropped', async () => {
+test('an episode that has ended still names its operator', async () => {
   const app = make()
-  let ran = false
-  await expect(app.runAs('u1', { support: ended }, () => { ran = true })).rejects.toThrow('has ended')
-  await expect(inside(ended, () => app.runAs('u1', () => { ran = true }))).rejects.toThrow('has ended')
-  expect(ran).toBe(false)
+  expect(await app.runAs('u1', { support: ended }, () => app.principal()?.support)).toEqual(ended)
+  expect(await inside(ended, () => app.runAs('u1', () => app.principal()?.support))).toEqual(ended)
 })
 
 test('a provider whose sessionFor states the episode carries it', async () => {

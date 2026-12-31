@@ -33,6 +33,7 @@ const SCHEMA = `
     -- the actor when the job runs, so the work goes through only where both may
     -- do it.
     delegate_id   TEXT,
+    support       TEXT,
     -- WHICH REQUEST asked for this work. Third sibling of actor_id and
     -- tenant_id and the same lifecycle: resolved at dispatch, carried on the
     -- row, read back when the job runs. Without it a job dispatched inside a
@@ -324,6 +325,7 @@ export function openDb(
     // naming a column the same statement never adds.
     addColumn(db, 'actor_id')
     addColumn(db, 'delegate_id')
+    addColumn(db, 'support')
     addColumn(db, 'correlation_id')
     addColumn(db, 'tenant_id')
     addColumn(db, 'owner_id')
@@ -345,6 +347,7 @@ export function openDb(
  * What NULL means differs per column and both readings are the honest one.
  * `actor_id`: nothing recorded who asked, so the job runs as the app itself.
  * `delegate_id`: nobody was acting for the actor.
+ * `support`: no support episode was running, or none was recorded.
  * `tenant_id`: nothing recorded which tenant, which is every app that declares
  * no tenancy and every job that is the app's own work.
  * `owner_id`: nothing recorded which process is executing it, so a running row
@@ -576,13 +579,13 @@ export function buildStatements(conn: Database) {
     id: string; queue: string; name: string; data: string
     status: string; priority: number; max_attempts: number
     retry_delay: string | null; unique_key: string | null
-    run_at: number; created_at: number; actor_id: string | null; delegate_id: string | null; correlation_id: string | null
+    run_at: number; created_at: number; actor_id: string | null; delegate_id: string | null; support: string | null; correlation_id: string | null
     tenant_id: string | null
   }>(db.prepare(`
     INSERT INTO jobs
-      (id, queue, name, data, status, priority, max_attempts, retry_delay, unique_key, run_at, created_at, actor_id, delegate_id, tenant_id, correlation_id)
+      (id, queue, name, data, status, priority, max_attempts, retry_delay, unique_key, run_at, created_at, actor_id, delegate_id, support, tenant_id, correlation_id)
     VALUES
-      ($id, $queue, $name, $data, $status, $priority, $max_attempts, $retry_delay, $unique_key, $run_at, $created_at, $actor_id, $delegate_id, $tenant_id, $correlation_id)
+      ($id, $queue, $name, $data, $status, $priority, $max_attempts, $retry_delay, $unique_key, $run_at, $created_at, $actor_id, $delegate_id, $support, $tenant_id, $correlation_id)
   `))
 
   // ── Claim next job (atomic — uses RETURNING to avoid race conditions) ────────

@@ -1420,6 +1420,10 @@ bot as actor and the person as subject.
   outbox installed before the `delegateId` column refuses a pair until
   `fli db:migrate`. `{ delegate: null }` on a dispatch or on `runAs` states the
   person alone; saying nothing for the same person keeps the bot.
+- **A support operator is carried the same way**: `runAs` for the customer they
+  are acting as keeps the episode, and a job queued then names the operator when
+  it runs, though the episode has ended (`FJS-D2661`). An outbox without the
+  `support` column refuses that work until `fli db:migrate`.
 - **What cannot carry it refuses**: `refuseDelegated`, a webhook registration,
   `heldClaims()`, `applyClaims()`, and starting or changing an orion flow.
 

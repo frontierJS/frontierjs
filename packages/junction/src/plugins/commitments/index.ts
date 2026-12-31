@@ -229,6 +229,9 @@ interface Jobs {
 
 const DEFAULT_LOOKAHEAD_MS = 5 * 60 * 1_000
 
+// UTC+14: no zone's day is past the one read here.
+const LATEST_ZONE = 'Pacific/Kiritimati'
+
 /** Does this client carry any declaration. `in` first: a Litestone client throws on an unknown property. */
 function declares(db: unknown): boolean {
   return !!db && typeof db === 'object' && '$commitments' in db &&
@@ -239,7 +242,6 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
   const cron        = opts.cron        ?? '* * * * *'
   const lookaheadMs = opts.lookaheadMs ?? DEFAULT_LOOKAHEAD_MS
   const queue       = opts.queue
-  const zoneFor     = (tenant: string | null): Promise<string> => zoneIn(opts.timeZone, tenant)
 
   // What /metrics answers. `due` is the last sweep's count; the other three are
   // cumulative since boot. `lapsed` counts fires that found their row no longer
@@ -331,10 +333,10 @@ export function commitments(opts: CommitmentsPluginOptions = {}): Plugin {
     const jobs = app.jobs as unknown as Jobs
     const now  = (db.$now?.() ?? new Date()).getTime()
     const by   = new Date(now + lookaheadMs)
-    const timeZone = await zoneFor(tenant ?? null)
     let count = 0
 
-    for (const row of await db.asSystem()[accessor].due({ by, timeZone, where })) {
+    const due = await dueInZones(db.asSystem()[accessor], { by, where }, opts.timeZone, tenant)
+    for (const { row, timeZone } of due) {
       count++
       // Under row tenancy the database is every tenant's and names none;
       // the row's own tenant is what the fire's principal holds as its claim.
@@ -402,6 +404,56 @@ async function zoneIn(opt: CommitmentsPluginOptions['timeZone'], tenant: string 
 }
 
 /**
+ * The due rows of one table, each with the calendar it was read in.
+ *
+ * Under `strategy row` one database is every tenant's, so a function zone has no
+ * tenant to be asked with until the rows are read. They are read at the latest
+ * day any zone holds, then `due()` is asked again in each tenant's zone and only
+ * that tenant's rows are kept: a row's own `@zoned` column still wins there. A
+ * zone that throws costs its own tenant's rows and nobody else's.
+ */
+async function dueInZones(
+  table:  CommitmentTable,
+  args:   { by?: Date; where?: Record<string, unknown> },
+  opt:    CommitmentsPluginOptions['timeZone'],
+  tenant: string | null,
+): Promise<Array<{ row: DueRow; timeZone: string }>> {
+  const inZone = async (timeZone: string) =>
+    (await table.due({ ...args, timeZone })).map(row => ({ row, timeZone }))
+
+  if (typeof opt !== 'function' || tenant !== null) return inZone(await zoneIn(opt, tenant))
+
+  const candidates = await table.due({ ...args, timeZone: LATEST_ZONE })
+  if (!candidates.length) return []
+  // No tenancy column on the rows: not row tenancy, and there is one zone to ask.
+  if (candidates[0].tenant === undefined) return inZone(await zoneIn(opt, null))
+
+  const tenantsByZone = new Map<string, Set<string | null>>()
+  for (const id of new Set(candidates.map(row => row.tenant ?? null))) {
+    try {
+      const zone = await zoneIn(opt, id)
+      tenantsByZone.set(zone, (tenantsByZone.get(zone) ?? new Set()).add(id))
+    } catch (err) {
+      warnZone(id, err)
+    }
+  }
+
+  const out: Array<{ row: DueRow; timeZone: string }> = []
+  for (const [zone, tenants] of tenantsByZone) {
+    try {
+      out.push(...(await inZone(zone)).filter(({ row }) => tenants.has(row.tenant ?? null)))
+    } catch (err) {
+      warnZone([...tenants].join(', '), err)
+    }
+  }
+  return out
+}
+
+function warnZone(tenant: string | null, err: unknown): void {
+  console.warn(`[Junction] commitments(): the timeZone for tenant ${tenant} failed, so its rows wait:`, err)
+}
+
+/**
  * Re-derive, then move, inside the principal and tenant the caller bound — a
  * Caravan job's `runAs(null, { tenant })`, or `fireDue`'s own — so `withDb`
  * answers that tenant's client, scoped to the app's own principal
@@ -458,10 +510,9 @@ export async function fireDue(app: App, opts: FireDueOptions = {}): Promise<Fire
   // holds each tenant's client, and a fire leases that tenant's client again.
   const owed: Array<{ job: FirePayload; tenant: string | null }> = []
   await forEachAppDatabase(app, declares, async (raw, tenant) => {
-    const db       = raw as CommitmentClient
-    const timeZone = await zoneIn(opts.timeZone, tenant)
+    const db = raw as CommitmentClient
     for (const accessor of new Set(db.$commitments.map(d => d.accessor)))
-      for (const row of await db.asSystem()[accessor].due({ timeZone }))
+      for (const { row, timeZone } of await dueInZones(db.asSystem()[accessor], {}, opts.timeZone, tenant))
         owed.push({
           job:    { accessor, transition: row.transition, id: row.id, dueAt: row.dueAt, timeZone },
           // Under row tenancy the database names no tenant; the row's own is the fire's.

@@ -1319,6 +1319,16 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
     if (delegateId !== null && actorId === null)
       throw new Error(`[Caravan] dispatch('${name}') — delegate '${delegateId}' acts for a person, and this job names none.`)
 
+    // Where an operator was acting as that person, or the trail would put the
+    // work down to the customer (`FJS-D2661`).
+    if ('support' in dispatchOpts && dispatchOpts.support === undefined)
+      throw new Error(`[Caravan] dispatch('${name}') — support is undefined. Pass the episode, or say null for the person alone.`)
+    const support = 'support' in dispatchOpts
+      ? dispatchOpts.support ?? null
+      : actorId !== null && String(actorId) === String(scoped?.id) ? scoped?.support ?? null : null
+    if (support !== null && actorId === null)
+      throw new Error(`[Caravan] dispatch('${name}') — a support episode stands behind a person, and this job names none.`)
+
     // WHERE, on the same absent-is-not-null rule. A job queued inside a
     // request is for the tenant that asked for it and nothing has to be
     // said; `tenant: null` is work that belongs to no tenant, stated.
@@ -1355,6 +1365,7 @@ export function caravan(opts: CaravanOptions = {}): CaravanInstance {
       created_at:   now,
       actor_id:     actorId,
       delegate_id:  delegateId,
+      support:      support === null ? null : JSON.stringify(support),
       tenant_id:    tenantId,
       correlation_id: correlationId,
     }

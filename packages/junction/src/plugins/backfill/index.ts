@@ -148,10 +148,18 @@ export function backfill(defs: BackfillDefinition[] = [], opts: BackfillPluginOp
 
       jobs.handle(BACKFILL_JOB, async (ctx) => {
         const def = byName.get(ctx.data.name)
-        // A queued chunk for a backfill this build no longer declares. Dropped
-        // rather than thrown: the row keeps its place, and the deploy that
-        // removed the file is a deliberate act, not a fault to retry.
-        if (!def) return
+        // An older replica in a rolling deploy claims chunks it does not
+        // declare. Answering would mark the job done and hold its chunk id for
+        // all time, so it throws; and `failed` is what has a declaring
+        // replica's sweep queue a new generation once the retries run out.
+        if (!def) {
+          await runs(app).updateMany({
+            where:    { name: ctx.data.name, status: { in: ['pending', 'running'] } },
+            data:     { status: 'failed', lastError: `a replica that does not declare '${ctx.data.name}' claimed its chunk` },
+            announce: 'none',
+          })
+          throw new Error(`[Junction] backfill '${ctx.data.name}' is not declared by this replica`)
+        }
 
         let result: ChunkResult
         try {

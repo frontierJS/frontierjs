@@ -262,6 +262,7 @@ rule names `x-messages` answers for, which is what a failure is allowed to say.
 | `lastError` | `string`? | — | — | — | — |
 | `nextAttemptAt` | `string`? | — | — | `format: "date-time"` | — |
 | `delegateId` | `string`? | — | — | — | — |
+| `support` | `json`? | — | — | `x-sortable: "json"` `x-aggregatable` | — |
 
 **On create**: required — `job`, `payload` · not accepted — `id`
 

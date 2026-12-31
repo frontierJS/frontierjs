@@ -21,6 +21,7 @@
 // them at-least-once — see `deliverOutbox`.
 
 import { delegateOf } from '../../auth/delegation.ts'
+import type { SessionContext } from '../../auth/types.ts'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
 import { readFileSync } from 'node:fs'
 
@@ -56,6 +57,7 @@ export interface OutboxRow {
   tenantId:      string | null
   /** Absent on a database whose outbox was installed before the column. */
   delegateId?:   string | null
+  support?:      SessionContext['support']
   claimedAt:     string | null
   deliveredAt:   string | null
   nextAttemptAt: string | null
@@ -206,10 +208,20 @@ async function writeOutboxRow(
     throw new Error(`ctx.enqueue('${name}') in '${at}': delegate is undefined — name the bot, or say null for the person alone.`)
   const delegateId = 'delegate' in opts ? opts.delegate as string | null
     : acting && actorId !== null && String(actorId) === String(ctx.user!.id) ? String(acting.id) : null
-  if (delegateId !== null && !db.$schema?.models?.find(m => m.name === OUTBOX_MODEL)?.fields?.some(f => f.name === 'delegateId'))
+  const records = (column: string): boolean =>
+    !!db.$schema?.models?.find(m => m.name === OUTBOX_MODEL)?.fields?.some(f => f.name === column)
+  if (delegateId !== null && !records('delegateId'))
     throw new Error(
       `ctx.enqueue('${name}') in '${at}': a bot is acting for this caller, and this ${OUTBOX_MODEL} has no ` +
       `delegateId column to record it in, so the work would run as the person alone. ` +
+      `Run 'fli outbox:install' and 'fli db:migrate'.`)
+
+  // An operator acting as that person (`FJS-D2661`), on the same terms.
+  const support = actorId !== null && String(actorId) === String(ctx.user?.id) ? ctx.user?.support ?? null : null
+  if (support !== null && !records('support'))
+    throw new Error(
+      `ctx.enqueue('${name}') in '${at}': a support operator is acting as this caller, and this ${OUTBOX_MODEL} has no ` +
+      `support column to record them in, so the trail would name the customer. ` +
       `Run 'fli outbox:install' and 'fli db:migrate'.`)
 
   // The call's own tenant under `strategy row` (a claim resolved per call), or
@@ -219,7 +231,7 @@ async function writeOutboxRow(
     ?? ctx.app?.tenant?.() ?? null
 
   const row = await outboxTable(db).create({
-    data: { job: name, payload: data ?? {}, actorId, tenantId, ...(delegateId !== null ? { delegateId } : {}) },
+    data: { job: name, payload: data ?? {}, actorId, tenantId, ...(delegateId !== null ? { delegateId } : {}), ...(support !== null ? { support } : {}) },
   })
 
   const meta = requestMeta()
@@ -569,6 +581,7 @@ async function deliverFrom(
         actor: row.actorId,
         // Stated even when null, or the relay's own scope would answer.
         delegate: row.delegateId ?? null,
+        support:  row.support ?? null,
         ...(forTenant !== null || shared ? { tenant: forTenant } : {}),
         // The kick runs inside one request and takes every request's rows, so
         // the scope's id is right for the rows that request wrote and no other.

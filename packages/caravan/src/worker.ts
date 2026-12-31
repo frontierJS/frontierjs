@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { delegateOf } from '@frontierjs/toolbelt/gate'
 import type { Database } from 'bun:sqlite'
 import type { Statements } from './db.ts'
-import type { JobContext, RegisteredHandler, QueueConfig, CaravanTelemetry, CaravanApp } from './types.ts'
+import type { JobContext, RegisteredHandler, QueueConfig, CaravanTelemetry, CaravanApp, SupportEpisode } from './types.ts'
 
 const DEFAULT_RETRY_DELAY = [60_000, 300_000, 1_800_000] // 1m, 5m, 30m
 const RETRY_JITTER = 0.25
@@ -333,6 +333,7 @@ export class QueueWorker {
     // the handler is called directly and ctx.user is null.
     const runAs = this._app?.runAs
     const delegate = record.delegate_id ?? null
+    const support  = record.support ? JSON.parse(record.support) as SupportEpisode : null
     // Set once the job's own actor has resolved. A PRINCIPAL_MISSING after that
     // is the handler's: it acted for somebody else, who is gone.
     let resolved = false
@@ -342,6 +343,10 @@ export class QueueWorker {
       if (runAs && delegate !== null && String(delegateOf(user)?.id) !== delegate) throw Object.assign(new Error(
         `[Caravan] job '${record.name}' (${record.id}) was queued by '${delegate}' acting for ` +
         `'${record.actor_id}', and this app resolved the person without it. Upgrade @frontierjs/junction.`
+      ), { retryable: false })
+      if (runAs && support && !(user as { support?: SupportEpisode | null } | null)?.support) throw Object.assign(new Error(
+        `[Caravan] job '${record.name}' (${record.id}) was queued by a support operator acting as ` +
+        `'${record.actor_id}', and this app resolved the person alone. Upgrade @frontierjs/junction.`
       ), { retryable: false })
       const ctx: JobContext = {
         id:       record.id,
@@ -383,7 +388,11 @@ export class QueueWorker {
     let returned: Promise<unknown> = Promise.resolve()
     try {
       const as = (actor: string | null) =>
-        runAs!.call(this._app, actor, { tenant: record.tenant_id ?? null, delegate: actor === null ? null : delegate }, run) as Promise<void>
+        runAs!.call(this._app, actor, {
+          tenant:   record.tenant_id ?? null,
+          delegate: actor === null ? null : delegate,
+          support:  actor === null ? null : support,
+        }, run) as Promise<void>
       // A departed actor is permanent, so it never climbs the ladder: it
       // fails now naming the job, or runs as the app where the job said so.
       const invoke = runAs
@@ -393,6 +402,11 @@ export class QueueWorker {
             if (delegate !== null) throw Object.assign(new Error(
               `[Caravan] job '${record.name}' (${record.id}) — '${record.actor_id}', or '${delegate}' ` +
               `acting for them, no longer resolves, so it failed without retrying.`
+            ), { retryable: false })
+            // Run as the app, an operator's work would name neither of them.
+            if (support) throw Object.assign(new Error(
+              `[Caravan] job '${record.name}' (${record.id}) was queued by a support operator acting as ` +
+              `'${record.actor_id}', who no longer resolves, so it failed without retrying.`
             ), { retryable: false })
             if (handler.onMissingActor === 'system') return as(null)
             throw Object.assign(new Error(

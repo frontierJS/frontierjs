@@ -1,6 +1,8 @@
 // plugins/audit/index.ts
 // auditPlugin({ model }) — one row per CALL that wrote: who acted, as whom,
-// which method, on which row, and what changed (`FJS-D873`).
+// which method, on which row, and what changed (`FJS-D873`). A bulk call is
+// still one row: `subjectId` is 'bulk' and `diff` holds the ids it wrote and
+// what it set (`FJS-D2664`); before and after per row is `@@trail(audit)`'s.
 //
 //   app.configure(auditPlugin({
 //     model:   'AuditEvent',
@@ -69,6 +71,12 @@ export const AUDIT_COLUMNS: Readonly<Record<string, { types: readonly string[]; 
 // would push every other field off it. The entry says that it changed and to
 // what, not a second copy of the column.
 const DIFF_VALUE_LIMIT = 500
+
+// `bulkMax` is a service's to raise, so the ids are capped here; `count` stays
+// exact and says when the list is short.
+const BULK_ID_LIMIT = 1000
+
+const BULK_METHODS = new Set(['patch', 'update', 'remove', 'restore'])
 
 // ─── The client ──────────────────────────────────────────────────────────────
 
@@ -187,6 +195,42 @@ export function diffRows(before: Row | null, after: Row | null, marks: TrailMark
   return Object.keys(diff).length ? diff : null
 }
 
+// ─── A bulk call ─────────────────────────────────────────────────────────────
+
+/** A standard write that named no row, or a create handed a list. */
+function isBulk(ctx: ServiceContext): boolean {
+  if (ctx.method === 'create') return Array.isArray(ctx.data)
+  return BULK_METHODS.has(ctx.method as string) && (ctx.id === undefined || ctx.id === null)
+}
+
+/**
+ * The payload of a bulk write as the trail may hold it: columns only, since a
+ * nested relation write carries another model's protected fields, and each one
+ * marked as a single write's diff marks it.
+ */
+function setValues(data: unknown, columns: Set<string>, marks: TrailMarks): Row | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const set: Row = {}
+  for (const [key, value] of Object.entries(data)) {
+    if (!columns.has(key) || value === undefined) continue
+    const mark = key in marks ? marks[key] : null
+    set[key] = mark && value !== null ? mark(value) : diffValue(value)
+  }
+  return Object.keys(set).length ? set : null
+}
+
+/** `{ count, ids, set }` for the rows a bulk call wrote. A row that failed is not in its result. */
+function bulkDiff(rows: Row[], idField: string, set: Row | null): Row {
+  const ids = rows.map(r => r?.[idField]).filter(id => id !== undefined && id !== null)
+  return { count: rows.length, ids: ids.slice(0, BULK_ID_LIMIT), ...(set ? { set } : {}) }
+}
+
+/** The model's own columns, by name. */
+function columnsOf(db: AuditClient, accessor: string): Set<string> {
+  const m = db.$schema?.models?.find(x => accessorCandidates(lowerFirst(x.name)).includes(accessor))
+  return new Set((m?.fields ?? []).filter(f => f.type?.kind !== 'relation').map(f => f.name))
+}
+
 // ─── The plugin ──────────────────────────────────────────────────────────────
 
 export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOptions): Plugin {
@@ -237,8 +281,17 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
       const { sys, table, accessor } = subjectTable(ctx)
       let diff:    Row | null = null
       let subject: Row | null = null
+      const bulk = isBulk(ctx) && Array.isArray(result)
       try {
-        if (table && accessor) {
+        if (bulk) {
+          const rows = result as unknown as Row[]
+          // Without the model's marks nothing can be redacted, so nothing set is kept.
+          const marks = accessor ? sys.$trailMarks?.(accessor) : undefined
+          const set = (ctx.method === 'patch' || ctx.method === 'update') && accessor && marks
+            ? setValues(ctx.data, columnsOf(sys, accessor), marks)
+            : null
+          diff = bulkDiff(rows, app.services.get(ctx.service)?.idField ?? 'id', set)
+        } else if (table && accessor) {
           // The after side is RE-READ, not taken from the result: a service may
           // answer a projection, and a scoped read strips protected columns, so
           // a patch to an `@encrypted` value would diff as the column removed.
@@ -270,7 +323,7 @@ export function auditPlugin({ model, except = [], columns = {} }: AuditPluginOpt
           actorType:    acting ? actorKind(app.db, model, acting.type) : user ? (support ? 'support' : user.authMethod === 'apiKey' ? 'apiKey' : 'user') : 'system',
           action:       `${ctx.service}.${ctx.method}`,
           subjectType:  ctx.service,
-          subjectId:    String(result?.id ?? before?.id ?? ctx.id ?? 'unknown'),
+          subjectId:    bulk ? 'bulk' : String(result?.id ?? before?.id ?? ctx.id ?? 'unknown'),
           diff,
         },
       })

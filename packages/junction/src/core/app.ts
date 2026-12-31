@@ -312,7 +312,7 @@ export interface RunAsOptions {
   /**
    * The support episode this work belongs to, as recorded from a session's
    * `support`. Absent: kept from the call in scope when it is the same person.
-   * `null`: the person alone. One past `endsAt` is refused.
+   * `null`: the person alone. One past `endsAt` still names its operator.
    */
   support?: import('../auth/types.ts').SessionContext['support']
 }
@@ -1736,14 +1736,10 @@ export function createApp(opts: AppOptions = {}): App {
       // proved the person is not a fact about the person.
       if (attester?.method && user) user = { ...user, authMethod: attester.method }
 
-      // The provider's own answer wins. A carried episode that has run out is
-      // refused: keeping it revives it, and dropping it names the customer.
-      if (user && support && !user.support) {
-        if (!(new Date(support.endsAt).getTime() > Date.now())) throw Object.assign(new Forbidden(
-          `[Junction] app.runAs('${userId}') — the support episode this work belongs to has ended, ` +
-          'so it cannot run inside it.'), { retryable: false })
-        user = { ...user, support }
-      }
+      // The provider's own answer wins. One that has ended is still carried: it
+      // names who asked for the work and grants nothing, and dropping it would
+      // put an operator's queued job down to the customer (`FJS-D2661`).
+      if (user && support && !user.support) user = { ...user, support }
 
       if (user && delegate != null) user = await app.withDelegate(user, delegate)
 

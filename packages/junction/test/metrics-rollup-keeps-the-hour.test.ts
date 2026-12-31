@@ -65,7 +65,8 @@ describe('an hour row once folded', () => {
     await t.rollupAt(MID)
     await t.rollupAt(LATER)
     expect((await t.hours())[0].increase).toBe(59)
-    expect(await t.raw()).toBe(0)
+    // One reading stays, for the next hour to start from.
+    expect(await t.raw()).toBe(1)
   })
 
   test('is not replaced by a reading that arrives after its raw was pruned, which is kept raw', async () => {

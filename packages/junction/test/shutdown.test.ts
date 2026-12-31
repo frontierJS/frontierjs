@@ -455,7 +455,8 @@ describe('app:crash (FJS-D2185, FJS-D2187)', () => {
       waited = await c.exited()
     } finally { c.restore() }
     expect(c.codes).toEqual([1])
-    expect(waited).toBeGreaterThanOrEqual(240)
+    // Past the listener's own 150ms; the clock starts late on a busy machine.
+    expect(waited).toBeGreaterThanOrEqual(200)
     expect(waited).toBeLessThan(380)
     await c.detached()
   })

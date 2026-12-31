@@ -6,6 +6,9 @@
 // below for why the rest of this file shape-matches instead.
 import type { App as JunctionApp, SessionContext } from '@frontierjs/junction'
 
+/** Who was acting as the actor, and in which support episode (`SessionContext.support`). */
+export type SupportEpisode = NonNullable<SessionContext['support']>
+
 // ─── Job record (as stored in SQLite) ────────────────────────────────────────
 
 export type JobStatus = 'pending' | 'running' | 'done' | 'dead' | 'cancelled'
@@ -30,6 +33,8 @@ export interface JobRecord {
   actor_id:     string | null
   /** The bot that was acting for `actor_id`. NULL when none was. */
   delegate_id:  string | null
+  /** The support episode it was asked for in, as JSON. NULL when none was running. */
+  support:      string | null
   correlation_id: string | null
   /** Which tenant the work is for, where the app declares tenancy. NULL for an
    *  app that declares none and for work that is the app's own. */
@@ -358,6 +363,14 @@ export interface DispatchOptions {
    * do it. State `null` for work that is the person's own whoever caused it.
    */
   delegate?: string | null
+
+  /**
+   * WHICH SUPPORT EPISODE asked. Read from `app.principal()` where the actor is
+   * the person in scope, so what an operator queues while acting as a customer
+   * names the operator in the trail, however late it runs. It grants nothing.
+   * State `null` for work that is the person's own.
+   */
+  support?: SupportEpisode | null
 
   /**
    * WHICH TENANT the work is for. Read from `app.tenant()`, so a job queued
@@ -715,7 +728,7 @@ export interface CaravanApp {
    * principal to read. A job dispatched with neither this nor an explicit
    * `actor` records nobody and runs as the app itself.
    */
-  principal?: () => { id?: string } | null
+  principal?: () => { id?: string; support?: SessionContext['support'] } | null
 
   /** The app's Data client, scoped as a call would be. Optional: standalone there is no client. */
   withDb?: <T>(fn: (db: unknown) => T | Promise<T>) => Promise<T>
@@ -782,7 +795,7 @@ export interface CaravanApp {
    */
   runAs?: <T>(
     userId:   string | null,
-    optsOrFn: { tenant?: string | null; delegate?: string | null } | ((user: SessionContext | null) => T | Promise<T>),
+    optsOrFn: { tenant?: string | null; delegate?: string | null; support?: SupportEpisode | null } | ((user: SessionContext | null) => T | Promise<T>),
     fn?:      (user: SessionContext | null) => T | Promise<T>,
   ) => Promise<T>
 

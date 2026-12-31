@@ -205,13 +205,14 @@ describe('the chain', () => {
     await plugin.shutdown!(app)
   })
 
-  // A deploy that removed the file is a deliberate act, not a fault to retry.
-  test('a queued chunk for a backfill this build no longer declares is dropped', async () => {
+  // An older replica cannot tell a removed backfill from one it has not been
+  // deployed yet, and answering would mark the chunk done for good.
+  test('a queued chunk for a backfill this build does not declare fails for the queue to retry', async () => {
     const { app, db, rec, plugin } = await mkApp([ship()])
     await seed(db, 3)
     await plugin.boot!(app)
     rec.sent[0].data.name = 'gone'
-    await expect(rec.drain()).resolves.toBeUndefined()
+    await expect(rec.drain()).rejects.toThrow('not declared by this replica')
     await plugin.shutdown!(app)
   })
 

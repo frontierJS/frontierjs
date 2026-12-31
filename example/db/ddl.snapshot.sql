@@ -142,7 +142,8 @@ CREATE TABLE IF NOT EXISTS "outbox_message" (
   "lastError" TEXT,
   "createdAt" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   "nextAttemptAt" TEXT,
-  "delegateId" TEXT
+  "delegateId" TEXT,
+  "support" TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS "idx_outbox_message_deliveredAt_createdAt" ON "outbox_message" ("deliveredAt", "createdAt");
 CREATE INDEX IF NOT EXISTS "idx_outbox_message_claimedAt" ON "outbox_message" ("claimedAt");
