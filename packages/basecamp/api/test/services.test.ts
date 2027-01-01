@@ -5155,7 +5155,8 @@ describe('servers.retireApp — stopping an old App the machine still routes', (
       { id: 'fli-thing', hosts: ['f.test'], to: [] },
     ]
   })
-  const acts = () => sent.filter(c => c.path !== '/ingress')
+  // The replica sync is a job of its own and reaches any online server when it likes.
+  const acts = () => sent.filter(c => c.path !== '/ingress' && c.path !== '/replicate')
 
   test('the Routes read names the App id of every route the Outpost wrote, and the row for the ones it knows', async () => {
     const read = await env.as(owner).service('servers').call('ingress', server.id) as any
@@ -5228,6 +5229,8 @@ describe('apps.seedOwner — the App\'s own @frontierjs/auth seed entry, run thr
     c.resolve = async (target: string, ...rest: unknown[]) => target === `outpost:${server.id}` ? { pinned_cert: true } : real.resolve.call(c, target, ...rest)
     c.send    = async (call: any) => {
       if (call.target !== `outpost:${server.id}`) return real.send.call(c, call)
+      // The replica sync is a job of its own and reaches any online server when it likes.
+      if (call.path === '/replicate') return { data: {} }
       sent.push({ path: call.path, body: call.body })
       return { data: answer }
     }
