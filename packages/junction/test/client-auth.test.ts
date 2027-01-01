@@ -47,8 +47,16 @@ function memoryStore(initial: string | null = null): TokenStore & { value: strin
   }
 }
 
+/** A client closed after the test: signing in opens a socket, and with no server it asks again until it is. */
+const clients: { disconnect(): void }[] = []
+const openClient: typeof createJunctionClient = (opts) => {
+  const c = createJunctionClient(opts)
+  clients.push(c)
+  return c
+}
+
 let cleanup: (() => void) | null = null
-afterEach(() => { cleanup?.(); cleanup = null })
+afterEach(() => { for (const c of clients.splice(0)) c.disconnect(); cleanup?.(); cleanup = null })
 
 // ─── Establishing a session ───────────────────────────────────────────────
 
@@ -61,7 +69,7 @@ describe('client.auth — the second factor', () => {
     const { restore } = mockFetch([{ challenge: 'tik-1', expiresAt: '2030-01-01T00:00:00.000Z' }])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
 
     let authenticated = 0
     c.on('authenticated', () => { authenticated++ })
@@ -82,7 +90,7 @@ describe('client.auth — the second factor', () => {
     ])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
 
     let authenticated = 0
     c.on('authenticated', () => { authenticated++ })
@@ -115,7 +123,7 @@ describe('client.auth — the second factor', () => {
       { user: { email: 'a@b.c' } },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     const r = await c.auth.signIn('a@b.c', 'pw')
     expect('challenge' in r).toBe(false)
@@ -133,7 +141,7 @@ describe('client.auth — the second factor', () => {
       { token: 'tok-3', user: {} },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     await c.auth.signIn('a@b.c', 'pw')
     await c.auth.completeSignIn('123456', 'kept-across-a-navigation')
@@ -149,7 +157,7 @@ describe('client.auth — the second factor', () => {
       { token: 'tok-b', user: {} },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     await c.auth.signIn('a@b.c', 'pw')
     expect(c.auth.awaitingSecondFactor).toBe(true)
@@ -165,7 +173,7 @@ describe('client.auth — the second factor', () => {
       { ok: true },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     await c.auth.signIn('a@b.c', 'pw')
     await c.auth.signOut()
@@ -179,7 +187,7 @@ describe('client.auth — the routes', () => {
     const { calls, restore } = mockFetch([{ token: 'tok-1', user: { email: 'a@b.c' } }])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
 
     const r = await c.auth.signIn('a@b.c', 'pw')
 
@@ -201,7 +209,7 @@ describe('client.auth — the routes', () => {
   it('requestMagicLink posts the address, unauthenticated', async () => {
     const { calls, restore } = mockFetch([{ ok: true }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore('stale') })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore('stale') })
 
     await c.auth.requestMagicLink('a@b.c')
 
@@ -217,7 +225,7 @@ describe('client.auth — the routes', () => {
     ])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
 
     await c.auth.signInWithMagicLink({ token: 'link-1' })
     expect(calls[0].url).toBe('http://x/auth/magic-link/verify')
@@ -237,7 +245,7 @@ describe('client.auth — the routes', () => {
       { token: 'tok-m3', user: {} },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     const r = await c.auth.signInWithMagicLink({ token: 'link-2' })
     expect('challenge' in r).toBe(true)
@@ -252,7 +260,7 @@ describe('client.auth — the routes', () => {
   it('signUp registers and adopts the session in one call', async () => {
     const { calls, restore } = mockFetch([{ token: 'tok-2', user: {} }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     await c.auth.signUp({ email: 'a@b.c', password: 'pw', name: 'A' })
 
@@ -264,7 +272,7 @@ describe('client.auth — the routes', () => {
   it('signUp adopts nothing when the answer is the mailed-link one', async () => {
     const { restore } = mockFetch([{ ok: true }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     const result = await c.auth.signUp({ email: 'a@b.c', password: 'pw' })
 
@@ -276,7 +284,7 @@ describe('client.auth — the routes', () => {
     const { calls, restore } = mockFetch([{ ok: true }])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', token: 'tok-1', tokenStorage: store })
+    const c = openClient({ url: 'http://x', token: 'tok-1', tokenStorage: store })
 
     const r = await c.auth.signOut()
 
@@ -293,7 +301,7 @@ describe('client.auth — the routes', () => {
     globalThis.fetch = mock(async () => { throw new Error('network down') }) as unknown as typeof fetch
     cleanup = () => { globalThis.fetch = original }
 
-    const c = createJunctionClient({ url: 'http://x', token: 'tok-1' })
+    const c = openClient({ url: 'http://x', token: 'tok-1' })
     const r = await c.auth.signOut()
 
     // The thing the person asked for — be signed out on this machine —
@@ -306,7 +314,7 @@ describe('client.auth — the routes', () => {
   it('signOut with no token asks nothing', async () => {
     const { calls, restore } = mockFetch([{ ok: true }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     await c.auth.signOut()
     expect(calls).toHaveLength(0)
@@ -315,7 +323,7 @@ describe('client.auth — the routes', () => {
   it('cookie mode answers no token, and that must not clear the one in hand', async () => {
     const { restore } = mockFetch([{ user: { email: 'a@b.c' } }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     await c.auth.signIn('a@b.c', 'pw')
     // The browser holds an httpOnly cookie it cannot read. setToken(null) here
@@ -326,7 +334,7 @@ describe('client.auth — the routes', () => {
   it('password reset goes to the routes unauthenticated, and email verification carries the held session', async () => {
     const { calls, restore } = mockFetch([{ ok: true }, { ok: true }, { ok: true }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 'tok-1' })
+    const c = openClient({ url: 'http://x', token: 'tok-1' })
 
     await c.auth.requestPasswordReset('a@b.c')
     await c.auth.confirmPasswordReset('reset-tok', 'new-pw')
@@ -352,7 +360,7 @@ describe('client.auth — the routes', () => {
     const { restore } = mockFetch([{ ok: true }, { token: 'tok-reg', user: { email: 'a@b.c' } }])
     cleanup = restore
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
     let authenticated = 0
     c.on('authenticated', () => { authenticated++ })
 
@@ -373,7 +381,7 @@ describe('client.auth — the routes', () => {
       { token: 'tok-2fa', user: { email: 'a@b.c' } },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore() })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore() })
 
     expect('challenge' in await c.auth.verifyEmail('registration')).toBe(true)
     expect(c.token).toBeNull()
@@ -392,7 +400,7 @@ describe('client.auth — the services', () => {
   it('me() reads the account service, not a route', async () => {
     const { calls, restore } = mockFetch([{ userId: 'u1', email: 'a@b.c' }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 't' })
+    const c = openClient({ url: 'http://x', token: 't' })
 
     const me = await c.auth.me()
     expect(calls[0].url).toBe('http://x/account/me')
@@ -403,7 +411,7 @@ describe('client.auth — the services', () => {
   it('follows apiPrefix, because a service route moves with the app', async () => {
     const { calls, restore } = mockFetch([{ userId: 'u1' }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', apiPrefix: '/api', token: 't' })
+    const c = openClient({ url: 'http://x', apiPrefix: '/api', token: 't' })
 
     await c.auth.me()
     expect(calls[0].url).toBe('http://x/api/account/me')
@@ -412,7 +420,7 @@ describe('client.auth — the services', () => {
   it('follows a server that renamed the services', async () => {
     const { calls, restore } = mockFetch([{ kind: 'list', data: [] }])
     cleanup = restore
-    const c = createJunctionClient({
+    const c = openClient({
       url: 'http://x', token: 't', authServices: { sessions: 'devices' },
     })
 
@@ -426,7 +434,7 @@ describe('client.auth — the services', () => {
       { kind: 'list', data: [{ id: 'k1', name: 'ci', scopes: [] }] },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 't' })
+    const c = openClient({ url: 'http://x', token: 't' })
 
     expect(await c.auth.sessions()).toEqual([{ id: 's1', current: true }] as never)
     expect(await c.auth.apiKeys()).toEqual([{ id: 'k1', name: 'ci', scopes: [] }] as never)
@@ -435,7 +443,7 @@ describe('client.auth — the services', () => {
   it('reauthenticate and changePassword are custom methods on the caller\'s own account', async () => {
     const { calls, restore } = mockFetch([{ until: 'T' }, { until: 'T' }, { ok: true }])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 't' })
+    const c = openClient({ url: 'http://x', token: 't' })
 
     expect(await c.auth.reauthenticate('old')).toEqual({ until: 'T' })
     await c.auth.reauthenticate('old', '123456')
@@ -459,7 +467,7 @@ describe('client.auth — the services', () => {
       { ok: true },
     ])
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 't' })
+    const c = openClient({ url: 'http://x', token: 't' })
 
     expect(await c.auth.totpStatus()).toEqual({ enabled: false, recoveryCodesRemaining: 0 })
     expect(await c.auth.setupTotp()).toEqual({ secret: 'S', qr: 'otpauth://totp/x' })
@@ -490,7 +498,7 @@ describe('client — which 401 is a dead session', () => {
   it('a refused code at /login/challenge does not announce a dead session', async () => {
     const { restore } = mockFetch([{ message: 'Invalid code', retryable: true }], 401)
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 'a-live-session' })
+    const c = openClient({ url: 'http://x', token: 'a-live-session' })
     let emitted = 0
     c.on('unauthorized', () => { emitted++ })
 
@@ -501,7 +509,7 @@ describe('client — which 401 is a dead session', () => {
   it('a refused sign-in does not either', async () => {
     const { restore } = mockFetch([{ message: 'Invalid credentials' }], 401)
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 'a-live-session' })
+    const c = openClient({ url: 'http://x', token: 'a-live-session' })
     let emitted = 0
     c.on('unauthorized', () => { emitted++ })
 
@@ -512,7 +520,7 @@ describe('client — which 401 is a dead session', () => {
   it('…while a 401 on a call that presented the token still does', async () => {
     const { calls, restore } = mockFetch([{ message: 'Authentication required' }], 401)
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x', token: 'expired' })
+    const c = openClient({ url: 'http://x', token: 'expired' })
     let emitted = 0
     c.on('unauthorized', () => { emitted++ })
 
@@ -527,12 +535,12 @@ describe('client — which 401 is a dead session', () => {
 describe('token storage', () => {
 
   it('a stored token is restored at construction', () => {
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: memoryStore('from-storage') })
+    const c = openClient({ url: 'http://x', tokenStorage: memoryStore('from-storage') })
     expect(c.token).toBe('from-storage')
   })
 
   it('a stated token wins over a stored one', () => {
-    const c = createJunctionClient({
+    const c = openClient({
       url: 'http://x', token: 'stated', tokenStorage: memoryStore('stored'),
     })
     // Whoever passes `token` is saying who this client is; reading storage over
@@ -542,7 +550,7 @@ describe('token storage', () => {
 
   it('setToken persists and clears through the store, and announces the change', () => {
     const store = memoryStore()
-    const c = createJunctionClient({ url: 'http://x', tokenStorage: store })
+    const c = openClient({ url: 'http://x', tokenStorage: store })
     const seen: (string | null)[] = []
     c.on('token', (t: string | null) => seen.push(t))
 
@@ -571,7 +579,7 @@ describe('a 401 keeps the server\'s own sentence', () => {
   it('the message is the server\'s, not the word "Unauthorized"', async () => {
     const { restore } = mockFetch([{ name: 'Unauthorized', message: 'Invalid credentials' }], 401)
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     // This threw before reading the body at all, so every app that wanted to
     // say "wrong email or password" re-mapped the status itself — which was
@@ -582,7 +590,7 @@ describe('a 401 keeps the server\'s own sentence', () => {
   it('still carries the code', async () => {
     const { restore } = mockFetch([{ message: 'Invalid credentials' }], 401)
     cleanup = restore
-    const c = createJunctionClient({ url: 'http://x' })
+    const c = openClient({ url: 'http://x' })
 
     const err = await c.auth.signIn('a@b.c', 'nope').catch(e => e)
     expect(err.status).toBe(401)
@@ -602,7 +610,7 @@ describe('client.auth — OAuth', () => {
   it('providers() asks the auth prefix and sends no credential', async () => {
     const { calls, restore } = mockFetch([{ providers: ['google', 'okta'] }])
     cleanup = restore
-    const client = createJunctionClient({ url: 'http://api.test', tokenStorage: memoryStore('tok') })
+    const client = openClient({ url: 'http://api.test', tokenStorage: memoryStore('tok') })
 
     expect(await client.auth.providers()).toEqual(['google', 'okta'])
     expect(calls[0].url).toBe('http://api.test/auth/oauth')
@@ -615,12 +623,12 @@ describe('client.auth — OAuth', () => {
   it('an app with no OAuth answers a list, not a failure', async () => {
     const { restore } = mockFetch([{ providers: [] }])
     cleanup = restore
-    const client = createJunctionClient({ url: 'http://api.test' })
+    const client = openClient({ url: 'http://api.test' })
     expect(await client.auth.providers()).toEqual([])
   })
 
   it('oauthUrl is absolute and carries returnTo — the flow leaves the SPA', async () => {
-    const client = createJunctionClient({ url: 'http://api.test' })
+    const client = openClient({ url: 'http://api.test' })
     // Absolute because it is a browser navigation to the API's own origin, not
     // a fetch the client routes; a relative path would leave the web origin.
     expect(client.auth.oauthUrl('google')).toBe('http://api.test/auth/oauth/google')
@@ -630,7 +638,7 @@ describe('client.auth — OAuth', () => {
 
   it('signInWithProvider refuses outside a browser rather than doing nothing', () => {
     // The failure it replaces is a button that silently does not work.
-    const client = createJunctionClient({ url: 'http://api.test' })
+    const client = openClient({ url: 'http://api.test' })
     const location = (globalThis as { location?: unknown }).location
     delete (globalThis as { location?: unknown }).location
     try {

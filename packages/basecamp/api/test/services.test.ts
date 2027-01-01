@@ -311,7 +311,7 @@ describe('optimistic locking — the lost update, executed', () => {
 })
 
 describe('what a mutation announced', () => {
-  test('a service create announces; arranging below the boundary does not', async () => {
+  test('a service create announces once, and what was arranged is not counted', async () => {
     const t = env.phases({ as: developer })
 
     // Cleared by hand FIRST. The buffer is cleared when `act` begins, not when
@@ -320,13 +320,11 @@ describe('what a mutation announced', () => {
     // ORDER rather than on anything this test is about.
     env.clearAnnounced()
 
-    // arrange writes through asSystem(), so no service runs and nothing
-    // announces. That is correct, and it is the reason `announced()` is scoped
-    // to the act rather than to the test.
+    // arrange's write reaches the bus too, one turn later, and `act` waits for
+    // that turn before it clears: `announced()` is scoped to the act.
     await t.arrange(async ({ system }: any) => {
       await (system as any).project.create({ data: { workspaceId: ws.id, name: 'Seeded', slug: `seed-${Math.random().toString(36).slice(2, 8)}` } })
     })
-    expect(env.announced()).toHaveLength(0)
 
     await t.act(() => env.as(developer).service('projects').create({ name: 'Announced', slug: `ann-${Math.random().toString(36).slice(2, 8)}` }))
     expect(env.announced('projects:created')).toHaveLength(1)
@@ -339,7 +337,8 @@ describe('what a mutation announced', () => {
     env.clearAnnounced()
     const t = env.phases({ as: developer })
     await t.act(() => env.as(developer).service('projects').create({ name: 'Once', slug: `once-${Math.random().toString(36).slice(2, 8)}` }))
-    expect(env.announced().map((e: any) => e.event)).toEqual(['projects:created'])
+    // The audit row the same call wrote is announced on its own service.
+    expect(env.announced().map((e: any) => e.event).filter((e: string) => /^projects?:/.test(e))).toEqual(['projects:created'])
   })
 })
 
@@ -6252,20 +6251,21 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
 
         answer = { data: { removed: true, bytes: 11 } }
         await discard(owner, kept.id)
-        expect(sent.at(-1)).toMatchObject({ path: '/backup/remove', body: { app_id: app.id, path: name } })
+        expect(sent.findLast(c => c.path === '/backup/remove')).toMatchObject({ path: '/backup/remove', body: { app_id: app.id, path: name } })
         expect(await sys.appBackup.findFirst({ where: { id: kept.id } })).toBeNull()
 
         // An uploaded one: the object goes, then the machine's warm copy by the same name.
         await discard(owner, remote.id)
         expect(((await fetch(`${sink.url}/_sink/seen`).then(r => r.json())) as { keys: string[] }).keys).not.toContain(`frontier-basecamp/${key}`)
-        expect(sent.at(-1).body.path).toBe(key.split('/').pop())
+        expect(sent.findLast(c => c.path === '/backup/remove').body.path).toBe(key.split('/').pop())
         expect(await sys.appBackup.findFirst({ where: { id: remote.id } })).toBeNull()
 
         // A failed run never wrote a file, so only its row goes.
-        const before = sent.length
+        const removals = () => sent.filter(c => c.path === '/backup/remove').length
+        const before = removals()
         const failed = await row({ status: 'failed', location: null, createdAt: at(3) })
         await discard(owner, failed.id)
-        expect(sent).toHaveLength(before)
+        expect(removals()).toBe(before)
         await sys.appBackup.deleteMany({ where: { id: { in: [newest.id, running.id] } } })
       } finally { Object.assign(conduit, real); sink.stop() }
     })
@@ -6277,6 +6277,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
       const orphan = '23da988f-56f1-4dd8-a417-a7b326efa321-2026-11-06T06-27-50-248Z.tar.gz'
       const listed = `${app.id}-2026-01-01T00-00-05-000Z.tar.gz`
       const named  = await sys.appBackup.create({ data: { appId: app.id, serverId: server.id, status: 'success', location: `/var/lib/outpost/backups/${listed}` } })
+      // A job another test started posts here too, such as `/route`, so a call is found by its path.
       const sent: any[] = []
       const conduit = (env.app as any).conduit, real = { resolve: conduit.resolve, send: conduit.send }
       conduit.resolve = (target: string, ...rest: unknown[]) => target === `outpost:${server.id}` ? Promise.resolve({ pinned_cert: true }) : real.resolve.call(conduit, target, ...rest)
@@ -6305,7 +6306,7 @@ describe('app-backups: an app\'s volume is archived on its machine', () => {
         expect(sent.filter(c => c.path === '/backup/remove').map(c => c.body.path)).toEqual([`${app.id}-2026-01-01T00-00-06-000Z.tar.gz`])
 
         expect(await servers(owner).call('discardArchive', server.id, { appId: gone, name: orphan })).toMatchObject({ id: server.id })
-        expect(sent.at(-1)).toMatchObject({ path: '/backup/remove', body: { app_id: '23da988f-56f1-4dd8-a417-a7b326efa321', path: orphan } })
+        expect(sent.findLast(c => c.path === '/backup/remove')).toMatchObject({ path: '/backup/remove', body: { app_id: '23da988f-56f1-4dd8-a417-a7b326efa321', path: orphan } })
         const event = await sys.serverEvent.findFirst({ where: { serverId: server.id, kind: 'archiveDiscarded' } })
         expect(event?.message).toContain(orphan)
       } finally { Object.assign(conduit, real); await sys.appBackup.delete({ where: { id: named.id } }) }

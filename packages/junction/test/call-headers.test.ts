@@ -181,7 +181,8 @@ describe('the server merges only what the app declared', () => {
   // shutting down. Never hard-code a port in this package's tests.
   let PORT = 0
   let app: ReturnType<typeof createApp> | undefined
-  afterAll(async () => { await app?.stop() })
+  let client: ReturnType<typeof createJunctionClient> | undefined
+  afterAll(async () => { client?.disconnect(); await app?.stop() })
 
   test('a declared header arrives; an undeclared one does not; identity is untouchable', async () => {
     let seen: Record<string, string> = {}
@@ -200,7 +201,7 @@ describe('the server merges only what the app declared', () => {
     await app.start()
     PORT = (app as unknown as { http: { port: number } }).http.port
 
-    const client = createJunctionClient({ url: `http://localhost:${PORT}` })
+    client = createJunctionClient({ url: `http://localhost:${PORT}` })
     client.setCallHeader('x-cart-token', 'tok-declared')
     client.setCallHeader('x-not-declared', 'tok-undeclared')
     // The one that matters. A frame naming Authorization must not become one:

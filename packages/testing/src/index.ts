@@ -279,11 +279,12 @@ export async function createTestEnv<TClient = RegisteredClient>(
       const t = base.phases(phaseOpts)
       return {
         ...t,
-        act: <T>(fn: (as: TClient) => T | Promise<T>) => {
-          // The act boundary IS the announcement window. Arrange writes through
-          // `asSystem()`, below the boundary, and announces nothing — but an
-          // arrange that goes through a service does, and that is not what the
-          // assertion is about.
+        act: async <T>(fn: (as: TClient) => T | Promise<T>) => {
+          // The act boundary IS the announcement window, and what arrange wrote
+          // is not what the assertion is about. Litestone tells the bus of a
+          // write one `setImmediate` later, so a clear made at once is followed
+          // by arrange's last write, counted as the act's.
+          await new Promise(resolve => { setImmediate(resolve) })
           announcements.length = 0
           return t.act(fn)
         },

@@ -141,7 +141,8 @@ describe('a burst big enough to drop frames still delivers every one', () => {
   const COUNT = 200
 
   let app: any
-  afterAll(async () => { await app?.stop() })
+  let client: ReturnType<typeof createJunctionClient> | undefined
+  afterAll(async () => { client?.disconnect(); await app?.stop() })
 
   test('200 × 200KB down one socket: all 200 arrive', async () => {
     app = createApp({
@@ -160,7 +161,7 @@ describe('a burst big enough to drop frames still delivers every one', () => {
     await app.start()
     PORT = (app as unknown as { http: { port: number } }).http.port
 
-    const client = createJunctionClient({ url: `http://localhost:${PORT}` })
+    client = createJunctionClient({ url: `http://localhost:${PORT}` })
     let received = 0
     client.on('event', () => { received++ })
     client.connect()

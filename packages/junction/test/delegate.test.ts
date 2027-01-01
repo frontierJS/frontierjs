@@ -375,7 +375,8 @@ describe('the trail, and what outlives the call', () => {
     expect(() => refuseDelegated({}, pair, 'mint a key')).toThrow(/Cannot mint a key as a bot acting for somebody/)
     expect(() => refuseDelegated({}, session('ada'), 'mint a key')).not.toThrow()
     const register = (delegate: string | null) => app.runAs('ada', { delegate }, () =>
-      app.webhooks.register('https://example.com/hook', ['tickets.created']))
+      // An address, since a name is looked up first and a host with no DNS answers that instead.
+      app.webhooks.register('https://1.1.1.1/hook', ['tickets.created']))
     await expect(register('boss')).rejects.toThrow(/register a webhook as a bot/)
   }))
 })
