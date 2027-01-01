@@ -1,4 +1,5 @@
-import { Stop, USES, command, lines, load, postText, resolve, shape } from '../../lib/chat.js'
+import { USES, load, postText, resolve, shape } from '../../lib/chat.js'
+import { Stop, command, lines } from '../../lib/command.js'
 
 export default command({
   description: 'Reads a conversation, oldest first. Marks nothing as read.',

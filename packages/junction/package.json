@@ -57,7 +57,7 @@
   "scripts": {
     "dev": "bun run --watch example/app.ts",
     "start": "NODE_ENV=production bun run example/app.ts",
-    "test": "node ../../scripts/tmp-run.mjs 'bun test test/ && bun differential/self-check.ts --anchors && bun differential/run.ts --seed 1 --cases 250 --shards 4 --cells 204 --brief && bun differential/run.ts --through frames --seed 1 --cases 250 --shards 4 --cells 64 --brief'",
+    "test": "node ../../scripts/tmp-run.mjs 'bun test test/ && bun differential/self-check.ts --anchors && bun differential/run.ts --seed 1 --cases 250 --shards 4 --cells 204 --brief && bun differential/run.ts --through frames --seed 1 --cases 250 --shards 4 --cells 64 --brief && bun differential/run.ts --through resource --seed 1 --cases 250 --shards 4 --cells 64 --brief'",
     "differential": "bun differential/run.ts",
     "differential:self-check": "bun differential/self-check.ts",
     "typecheck": "node ../../scripts/typecheck.mjs",

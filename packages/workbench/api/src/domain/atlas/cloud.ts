@@ -267,7 +267,7 @@ async function viewOf(r: Run, reports: string | null, io: CloudIo): Promise<RunV
     landed.set(key, result)
     return { ...wait, state: 'reported', result }
   } catch (err) {
-    return { ...wait, state: 'unreadable', why: (err as Error).message }
+    return { ...wait, state: r.closedAt ? 'closed' : 'unreadable', why: (err as Error).message }
   }
 }
 

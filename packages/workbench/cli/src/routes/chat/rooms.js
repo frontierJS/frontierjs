@@ -1,4 +1,5 @@
-import { USES, command, lines, load, table } from '../../lib/chat.js'
+import { USES, load } from '../../lib/chat.js'
+import { command, lines, table } from '../../lib/command.js'
 
 export default command({
   description: 'Rooms you are in: open, private, direct and group.',

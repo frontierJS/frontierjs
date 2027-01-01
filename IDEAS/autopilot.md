@@ -372,6 +372,10 @@ holds what was started, and an outcome is read off its branch, never stored.
 - [ ] 6.6 Brief 02 for stranger runs, a change to an app. Brief 01 has had its
       three blind runs.
 - [ ] 6.7 Fix a hunt's bugs from the screen, once 6.5 shows what a report holds.
+- [x] 6.8 The same from a shell: `workbench cloud status|start|close`, and the
+      `workbench` skill. Start and close print a plan until `--yes`, and Clerk
+      asks the owner first. Setup's tokens stay on the screen.
+      *Built 2026-12-31.*
 
 ## Open questions
 

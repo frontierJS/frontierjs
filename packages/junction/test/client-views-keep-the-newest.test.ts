@@ -233,6 +233,41 @@ describe('total and a row that is not on the page', () => {
   })
 })
 
+describe('a page that cannot say it is still the page', () => {
+  const page = async () => {
+    stub(() => list([{ id: 1, n: 1 }, { id: 2, n: 2 }], { limit: 2, total: 3 }))
+    const r = items()
+    await r.load({}, { limit: 2, orderBy: 'n' })
+    return r
+  }
+
+  // The row behind the page may sort ahead of it now, which only the server knows.
+  test('a patch that sorts a row to the end of a full page says one change is behind (FJS-5202)', async () => {
+    const r = await page()
+    r.service._receive('patched', { id: 1, n: 9 })
+    expect(ids(r)).toEqual([2, 1])
+    expect(r.stale.get()).toBe(1)
+  })
+
+  test('control: a patch that leaves the sort key alone, or moves a row off the edge, says nothing', async () => {
+    const r = await page()
+    r.service._receive('patched', { id: 2, n: 2, title: 'renamed' })
+    r.service._receive('patched', { id: 1, n: 0 })
+    expect(ids(r)).toEqual([1, 2])
+    expect(r.stale.get()).toBe(0)
+  })
+
+  // It may have sat ahead of this page, and then every row here shifted by one.
+  test('a later page counts a row it does not hold that a patch took out of the filter (FJS-5199)', async () => {
+    stub(() => list([{ id: 5, s: 'open' }], { limit: 1, offset: 1, total: 3 }))
+    const r = items({ match: (row: any, query: any) => row.s === query.s })
+    await r.load({ s: 'open' }, { limit: 1, offset: 1 })
+    r.service._receive('patched', { id: 9, s: 'done' })
+    expect(ids(r)).toEqual([5])
+    expect(r.stale.get()).toBe(1)
+  })
+})
+
 describe('a record view of a removed row', () => {
   const opened = async (remove: boolean, answer: Reply = { status: 404, body: { message: 'gone' } }) => {
     const calls = stub(url => url.startsWith('/items/1') ? answer : list([{ id: 1, v: 1 }]))
@@ -361,6 +396,9 @@ describe('pushes that arrive while a load is in flight', () => {
     await loading
     expect(ids(r)).toEqual([1])
     expect(r.total()).toBe(2)
+    // The answer may have been read before the row was written, and then the
+    // count is one short with nothing on the page to show it (FJS-5204).
+    expect(r.stale.get()).toBe(1)
   })
 
   test('a row patched out of the new filter leaves the answer', async () => {

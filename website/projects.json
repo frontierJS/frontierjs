@@ -197,7 +197,7 @@
       "closeness": 35,
       "inspiration": 25,
       "realm": "API + Data",
-      "relation": "Model to API automatically, with ACLs declared on the model. Same gate instinct.",
+      "relation": "Turns a model into an API, with the access rules on the model, as ours are.",
       "gap": "Drowned in decorators. Cautionary case for declaration ergonomics.",
       "stance": "warning",
       "fjsWay": "Same instinct, opposite ergonomics, and the reason declarations here are attributes rather than decorators. `@@gate(0.4.4.5)` on the model is one line you can read at a glance; the equivalent in decorator form is a paragraph of imports and generics wrapped around the thing it describes. Being declarative is not enough — the declaration has to stay smaller than what it replaces."
@@ -327,10 +327,10 @@
       "closeness": 30,
       "inspiration": 15,
       "realm": "All",
-      "relation": "TS schema to data plus auth plus API in one declaration. Same radiation.",
-      "gap": "Worse ergonomics, vendor-locked. Radiation without coherence.",
+      "relation": "One TypeScript schema produces the data, auth and API, as ours does.",
+      "gap": "Worse ergonomics, vendor-locked. The pieces it generates don't fit together.",
       "stance": "warning",
-      "fjsWay": "Proof that the radiation is not the hard part. One declaration producing data, auth and an API is achievable and has been achieved — and it still is not pleasant to use, because the pieces it produces do not share a vocabulary or a place to stand. Coherence is the product. It is also the argument for staying self-hostable: the same derivation with a vendor underneath it is a different deal entirely."
+      "fjsWay": "Proof that generating the pieces is not the hard part. One declaration producing data, auth and an API is achievable and has been achieved — and it still is not pleasant to use, because the pieces it produces do not share a vocabulary or a place to stand. Coherence is the product. It is also the argument for staying self-hostable: the same derivation with a vendor underneath it is a different deal entirely."
     },
     {
       "rank": 25,

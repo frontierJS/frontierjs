@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 // Plants defects in a temporary copy of Junction and says which ones the run
 // catches in a fixed number of cases, each through the layer it belongs to:
-// HTTP, or the frames every socket is sent. The package's own src/ is never
-// written.
+// HTTP, the frames every socket is sent, or the list a client holds. The
+// package's own src/ is never written.
 //
 //   bun differential/self-check.ts [--cases 300] [--seed 5000]
 //   bun differential/self-check.ts --only removed   the defects whose name holds the word
+//   bun differential/self-check.ts --layer resource   one layer's defects: http, frames or resource
 //   bun differential/self-check.ts --anchors   only that each defect still finds its line; `test` runs this
 //   bun differential/self-check.ts --exam <file.json>   grade a list written elsewhere, by number alone
 //
@@ -27,11 +28,12 @@ const seed  = Number(arg('seed', '5000'))
 const pkg   = path.resolve(import.meta.dir, '..')
 const cache = path.resolve(pkg, '../../.cache')
 
-// `through: 'frames'` is a defect of the frames layer, graded by `run.ts --through frames`.
-type Mutant = { name: string; file: string; breaks: string; find: string; replace: string; all?: boolean; weak?: boolean; through?: 'frames' }
+// `through` names the layer a defect belongs to, graded by `run.ts --through <layer>`.
+type Mutant = { name: string; file: string; breaks: string; find: string; replace: string; all?: boolean; weak?: boolean; through?: 'frames' | 'resource' }
 
 const ADAPTER  = 'src/core/litestone.ts'
 const CHANNELS = 'src/transport/channels.ts'
+const CLIENT   = 'src/client/index.ts'
 
 // `weak` marks a defect the run is not expected to catch, with the reason in
 // its `breaks`; a miss there is printed and does not fail the check.
@@ -195,6 +197,87 @@ const MUTANTS: Mutant[] = [
     find: "const detail = { model: e.model, operation: e.operation ?? past, count: e.count ?? null }", replace: "const detail = { model: e.model, operation: past, count: e.count ?? null }" },
   { name: 'hook-removal-never-sent', file: ADAPTER, through: 'frames', weak: true, breaks: 'a service announcing through announce() sends no removed to the reader an update took the row from; about one case in 800 is a hook service whose update takes a row from a listener, and test/realtime-grading.test.ts pins it',
     find: 'if (narrowed?.removalsOnly) whenAnnouncedTo(name, id, to => send(to as Target[]))', replace: '' },
+  { name: 'list-keeps-a-row-patched-out', through: 'resource', file: CLIENT, breaks: 'a row a patch takes out of a list\'s filter stays on the list',
+    find: '        drop(record, record?.[key])\n', replace: '' },
+  { name: 'list-keeps-a-removed-row', through: 'resource', file: CLIENT, breaks: 'a removed row stays on the list',
+    find: '        drop(record, record?.[key], true)\n', replace: '' },
+  { name: 'list-takes-a-row-past-page-one', through: 'resource', file: CLIENT, breaks: 'a list past its first page places a new row and does not count it',
+    find: '      if (offset > 0) { stale.bump(); return }', replace: '' },
+  { name: 'list-first-page-never-trims', through: 'resource', file: CLIENT, breaks: 'a row placed on a full first page pushes none off its end',
+    find: 'tether.place(record, key, cmp, limit ?? undefined)', replace: 'tether.place(record, key, cmp)' },
+  { name: 'list-unordered-grows', through: 'resource', file: CLIENT, breaks: 'a list with a limit and no order appends at its page size (FJS-766)',
+    find: 'if (limit !== null && tether.members().length >= limit) { stale.bump(); return }', replace: '' },
+  { name: 'list-gap-not-counted', through: 'resource', file: CLIENT, breaks: 'a row leaving a page with rows behind it is not counted on stale',
+    find: '      if (hasMore()) stale.bump()', replace: '' },
+  { name: 'list-ignores-changed', through: 'resource', file: CLIENT, breaks: 'a list told changed does not ask again',
+    find: "    offs.push(svc.on('changed', () => refetch()))", replace: '' },
+  { name: 'list-patch-on-the-page-dropped', through: 'resource', file: CLIENT, breaks: 'a patch to a row already on the page is not placed again, so it keeps its old place in the order',
+    find: '        if (!cmp) { tether.upsert(record, key); return }\n        tether.place(record, key, cmp)\n', replace: '        if (!cmp) return\n' },
+  { name: 'list-limit-off-the-params', through: 'resource', file: CLIENT, breaks: 'a list loaded with no limit trims nothing, where the server answered a page',
+    find: "limit  = typeof first.limit  === 'number' ? first.limit  : (params.limit ?? null)", replace: 'limit  = params.limit ?? null' },
+  { name: 'list-stale-survives-a-load', through: 'resource', file: CLIENT, breaks: 'a load leaves the stale count standing',
+    find: '        stale.reset()\n', replace: '' },
+  { name: 'list-removal-past-page-one-uncounted', through: 'resource', file: CLIENT, breaks: 'a list past its first page does not count a removed row it does not hold',
+    find: 'if (offset > 0) stale.bump()\n        return', replace: 'if (offset > 0 && !keyOnly) stale.bump()\n        return' },
+  { name: 'list-ignores-other-events', through: 'resource', file: CLIENT, breaks: 'a list applies created and patched alone, so an update through no service or a restore never reaches it',
+    find: "      if (method === 'changed') return\n      apply(raw)", replace: "      if (method === 'changed') return" },
+  { name: 'list-patched-out-past-page-one-uncounted', through: 'resource', file: CLIENT, breaks: 'a list past its first page does not count a row it does not hold that a patch took out of its filter (FJS-5199)',
+    find: 'if (offset > 0) stale.bump()\n        return', replace: 'if (offset > 0 && keyOnly) stale.bump()\n        return' },
+  { name: 'list-resorted-to-the-edge-silent', through: 'resource', file: CLIENT, breaks: 'a row a patch sorts to the edge of its page stays with nothing counted (FJS-5202)',
+    find: 'if (last || (offset > 0 && rows[0]?.[key] === record[key])) stale.bump()', replace: '' },
+  { name: 'list-crossed-create-silent', through: 'resource', file: CLIENT, breaks: 'a created row that crossed a reload past the window is taken as counted with nothing said (FJS-5204)',
+    find: 'if (guessed) stale.bump()', replace: '' },
+  { name: 'list-keeps-an-unjudged-row', through: 'resource', file: CLIENT, breaks: 'a row the matcher cannot judge is placed, where the list owes a reload',
+    find: '      if (answer !== true) { refetch(); return }', replace: '' },
+  // From the held-list layer's hidden exam, which is spent: 14 of 24 at its first sitting.
+  { name: "empty-later-page-accepts-rows", through: 'resource', file: "src/client/index.ts", breaks: "An empty page past the first takes in pushed rows that belong earlier in the list",
+    find: "if (offset > 0) { stale.bump(); return }\n\n      const cmp = orderOf()", replace: "if (offset > 0 && tether.members().length > 0) { stale.bump(); return }\n\n      const cmp = orderOf()" },
+  { name: "unordered-page-overfills", through: 'resource', file: "src/client/index.ts", breaks: "An unordered limited list grows one row past its page size",
+    find: "if (limit !== null && tether.members().length >= limit) { stale.bump(); return }", replace: "if (limit !== null && tether.members().length > limit) { stale.bump(); return }" },
+  { name: "end-growth-uses-load-time-flag", through: 'resource', file: "src/client/index.ts", weak: true, breaks: "An ordered window grows or trims according to whether it held the end at load time, not now; FJS-5196 is open on whether such a window grows at all, so the run takes either answer",
+    find: "if (limit !== null && atEnd) limit++", replace: "if (limit !== null && ended) limit++" },
+  { name: "holds-end-off-by-one", through: 'resource', file: "src/client/index.ts", weak: true, breaks: "A window holding the last row is not recognized as such and trims rows off; FJS-5196 is open on whether such a window grows at all, so the run takes either answer",
+    find: "total !== null ? total <= offset + tether.members().length : ended", replace: "total !== null ? total < offset + tether.members().length : ended" },
+  { name: "later-page-removal-not-stale", through: 'resource', file: "src/client/index.ts", breaks: "Removing a row from a later page never reports that a row should slide up",
+    find: "if (hasMore()) stale.bump()", replace: "if (hasMore() && offset === 0) stale.bump()" },
+  { name: "earlier-page-removal-silent", through: 'resource', file: "src/client/index.ts", breaks: "A row removed ahead of a later page is not counted as a gap",
+    find: "if (offset > 0) stale.bump()\n        return", replace: "if (offset > 0 && !keyOnly) stale.bump()\n        return" },
+  { name: "removed-id-stays-counted", through: 'resource', file: "src/client/index.ts", breaks: "A row removed then restored is not counted again, so the total runs low",
+    find: "      counted.delete(entryKey(id))\n      tether.remove(id, key)", replace: "      tether.remove(id, key)" },
+  { name: "counted-survives-reload", through: 'resource', file: "src/client/index.ts", breaks: "Ids counted before a reload are not counted when they re-enter later",
+    find: "        counted.clear()\n        for (const row of rows)", replace: "        for (const row of rows)" },
+  { name: "refetch-forgets-window-extent", through: 'resource', file: "src/client/index.ts", weak: true, breaks: "A refetch shrinks a window that had grown past its page size; only more() and the growth FJS-5196 is open on widen a window, and the run asks a grown list again itself",
+    find: "const extent = issuedQuery === lastQuery && issuedParams === lastParams ? tether.members().length : 0", replace: "const extent = issuedQuery === lastQuery && issuedParams === lastParams ? (limit ?? 0) && 0 : 0" },
+  { name: "refetch-drops-offset", through: 'resource', file: "src/client/index.ts", breaks: "A later page re-asked after a bulk write comes back as the first page",
+    find: "void answer(issuedQuery ?? {}, issuedParams, extent).catch(() => {})", replace: "void answer(issuedQuery ?? {}, { orderBy: issuedParams.orderBy, limit: issuedParams.limit }, extent).catch(() => {})" },
+  { name: "changed-ignored-past-first-page", through: 'resource', file: "src/client/index.ts", breaks: "A later page ignores bulk writes",
+    find: "offs.push(svc.on('changed', () => refetch()))", replace: "offs.push(svc.on('changed', () => { if (offset === 0) refetch() }))" },
+  { name: "refetch-gate-held-through-read", through: 'resource', file: "src/client/index.ts", breaks: "A change announced while a refetch is in flight triggers no further read",
+    find: "        refetchQueued = false\n        if (disposed) return\n        const extent = issuedQuery === lastQuery && issuedParams === lastParams ? tether.members().length : 0\n        void answer(issuedQuery ?? {}, issuedParams, extent).catch(() => {})", replace: "        if (disposed) return\n        const extent = issuedQuery === lastQuery && issuedParams === lastParams ? tether.members().length : 0\n        void answer(issuedQuery ?? {}, issuedParams, extent).catch(() => {}).finally(() => { refetchQueued = false })" },
+  { name: "later-page-patch-keeps-position", through: 'resource', file: "src/client/index.ts", breaks: "A patch that moves the sort key on a later page leaves the row where it was",
+    find: "        tether.place(record, key, cmp)\n        // A row whose sort key moved", replace: "        if (offset === 0) tether.place(record, key, cmp)\n        // A row whose sort key moved" },
+  { name: "custom-event-only-updates-held", through: 'resource', file: "src/client/index.ts", breaks: "A row brought in by a custom-named event never appears",
+    find: "      if (method === 'changed') return\n      apply(raw)", replace: "      if (method === 'changed') return\n      if (tether.members().some((r) => r[key] === unwrap(raw)?.[key])) apply(raw)" },
+  { name: "place-trim-off-by-one", through: 'resource', file: "src/client/index.ts", breaks: "A full ordered page keeps one row too many after an insert",
+    find: "this._replace(max !== undefined && rest.length > max ? rest.slice(0, max) : rest)", replace: "this._replace(max !== undefined && rest.length > max + 1 ? rest.slice(0, max) : rest)" },
+  { name: "upsert-drops-neighbor", through: 'resource', file: "src/client/index.ts", breaks: "Patching a row in an unordered list makes the row after it vanish",
+    find: ": [...rows.slice(0, idx), record, ...rows.slice(idx + 1)]", replace: ": [...rows.slice(0, idx), record, ...rows.slice(idx + 2)]" },
+  { name: "later-page-total-not-grown", through: 'resource', file: "src/client/index.ts", breaks: "A later page undercounts the total and later misses a gap",
+    find: "if (total !== null && !had && !guessed) total++", replace: "if (total !== null && !had && !guessed && offset === 0) total++" },
+  { name: "stale-reset-only-decrements", through: 'resource', file: "src/client/index.ts", breaks: "The stale counter stays above zero after a fresh load",
+    find: "    if (this._n === 0) return\n    this._n = 0", replace: "    if (this._n === 0) return\n    this._n = this._n - 1" },
+  { name: "no-removal-frame-for-covered-write", through: 'resource', file: "src/transport/channels.ts", breaks: "A reader who loses a row through a service write is never told",
+    find: "if (had) out.push({ conns, frame: removal })", replace: "if (had && !removalsOnly) out.push({ conns, frame: removal })" },
+  { name: "count-frame-gate-strict", through: 'resource', file: "src/transport/channels.ts", breaks: "A reader exactly at the gate level misses bulk-write announcements",
+    find: ">= (readLevel as number))) continue", replace: "> (readLevel as number))) continue" },
+  { name: "frame-omits-restored-columns", through: 'resource', file: "src/transport/channels.ts", breaks: "A pushed row lacks a column the reader may see but the writer could not",
+    find: "if (Object.hasOwn(given, k) || (!src.stated && stored.restored.has(k))) out[k] = v", replace: "if (Object.hasOwn(given, k)) out[k] = v" },
+  { name: "cohort-ignores-identity", through: 'resource', file: "src/transport/channels.ts", weak: true, breaks: "Different users with the same standing share one verdict and frame; no two generated principals differ by id alone",
+    find: "const k   = stableKey(user)", replace: "const k   = stableKey({ ...(user as Record<string, unknown>), id: undefined, userId: undefined, sessionId: undefined, email: undefined, name: undefined })" },
+  { name: "bulk-remove-unannounced", through: 'resource', file: "src/core/litestone.ts", breaks: "A bulk removal made directly on the database reaches no list",
+    find: "        sendToChannel(name, 'changed', detail, 'gate', e.tenants ?? null)\n        continue\n      }\n\n      announce(true)", replace: "        if (past !== 'removed') sendToChannel(name, 'changed', detail, 'gate', e.tenants ?? null)\n        continue\n      }\n\n      announce(true)" },
+  { name: "dependent-regrade-ignores-read-columns", through: 'resource', file: "src/core/litestone.ts", weak: true, breaks: "A change to a parent column the child read rule uses does not re-read child lists; a single-row parent update that moves a held child list and sends its reader no other frame is about one case in five hundred, which three in 1,500 found and 300 do not",
+    find: "return columnsUnmoved(tenant ? [...read, tenant] : read, e.before, e.result)", replace: "return columnsUnmoved(tenant ? [tenant] : [], e.before, e.result)" },
 ]
 
 const say = (text: string) => process.stdout.write(`${text}\n`)
@@ -209,6 +292,10 @@ if (exam) {
 // `--only <text>` grades the defects whose name holds the text, while one is being worked on.
 const only = arg('only', '')
 if (only) { const kept = MUTANTS.filter(m => m.name.includes(only)); MUTANTS.length = 0; MUTANTS.push(...kept) }
+
+// `--layer <http|frames|resource>` grades one layer's defects.
+const layer = arg('layer', '')
+if (layer) { const kept = MUTANTS.filter(m => (m.through ?? 'http') === layer); MUTANTS.length = 0; MUTANTS.push(...kept) }
 
 // A defect whose line has moved is not planted, and a control that plants
 // nothing passes for one the run missed.

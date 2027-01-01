@@ -976,7 +976,7 @@ try {
   const bearer = { authorization: `Bearer ${cliKey.token}` }
   const mcpListed = await rpc(bearer)
   const mcpNames = JSON.parse(mcpListed.text.startsWith('{') ? mcpListed.text : mcpListed.text.split('data: ')[1]).result?.tools.map((t: any) => t.name).sort()
-  check(JSON.stringify(mcpNames) === JSON.stringify(['channelMembers_find', 'channels_find', 'chat_openDirect', 'chat_permalink', 'chat_post', 'chat_search', 'chat_status', 'posts_find', 'profiles_find']), '/mcp offers the chat tools and nothing else', mcpNames)
+  check(JSON.stringify(mcpNames) === JSON.stringify(['atlas_closeCloud', 'atlas_cloud', 'atlas_startCloud', 'channelMembers_find', 'channels_find', 'chat_openDirect', 'chat_permalink', 'chat_post', 'chat_search', 'chat_status', 'posts_find', 'profiles_find']), '/mcp offers the chat and cloud-run tools and nothing else', mcpNames)
   const mcpNobody = await rpc({})
   const mcpForeign = await rpc({ ...bearer, origin: 'https://evil.test' })
   const mcpRebound = await rpc({ ...bearer, host: 'evil.test' })

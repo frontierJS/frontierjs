@@ -33,6 +33,7 @@ export function makeIntrospection(ctx?: any, { schemaFilePath, asSystem, readFor
     $readReach: (accessor: any) => any[];
     $readColumns: (accessor: any) => {};
     $removalMovesRead: (accessor: any) => boolean;
+    $listed: (accessor: any, row: any) => boolean | null;
     $fromReach: (accessor: any) => any[];
     $fromColumns: (accessor: any) => {};
     $levelOfAs: (ownCtx: any) => (/** @type {any} */ accessor: any, ...principal: any[]) => any;

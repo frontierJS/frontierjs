@@ -12,9 +12,12 @@
   // Everything is read when it opens and again while a build or a release is on
   // its way. What a person may do is the server's: one with `edit` is shown no
   // Publish button, and one who is refused on a stale page is told in words.
+  // Scheduling shows only where the server says `canSchedule`, and New post only
+  // where it says where a post goes.
   import { getClient, session } from '@frontierjs/sierra/resource'
   import { dt, ago, at } from '@frontierjs/mesa/browser'
-  import { assertTeam, changedWords, isLiveUnchanged, isOnItsWay, plain, previewPill, publisher, stoppedWords } from './words.js'
+  import { assertTeam, changedWords, isLiveUnchanged, isOnItsWay, plain, previewPill, publisher, stoppedWords,
+    boxesFor, chosenInstant, confirmation, isGoingNow, nextTime, postAddress, scheduleOf, schedulesIn, scheduleView, upcoming, whenWords } from './words.js'
 
   import Alert    from '@frontierjs/ui/components/feedback/Alert.mesa'
   import Button   from '@frontierjs/ui/components/forms/Button.mesa'
@@ -51,16 +54,41 @@
   let naming     = false         // the name box is showing although a draft exists
   let confirming = null          // the draft the person is about to publish
   let confirmOpen = false
+  let canSchedule = false
+  let schedules   = []          // empty where the app does not schedule
+  let newPost     = null        // { folder, under }, or null where the site takes no posts
+  let scheduling  = null        // { draft, timeZone, changing } while the time is being chosen
+  let scheduleOpen  = false
+  let chosenDate    = ''
+  let chosenTime    = ''
+  let scheduleError = ''
+  let postOpen      = false
+  let postTitle     = ''
+  let postError     = ''
   var toldHeads  = new Set()     // the draft versions already said to be ready, in this view
 
   $: canPublish = info?.role === 'publish'
   $: latest     = openDrafts[0] ?? null
   $: running    = isOnItsWay(published)
+  const coming  = upcoming(schedules)
+  const picked  = scheduling ? chosenInstant(chosenDate, chosenTime, scheduling.timeZone) : null
+  const address = postAddress(newPost?.under, postTitle)
 
   // Not reactive: a loop reads it to know the page has gone.
   var alive    = true
   var watching = false
   $.onDestroy(() => { alive = false })
+
+  // A page left open asks once when the next schedule comes up, and `watch`
+  // follows it from there. A wait too long for one timer is taken a day at a
+  // time, each one a new `leg`.
+  let nextAt = null
+  let leg    = 0
+  $.after(() => Math.min(nextAt - Date.now() + 2000, 86_400_000), async () => {
+    if (Date.now() < nextAt) { leg++; return }
+    try { await refresh() } catch (e) { /* the page keeps what it had */ }
+    if (alive) watch()
+  }, { key: nextAt + ':' + leg, when: nextAt !== null })
 
   function defaultName() {
     return 'Changes, ' + dt.format(new Date(), 'D MMMM')
@@ -74,6 +102,10 @@
     openDrafts = answer.drafts
     published  = answer.published
     hasRelease = answer.hasRelease
+    canSchedule = !!answer.canSchedule
+    schedules   = schedulesIn(answer)
+    newPost     = answer.newPost ?? null
+    nextAt      = nextTime(schedules, Date.now())
   }
 
   async function loadHistory() {
@@ -96,12 +128,14 @@
     watching = true
     try {
       for (let i = 0; i < 450 && alive; i++) {
-        if (!openDrafts.some((d) => isOnItsWay(d.preview)) && !running) return
+        if (!openDrafts.some((d) => isOnItsWay(d.preview)) && !running && !schedules.some((s) => isGoingNow(s, Date.now()))) return
         await $.sleep(2000)
         if (!alive) return
-        const was = running
+        const was  = running
+        const last = published?.id
         try { await refresh() } catch (e) { /* a lost answer is asked for again */ }
-        if (was && !running) released()
+        // A scheduled publish can start and end between two looks.
+        if (!running && (was || published?.id !== last)) released()
       }
     } finally {
       watching = false
@@ -161,9 +195,94 @@
     confirmOpen = false
     if (!d) return
     await attempt('publish', async () => {
-      await start('publish', { draft: d.name })
+      await start('publish', { draft: d.name, timeZone: dt.timeZone })
       notice = 'Publishing “' + d.name + '”. This takes a few minutes.'
     })
+  }
+
+  // `changing` is the draft's waiting schedule, whose time and zone the boxes
+  // start from. The head sent is the one on screen when this opened.
+  function askWhen(d, schedule = null) {
+    const changing = schedule?.state === 'waiting'
+    const timeZone = schedule?.timeZone ?? dt.timeZone
+    const boxes    = changing ? boxesFor(schedule.publishAt, timeZone) : { date: '', time: '' }
+    scheduling    = { draft: d, timeZone, changing }
+    chosenDate    = boxes.date
+    chosenTime    = boxes.time
+    scheduleError = ''
+    scheduleOpen  = true
+  }
+
+  function scheduled(draft, publishAt, timeZone) {
+    notice = '“' + draft + '” goes live ' + whenWords(publishAt, timeZone) + '.'
+  }
+
+  // A draft that changed since it was shown closes the form, to be looked at
+  // again. Any other refusal is said in the form, which stays.
+  async function sendSchedule() {
+    const to = scheduling
+    if (!to || !picked?.publishAt || busy) return
+    const { publishAt } = picked
+    busy = 'schedule'; error = ''; notice = ''; scheduleError = ''
+    try {
+      await start('schedule', { draft: to.draft.name, head: to.draft.head, publishAt, timeZone: to.timeZone })
+      scheduleOpen = false
+      scheduled(to.draft.name, publishAt, to.timeZone)
+    } catch (e) {
+      const words = said(e, 'That did not work. Try again, or ask ' + team + ' to help.')
+      if (e?.status === 409) {
+        scheduleOpen = false
+        error = words
+        try { await refresh() } catch (err) { /* the refusal is what is said */ }
+        watch()
+      } else {
+        scheduleError = words
+      }
+    } finally {
+      busy = ''
+    }
+  }
+
+  // A refusal usually means the page is behind, so it reads again.
+  async function orReread(fn) {
+    try {
+      await fn()
+    } catch (e) {
+      try { await refresh() } catch (err) { /* the refusal is what is said */ }
+      watch()
+      throw e
+    }
+  }
+
+  const confirmSchedule = (d, s) => attempt('confirm:' + d.name, () => orReread(async () => {
+    await start('schedule', confirmation(s, d))
+    scheduled(d.name, s.publishAt, s.timeZone)
+  }))
+
+  const unschedule = (d) => attempt('unschedule:' + d.name, () => orReread(async () => {
+    await start('unschedule', { draft: d.name })
+    notice = '“' + d.name + '” is no longer scheduled. It has not gone live.'
+  }))
+
+  function askForPost() {
+    postTitle = ''
+    postError = ''
+    postOpen  = true
+  }
+
+  async function startPost() {
+    const title = postTitle.trim()
+    if (!title || busy) return
+    busy = 'post'; error = ''; notice = ''; postError = ''
+    try {
+      const made = await start('post', { title, timeZone: dt.timeZone })
+      postOpen = false
+      notice = '“' + title + '” has been started' + (made.address ? ' at ' + made.address : '') + '. Press “Edit my site” to write it once its preview is ready.'
+    } catch (e) {
+      postError = said(e, 'That did not work. Try again, or ask ' + team + ' to help.')
+    } finally {
+      busy = ''
+    }
   }
 
   // The server tells people once per version of a draft, so a second press on
@@ -183,6 +302,20 @@
 
   load()
 </script>
+
+{#snippet previewWarning(d)}
+  {#if !d.preview?.url}
+    <p class="text-muted">Its preview has not been built, so you have not seen how it looks.</p>
+  {:else if d.preview.built !== d.head}
+    <p class="text-muted">Its preview does not show your latest changes yet. Wait for it to finish if you want to look first.</p>
+  {/if}
+{/snippet}
+
+{#snippet newPostButton()}
+  {#if newPost}
+    <Button treatment="outlined" data-new-post onclick={askForPost}>New post</Button>
+  {/if}
+{/snippet}
 
 <div class="stack gap-md">
   {#if !loaded}
@@ -227,18 +360,20 @@
             <div class="cluster">
               <Button href={latest.preview.url} data-edit-site>Edit my site</Button>
               <span class="text-muted">in “{latest.name}”</span>
+              {@render newPostButton()}
             </div>
             {#if isOnItsWay(latest.preview)}
               <p class="text-muted" data-preview-wait>The preview is being updated. It is ready to edit while it does.</p>
             {/if}
           {:else if latest.preview?.state === 'failed'}
             <p class="text-muted" data-preview-wait>The preview of “{latest.name}” could not be built, so there is nothing to edit yet. Use “Try again” below.</p>
-            <div class="cluster"><Button disabled data-edit-site>Edit my site</Button></div>
+            <div class="cluster"><Button disabled data-edit-site>Edit my site</Button>{@render newPostButton()}</div>
           {:else}
             <p class="text-muted" data-preview-wait>Getting your preview ready. This can take a few minutes, and this page updates by itself.</p>
             <div class="cluster">
               <Button disabled data-edit-site>Edit my site</Button>
               <Spinner label="Getting your preview ready" />
+              {@render newPostButton()}
             </div>
           {/if}
         {/if}
@@ -251,7 +386,7 @@
             <Input name="draftName" label="Name of these changes" value={newName} oninput={(e) => newName = e.target.value} />
             <div class="cluster">
               <Button type="submit" data-start-draft loading={busy === 'open'} disabled={!newName.trim()}>{latest ? 'Start new changes' : 'Edit my site'}</Button>
-              {#if latest}<Button treatment="ghost" onclick={() => naming = false}>Cancel</Button>{/if}
+              {#if latest}<Button treatment="ghost" onclick={() => naming = false}>Cancel</Button>{:else}{@render newPostButton()}{/if}
             </div>
           </form>
         {:else}
@@ -270,6 +405,8 @@
         {/if}
         {#each openDrafts as d (d.name)}
           {@const state = previewPill(d.preview)}
+          {@const s = scheduleOf(schedules, d.name)}
+          {@const view = s ? scheduleView(s, { me: session.user, canPublish, technical, team }) : null}
           <div class="stack gap-xs" data-draft={d.name} data-preview-state={d.preview?.state ?? 'none'}>
             <div class="cluster">
               <strong>{d.name}</strong>
@@ -289,12 +426,40 @@
                 {#if plain(d.preview.error, '', technical)}<p class="text-muted">{d.preview.error}</p>{/if}
               </div>
             {/if}
+            {#if view}
+              <div class="stack gap-xs" data-scheduled={d.name} data-schedule-state={view.kind}>
+                <div class="cluster">
+                  <Pill tone={view.pill[0]}>{view.pill[1]}</Pill>
+                  <span>{view.line}</span>
+                </div>
+                {#if view.reason}<p data-schedule-reason>{view.reason}</p>{/if}
+                {#if view.warning}
+                  <Alert tone="warning" data-schedule-changed>{view.warning}</Alert>
+                {/if}
+                {#if view.confirm || view.change || view.cancel}
+                  <div class="cluster">
+                    {#if view.confirm}
+                      <Button size="sm" data-schedule-confirm={d.name} loading={busy === 'confirm:' + d.name} onclick={() => confirmSchedule(d, s)}>Confirm</Button>
+                    {/if}
+                    {#if view.change}
+                      <Button size="sm" treatment="outlined" data-schedule={d.name} onclick={() => askWhen(d, s)}>Change time</Button>
+                    {/if}
+                    {#if view.cancel}
+                      <Button size="sm" treatment="ghost" data-unschedule={d.name} loading={busy === 'unschedule:' + d.name} onclick={() => unschedule(d)}>Cancel</Button>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/if}
             <div class="cluster">
               {#if d.preview?.state === 'failed' || !d.preview}
                 <Button size="sm" treatment="outlined" data-retry={d.name} loading={busy === 'preview:' + d.name} onclick={() => tryAgain(d)}>{d.preview ? 'Try again' : 'Build the preview'}</Button>
               {/if}
               {#if canPublish}
                 <Button size="sm" data-publish={d.name} disabled={running || busy === 'publish' || hasRelease === false} onclick={() => askToPublish(d)}>Publish</Button>
+                {#if canSchedule && (!view || view.again)}
+                  <Button size="sm" treatment="outlined" data-schedule={d.name} disabled={hasRelease === false} onclick={() => askWhen(d, s)}>{view ? 'Schedule again' : 'Schedule'}</Button>
+                {/if}
               {/if}
             </div>
           </div>
@@ -314,6 +479,23 @@
         {/if}
       </div>
     </Card>
+
+    {#if coming.length}
+      <Card data-upcoming>
+        <div class="stack gap-sm">
+          <h2 class="text-lg">Upcoming</h2>
+          <ul class="stack gap-xs">
+            {#each coming as s (s.id)}
+              {@const view = scheduleView(s, { me: session.user, canPublish, technical, team })}
+              <li>
+                <strong>{s.draft}</strong>
+                <span class="text-muted"> · {view.line}{view.warning ? ' · waiting to be confirmed' : ''}</span>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      </Card>
+    {/if}
 
     <Card data-live>
       <div class="stack gap-sm">
@@ -398,18 +580,58 @@
 
     <Modal bind:open={confirmOpen} title="Put these changes on your live website?" size="sm">
       {#if confirming}
+        {@const s = scheduleOf(schedules, confirming.name)}
         <div class="stack gap-sm" data-confirm-publish>
           <p>“{confirming.name}”, last changed {confirming.author ? 'by ' + confirming.author + ' ' : ''}{ago(confirming.at)}, goes live on <strong>{info.name}</strong>. Everyone who visits your website will see it.</p>
-          {#if !confirming.preview?.url}
-            <p class="text-muted">Its preview has not been built, so you have not seen how it looks.</p>
-          {:else if confirming.preview.built !== confirming.head}
-            <p class="text-muted">Its preview does not show your latest changes yet. Wait for it to finish if you want to look first.</p>
+          {#if s && (s.state === 'waiting' || s.state === 'missed') && !s.release}
+            <p data-publish-instead>It is scheduled for {whenWords(s.publishAt, s.timeZone)}. Publishing puts it live now instead.</p>
           {/if}
+          {@render previewWarning(confirming)}
         </div>
       {/if}
       {#snippet footer()}
         <Button data-confirm-publish-yes onclick={publish}>Publish now</Button>
         <Button treatment="ghost" onclick={() => confirmOpen = false}>Not yet</Button>
+      {/snippet}
+    </Modal>
+
+    <Modal bind:open={scheduleOpen} title={scheduling?.changing ? 'Change when this goes live' : 'Schedule these changes'} size="sm">
+      {#if scheduling}
+        <form class="stack gap-sm" onsubmit|preventDefault={sendSchedule} data-schedule-form>
+          <p>“{scheduling.draft.name}” goes live on <strong>{info.name}</strong> at the time you choose.</p>
+          <Input type="date" name="scheduleDate" label="Date" value={chosenDate} oninput={(e) => chosenDate = e.target.value} />
+          <Input type="time" name="scheduleTime" label="Time" value={chosenTime} oninput={(e) => chosenTime = e.target.value} />
+          <p class="text-muted" data-schedule-zone>Time zone: {scheduling.timeZone}</p>
+          {@render previewWarning(scheduling.draft)}
+          {#if picked?.refused}
+            <Alert tone="warning" data-schedule-refused>{picked.refused}</Alert>
+          {/if}
+          {#if scheduleError}
+            <Alert tone="danger" data-schedule-error>{scheduleError}</Alert>
+          {/if}
+        </form>
+      {/if}
+      {#snippet footer()}
+        <Button data-schedule-yes disabled={!picked?.publishAt} loading={busy === 'schedule'} onclick={sendSchedule}>Schedule</Button>
+        <Button treatment="ghost" onclick={() => scheduleOpen = false}>Not yet</Button>
+      {/snippet}
+    </Modal>
+
+    <Modal bind:open={postOpen} title="New post" size="sm">
+      {#if newPost}
+        <form class="stack gap-sm" onsubmit|preventDefault={startPost} data-new-post-form>
+          <Input name="postTitle" label="Title" value={postTitle} oninput={(e) => postTitle = e.target.value} />
+          {#if address}
+            <p class="text-muted" data-new-post-address>Its address will be {address}</p>
+          {/if}
+          {#if postError}
+            <Alert tone="danger" data-new-post-error>{postError}</Alert>
+          {/if}
+        </form>
+      {/if}
+      {#snippet footer()}
+        <Button data-new-post-yes disabled={!postTitle.trim()} loading={busy === 'post'} onclick={startPost}>Start the post</Button>
+        <Button treatment="ghost" onclick={() => postOpen = false}>Cancel</Button>
       {/snippet}
     </Modal>
   {:else}

@@ -10401,6 +10401,12 @@ tests in `test/migrations-fixes.test.ts`.
 
 ## API design (Junction)
 
+### <a id="fjs-d2674"></a>2027-01-01 · `FJS-D2674` — Is a write to a soft-deleted or template row told as a row, or as a count every list re-reads on — The server decides: where the fan-out already asks Litestone whether a row is in its window (`$inWindow`), it asks whether a plain find lists the stored row, and a write to one it does not is sent as the count-only `changed` a bulk write sends, graded by the gate. Every client is fixed with no schema. A record view or a trash screen re-reads where it patched in place, and a reader the row policy refuses learns a write happened, as with a bulk write today.
+
+Asked in [`IDEAS/owed-rulings.md`](IDEAS/owed-rulings.md) § Open questions. **B** was picked over **A** (The matcher learns the predicate: litestone emits `x-soft-delete` beside `x-templates`, toolbelt's `matchesQuery` takes the two columns, Sierra passes them, and such a row is judged out of a list that asked for neither. Frames are unchanged. A bare Junction client with its own `match`, and any app whose committed schema JSON is stale, keeps the defect).
+
+The paper's recommendation, taken as written: the Data boundary already hides the row and is the one place that knows why; A restates `@@softDelete` in the JSON Schema and again in every matcher, and fails silent in the client that missed it, where B fails as one extra re-read.
+
 ### <a id="fjs-d2671"></a>2026-12-31 · `FJS-D2671` — A webhook's owner turns it off and on with one switch, and turning it back on stops its earlier failures counting.
 
 Asked finishing the second junction bug hunt ([`FJS-5170`](ISSUES.md#fjs-5170), claim `G169`). Three dead deliveries switched a registration off, and only `store.setActive` could undo it. The switch is `app.webhooks.setActive(id, active)` and `PATCH /webhooks/{id}` taking `{ active }`, limited as every management route is ([`FJS-D2663`](#fjs-d2663)). GitHub's update call takes `active`, and Stripe's takes `disabled`. Lost: GitLab's way, where a passing test request turns it on, since an owner could not pause one; and Shopify's, registering again, which changes the secret.

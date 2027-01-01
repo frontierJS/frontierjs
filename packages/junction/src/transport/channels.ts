@@ -534,6 +534,18 @@ function warnUndecidable(label: string, accessor: string, event: string): void {
   )
 }
 
+// Whether a find that states no lifecycle flag leaves this row out, asked of
+// the stored row where the payload does not say. A row nothing can answer for
+// is sent as it was.
+async function plainFindOmits(db: unknown, accessor: string, payload: Record<string, unknown>): Promise<boolean> {
+  const c = db as { $listed?: (a: string, row: unknown) => boolean | null }
+  if (!('$listed' in c) || typeof c.$listed !== 'function') return false
+  const said = c.$listed(accessor, payload)
+  if (said !== null) return !said
+  const stored = await storedForGrading(db, accessor, payload)
+  return !!stored && stored !== UNDECIDABLE && c.$listed(accessor, stored.row) === false
+}
+
 function removalMovesRead(db: unknown, accessor: string): boolean {
   const c = db as { $removalMovesRead?: (a: string) => boolean }
   return '$removalMovesRead' in c && typeof c.$removalMovesRead === 'function' && c.$removalMovesRead(accessor)
@@ -694,7 +706,7 @@ export async function gradeRecipients(
 ): Promise<Cohort[] | null> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
 
-  const db = src.db as { $readAs?: Function; $readGrading?: Function; $inWindow?: Function } | undefined
+  const db = src.db as { $readAs?: Function; $readGrading?: Function; $inWindow?: Function; $listed?: Function } | undefined
   // No Data boundary here — an app broadcasting from a raw route, or a test
   // harness. Nothing to grade against, so nothing is claimed.
   //
@@ -729,7 +741,19 @@ export async function gradeRecipients(
   if (mode === 'row' && !removalsOnly && !isRemovalEvent(event) && '$inWindow' in db &&
       typeof db.$inWindow === 'function' && !db.$inWindow(accessor, payload)) return []
 
-  if (mode === 'row' && db.$readGrading(accessor) === 'open') return removalsOnly ? [] : null
+  // ── a row no plain find lists ────────────────────────────────────────────
+  //
+  // A row frame says *here is a row of your list*, and a list holds no schema:
+  // a write to a soft-deleted row or to a template, told as a row, was placed
+  // on every live list whose filter it met, with nothing behind (`FJS-5195`).
+  // The stored row is asked where the payload does not carry the column, and
+  // such a write goes out below as the count a bulk write sends, so every
+  // holder asks again (`FJS-D2674`). Asked before `$readGrading` for the
+  // window's reason: an open model never reaches a grade.
+  const unlisted = mode === 'row' && !removalsOnly && !isRemovalEvent(event) &&
+    await plainFindOmits(db, accessor, payload as Record<string, unknown>)
+
+  if (mode === 'row' && !unlisted && db.$readGrading(accessor) === 'open') return removalsOnly ? [] : null
 
   const readLevel = mode === 'gate' ? readGateLevel(db, accessor) : null
   if (mode === 'gate' && (readLevel == null || readLevel <= 0)) return null
@@ -886,17 +910,18 @@ export async function gradeRecipients(
   // What goes out is the payload's own keys, plus a column withheld from the
   // writer that this recipient's own field policy admits.
   const given  = payload as Record<string, unknown>
-  const toldAsCount = async (): Promise<Cohort[]> => {
+  const toldAsCount = async (operation: 'remove' | 'update' = 'remove'): Promise<Cohort[]> => {
     const tenants = tenantsOfGone(db, accessor, given, !!claimsFor)
     if (!tenants) {
-      if (live > 0 && src.label) warnUndecidable(src.label, accessor, event)
+      if (live > 0 && src.label && operation === 'remove') warnUndecidable(src.label, accessor, event)
       return []
     }
     const changed = `${event.slice(0, event.lastIndexOf(' ') + 1)}changed`
-    const detail  = { model: accessor.charAt(0).toUpperCase() + accessor.slice(1), operation: 'remove', count: 1 }
+    const detail  = { model: accessor.charAt(0).toUpperCase() + accessor.slice(1), operation, count: 1 }
     const cohorts = await gradeRecipients(targets, changed, detail, { ...src, tenants }, 'gate', claimsFor, channelsOf, resolverFor)
     return cohorts ?? [{ conns: [...seen.keys()], frame: encodeEventFrame(changed, detail) }]
   }
+  if (unlisted) return toldAsCount('update')
   // A removal that took the children the read rule counts is asked of a row
   // with none: `some()` turns false and `every()` true, and a socket the row
   // never admitted is told its key (`FJS-5154`). Told as the same count.

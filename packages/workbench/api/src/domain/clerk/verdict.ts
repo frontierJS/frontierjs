@@ -86,13 +86,13 @@ const PAIRS: Record<'tpm' | 'bcamp' | 'workbench', Set<string>> = {
     'fleet health', 'apps list', 'apps show', 'apps logs',
     'deployments recent', 'variables list', 'servers status',
   ]),
-  workbench: new Set(['chat people', 'chat rooms', 'chat read', 'chat search']),
+  workbench: new Set(['chat people', 'chat rooms', 'chat read', 'chat search', 'cloud status']),
 }
 
 /** These print a plan and change nothing until `--yes`. */
 const PLANS: Partial<Record<Program, Set<string>>> = {
   bcamp:     new Set(['apps deploy', 'apps rollback', 'variables set']),
-  workbench: new Set(['chat send']),
+  workbench: new Set(['chat send', 'cloud start', 'cloud close']),
 }
 
 /** `apiKeys` and `hub` hold keys; the rest are the client's own sign-in commands, not services. */

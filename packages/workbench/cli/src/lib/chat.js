@@ -1,46 +1,12 @@
-// cli/src/lib/chat.js -- what the chat commands share: the answer envelope, the
-// caller's rooms and people, and reading `<to>`.
+// cli/src/lib/chat.js -- what the chat commands share: the caller's rooms and
+// people, and reading `<to>`.
 
-import { defineCommand } from '@frontierjs/mcp/client'
+import { Stop, lines } from './command.js'
 
 const PAGE = 100
 const ID = /^[a-z0-9]{26}$/
 
-/** A refusal of the command's own, printed the way one from the app is. */
-export class Stop extends Error {
-  constructor(message, extra = {}) {
-    super(message)
-    this.extra = extra
-  }
-}
-
-export function command(def) {
-  return defineCommand({
-    ...def,
-    async run(ctx) {
-      try {
-        const { data, text } = await def.run(ctx)
-        ctx.out(ctx.json ? JSON.stringify({ ok: true, data, target: ctx.target }) : text)
-        return 0
-      } catch (err) {
-        if (!(err instanceof Stop)) throw err
-        if (ctx.json) ctx.out(JSON.stringify({ ok: false, error: { message: err.message, ...err.extra }, target: ctx.target }))
-        else ctx.err(err.message)
-        return 1
-      }
-    },
-  })
-}
-
 export const USES = ['chat_status', 'profiles_find', 'channels_find', 'channelMembers_find']
-
-export const lines = (...parts) => parts.flat(9).filter(p => p != null && p !== false).join('\n')
-
-export function table(rows) {
-  const widths = []
-  for (const r of rows) r.forEach((cell, i) => { widths[i] = Math.max(widths[i] ?? 0, String(cell).length) })
-  return rows.map(r => r.map((cell, i) => String(cell).padEnd(widths[i])).join('  ').trimEnd())
-}
 
 /** Every row of a list. A short read is refused, since one page reads as the whole. */
 export async function all(call, tool, query = {}) {

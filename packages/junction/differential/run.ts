@@ -19,6 +19,7 @@ import { main, flag, direct, tablesOf, compareOutcome, stable } from '../../lite
 import { BASE, KNOWN, Skip } from '../../litestone/differential/model.mjs'
 import { schemaText, opText, MODELS, PEOPLE, WRITES } from '../../litestone/differential/gen.mjs'
 import { MARK, MARK_SERVICE, openSockets, joinAs, type Listener } from './frames.ts'
+import { HELD_ROWS, HELD_EXCUSES, heldAt, planAt, opening, owedLists, carried, openLists, gradeLists } from './held.ts'
 import { FRAME_ROWS, FRAME_EXCUSES, owedFrames, gradeFrames, gradeRegrades } from './owed.ts'
 import { ROWS, EXCUSES, ROUTED, BULK, staysHome, requestOf, readOf, countOf, grade, gradeRelation, predictBulk, settingsOf, dress, refusedAsRead, GATE_OF, type Facts, type Wire } from './translate.ts'
 
@@ -27,11 +28,17 @@ const repo = path.join(here, '../../..')
 const pkg  = path.resolve(flag('src', path.join(here, '..')))
 // `--through frames` also grades what every principal's socket is sent.
 const FRAMES = flag('through') === 'frames'
+// `--through resource` grades the list each principal's client holds instead.
+const HELD   = flag('through') === 'resource'
+const LIVE   = FRAMES || HELD
 // Every principal, a second tab of one, and a socket that joined one channel of the two.
-const LISTENERS: Listener[] = [...PEOPLE.map((as: unknown) => ({ as })), { as: PEOPLE[1] }, { as: PEOPLE[3], only: 'box' }]
-const excuses = FRAMES ? [...EXCUSES, ...FRAME_EXCUSES] : EXCUSES
+const LISTENERS: Listener[] = HELD ? [] : [...PEOPLE.map((as: unknown) => ({ as })), { as: PEOPLE[1] }, { as: PEOPLE[3], only: 'box' }]
+// Who a held list's frames are predicted for: every principal, by its place in PEOPLE.
+const HOLDERS: Listener[] = PEOPLE.map((as: unknown) => ({ as }))
+const OWN: Record<string, { id: string; says: string }[]> = { 'owed.ts': FRAMES ? FRAME_EXCUSES : [], 'held.ts': HELD ? HELD_EXCUSES : [] }
+const excuses = [...EXCUSES, ...OWN['owed.ts'], ...OWN['held.ts']]
 
-let J: any, createClient: any
+let J: any, createClient: any, createJunctionClient: any
 
 // ─── every sentence the translation rests on is somewhere ────────────────────
 
@@ -48,7 +55,7 @@ function unresolved(): string[] {
     return rules.has(source)
   }
   const gone: string[] = []
-  for (const [id, row] of Object.entries({ ...ROWS, ...(FRAMES ? FRAME_ROWS : {}) })) {
+  for (const [id, row] of Object.entries({ ...ROWS, ...(LIVE ? FRAME_ROWS : {}), ...(HELD ? HELD_ROWS : {}) })) {
     if (!row.source.length && row.grade !== 'observed') gone.push(`${id}: no source, and it is not marked observed`)
     for (const source of row.source) if (!resolves(source)) gone.push(`${id}: ${source}`)
   }
@@ -56,7 +63,7 @@ function unresolved(): string[] {
   const issues = readFileSync(path.join(repo, 'ISSUES.md'), 'utf8').split('\n')
   for (const { id } of excuses) {
     const row = issues.find(line => line.includes(`id="${id.toLowerCase()}"`))
-    const file = FRAME_EXCUSES.some(x => x.id === id) ? 'owed.ts' : 'translate.ts'
+    const file = Object.keys(OWN).find(f => OWN[f].some(x => x.id === id)) ?? 'translate.ts'
     if (!row || row.split('|')[4]?.trim() === 'closed') gone.push(`${id} is excused in ${file} and is no longer open`)
   }
   return gone
@@ -99,28 +106,39 @@ function factsFor(model: any, op: any, i: number): Facts {
 const home = (op: any, spec: unknown) => staysHome(op, KNOWN, settingsOf(spec))
 
 async function open(spec: any, clock: { t: number }) {
-  const db  = await createClient({ db: ':memory:', schema: schemaText(spec) + (FRAMES ? MARK : ''), now: () => new Date(BASE + clock.t * 1000) })
+  const db  = await createClient({ db: ':memory:', schema: schemaText(spec) + (LIVE ? MARK : ''), now: () => new Date(BASE + clock.t * 1000) })
   const app = J.createApp({
     db, logLevel: 'silent', config: { port: 0, hostname: '127.0.0.1' },
     auth: { verifySession: async (token: string) => principalOf(token) },
   })
   const set = settingsOf(spec)
+  // In one process a reload is answered before the next request is sent, so no frame ever meets a read
+  // that is out. A find waits here from an operation left unread until the next one's frames are in.
+  const gate = { hold: null as Promise<void> | null, open: () => {} }
+  const slow = HELD ? [async () => { await gate.hold }] : []
   const said: Record<string, (m: string) => object> = {
-    channel:  m => ({ channel: m }),
-    function: m => ({ channel: () => app.channel(m) }),
-    hook:     m => ({ hooks: { after: { all: [J.announce(() => app.channel(m))] } } }),
+    channel:  m => ({ channel: m, hooks: { after: { find: slow } } }),
+    function: m => ({ channel: () => app.channel(m), hooks: { after: { find: slow } } }),
+    hook:     m => ({ hooks: { after: { all: [J.announce(() => app.channel(m))], find: slow } } }),
   }
-  for (const m of MODELS) app.services.register(J.createService({ name: m, model: NAMES[m], ...said[FRAMES ? set.announce : 'channel'](m), allowBulk: set.allowBulk, bulkMax: set.bulkMax, paginate: set.page }))
+  for (const m of MODELS) app.services.register(J.createService({ name: m, model: NAMES[m], ...said[LIVE ? set.announce : 'channel'](m), allowBulk: set.allowBulk, bulkMax: set.bulkMax, paginate: set.page }))
   let socks: Awaited<ReturnType<typeof openSockets>> | null = null
-  if (FRAMES) {
+  let lists: ReturnType<typeof openLists> | null = null
+  if (LIVE) {
     const names = [...MODELS, MARK_SERVICE]
     app.services.register(J.createService({ name: MARK_SERVICE, model: 'Mark', channel: MARK_SERVICE }))
     app.configure(J.channels(joinAs(names)))
     await app.start()
     socks = await openSockets({ app, db, port: app.http.port, listeners: LISTENERS, tokenOf })
+    if (HELD) lists = openLists({ port: app.http.port, createJunctionClient, tokenOf })
   } else {
     await app._startForTest()
     app.http.router.build()
+  }
+  // A list held before the first operation whose load is not answered as the documents say.
+  let early: ReturnType<typeof gradeLists> = null
+  for (const { held, load } of lists ? opening(spec, set) : []) {
+    if (load !== 'unsaid') early ??= gradeLists([], new Map(), { due: load, ok: await lists!.hold(held) })
   }
 
   // The relation a write was asked for, as the model says its caller reads it once the write has landed.
@@ -145,18 +163,52 @@ async function open(spec: any, clock: { t: number }) {
     return { res: await send(app, requestOf(op), op.as), facts }
   }
 
+  let late: string[] = []
+  // The lists an operation not waited for left owed a reload, and what every list was owed by it.
+  let redo: string[] = []
+  let unread: { lists: any[] } | null = null
   return {
     async exec(op: any, i: number, model: any) {
       if (!socks) return answer(op, i, model)
       socks.clear()
+      // A list owed a reload asks on alternate operations as the next one starts, so its frames meet the answer in flight.
+      lists?.restart(late)
+      late = []
+      // The reads an unread operation's frames started reach the app before this request, and their answers after its frames.
+      if (lists && gate.hold) { await lists.flown(); gate.hold = null }
       const act: any = await answer(op, i, model)
-      await socks.settle()
-      act.heard = socks.heard()
+      if (!lists) {
+        await socks.settle()
+        act.heard = socks.heard()
+        return act
+      }
+      const plan = planAt(model, i)
+      if (plan?.fresh && plan.load === 'unsaid') lists.drop(plan.fresh.key)
+      else if (plan?.fresh) act.loaded = { due: plan.load, ok: await lists.hold(plan.fresh) }
+      // One operation in five is not waited for, so the next one's frames meet its reloads in flight.
+      if (i % 5 === 3 && !plan?.fresh && !unread) {
+        late = redo = plan?.again ?? []
+        gate.hold = new Promise<void>(done => { gate.open = done })
+        act.unread = true
+        return act
+      }
+      await lists.settle(await socks.settle(), gate.open)
+      act.lists = lists.read(unread !== null)
+      const again   = [...new Set([...(plan?.again ?? []), ...redo, ...lists.behind()])]
+      redo = []
+      if (i % 2) await lists.refresh(again)
+      else late = again
       return act
     },
     grade(op: any, exp: any, act: any) {
       const bad = act.home ? compareOutcome(op, exp.out, act.home) : grade(op, exp.out, act.res, act.facts, KNOWN) ?? related(op, exp, act)
-      if (bad || !FRAMES) return bad
+      if (bad || !LIVE) return bad
+      if (HELD && act.unread) { unread = { lists: exp.lists }; return early }
+      if (HELD) {
+        const owed = unread ? carried(unread.lists, exp.lists) : exp.lists
+        unread = null
+        return early ?? gradeLists(owed, act.lists, act.loaded ?? null)
+      }
       const road = act.home ? 'tap' : 'service'
       const lost = gradeRegrades(exp.regrades, act.heard, LISTENERS, road)
       if (lost || !exp.frames) return lost
@@ -167,6 +219,8 @@ async function open(spec: any, clock: { t: number }) {
     },
     tables: () => tablesOf(db),
     close() {
+      gate.open()
+      lists?.close()
       socks?.close()
       app.stop().catch(() => {})
       for (const k of ['$close', 'close']) { try { db[k](); break } catch {} }
@@ -187,7 +241,7 @@ function wireText(op: any) {
 
 function caseText(spec: any, ops: any[], fail: any) {
   const set   = settingsOf(spec)
-  const lines = ['// schema', schemaText(spec), '', `// services: allowBulk ${set.allowBulk}, bulkMax ${set.bulkMax}, paginate ${JSON.stringify(set.page)}${FRAMES ? `, announced by ${ANNOUNCED[set.announce]}` : ''}`,
+  const lines = ['// schema', schemaText(spec), '', `// services: allowBulk ${set.allowBulk}, bulkMax ${set.bulkMax}, paginate ${JSON.stringify(set.page)}${LIVE ? `, announced by ${ANNOUNCED[set.announce]}` : ''}`,
     '// a request is sent as its principal; an `await db…` line runs on the client']
   ops.forEach((op, i) => {
     if (i === fail.i) lines.push(`// ↓ the ${fail.kind} disagrees here`)
@@ -207,8 +261,18 @@ function answered(model: any, op: any, i: number, off: string | null) {
 
 function predict(model: any, op: any, i: number, off: string | null = null) {
   const p = answered(model, op, i, off)
-  if (!FRAMES || p.skip) return p
-  const owed = owedFrames({ model, op, exp: p, listeners: LISTENERS, path: home(op, model.spec) ? 'tap' : 'service', announce: settingsOf(model.spec).announce, off })
+  if (!LIVE || p.skip) return p
+  const road = home(op, model.spec) ? 'tap' : 'service'
+  if (HELD) {
+    const set  = settingsOf(model.spec)
+    const page = set.page
+    const { lists, plan } = heldAt(model, op, i, set)
+    const told = owedFrames({ model, op, exp: p, listeners: HOLDERS, path: road, announce: settingsOf(model.spec).announce, off })
+    const owed = owedLists({ spec: model.spec, op, events: p.events, before: model.tables, after: p.tables, frames: told.frames, regrades: told.regrades, lists, fresh: plan.fresh?.key ?? null, page, i, off, known: KNOWN })
+    if (off === null) plan.again = owed.lists.filter(l => l.again).map(l => l.key)
+    return { ...p, lists: owed.lists, load: plan.load, hits: [...p.hits, ...told.hits, ...owed.hits] }
+  }
+  const owed = owedFrames({ model, op, exp: p, listeners: LISTENERS, path: road, announce: settingsOf(model.spec).announce, off })
   return { ...p, frames: owed.frames, regrades: owed.regrades, hits: [...p.hits, ...owed.hits] }
 }
 
@@ -227,7 +291,7 @@ const frameCells  = MODELS.flatMap((m: string) => [
 
 await main({
   src: pkg,
-  replay: `bun differential/run.ts${FRAMES ? ' --through frames' : ''}`,
+  replay: `bun differential/run.ts${LIVE ? ` --through ${flag('through')}` : ''}`,
   told: 'http',
   opens: 'createApp',
   shape: { assignedKeys: true, predict, dress, hiddenInPolicy: true },
@@ -237,12 +301,13 @@ await main({
     if (gone.length) throw new Error(`the translation rests on what is not there — ${gone.join(' · ')}`)
     J = await import(path.join(pkg, 'index.ts'))
     ;({ createClient } = await import(path.join(here, '../../litestone/src/index.js')))
+    ;({ createJunctionClient } = await import(path.join(pkg, 'src/client/index.ts')))
   },
   open,
   // Through frames a rule has decided when a socket is owed something else without it,
   // whichever road the write took.
-  ...(FRAMES
-    ? { sig: (_op: any, p: any) => stable([p.frames ?? null, p.regrades]), planned: frameCells }
+  ...(LIVE
+    ? { sig: (_op: any, p: any) => stable(HELD ? [p.load, p.lists.map((l: any) => [l.key, l.rows ?? l.all, l.why ?? null])] : [p.frames ?? null, p.regrades]), planned: frameCells }
     : { counts: (op: any, spec: unknown) => !home(op, spec) && !refusedAsRead(op, settingsOf(spec).page), plans: (row: string) => routedRow(row) }),
   caseText,
   excuses,

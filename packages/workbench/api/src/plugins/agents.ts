@@ -17,6 +17,11 @@ export const AGENT_TOOLS: ReadonlySet<string> = new Set([
   'chat_search',
   'chat_openDirect',
   'chat_permalink',
+  // The Cloud tab. `startCloud` starts a paid session on the first call: the plan
+  // before it is the command line's manners, not a refusal here.
+  'atlas_cloud',
+  'atlas_startCloud',
+  'atlas_closeCloud',
 ])
 
 export const offeredToAgents = (tool: { name: string }): boolean => AGENT_TOOLS.has(tool.name)

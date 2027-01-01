@@ -56,6 +56,18 @@ and not here. Read the section for a path before changing code under it.
   takes `apply`'s `present` branch and never reaches the bound, and a page that
   is not yet full still appends. Trimming instead would drop a server row chosen
   at random, which is worse than not showing it.
+- **Where a page cannot know it is still the page, it counts on `stale` and
+  guesses nothing.** Three places held a wrong page with `stale` at 0, each
+  found by the differential run (`docs/differential.md`) and pinned in
+  `test/client-views-keep-the-newest.test.ts`. A patch that moves a row's sort
+  key to the edge of the window may have sorted it past a row on the far side,
+  so the row stays and the page counts it; a patch that leaves the key alone
+  counts nothing (`FJS-5202`). A page past the first counts a row it does not
+  hold that a patch took out of its filter, as it already did a removed one:
+  the row may have sat ahead of the page (`FJS-5199`). And a created row that
+  arrived while an answer was out, past a window with rows behind it, is taken
+  as counted by that answer and the page counts it on `stale`, because an
+  answer read before the row was written left `total` one short (`FJS-5204`).
 - **`resource().load()` writes the tether only if it is still the newest load.**
   Stamped when issued (`FJS-082`); an overtaken load still RETURNS its rows to
   the caller that awaited them, and its request is not cancelled. Code reading
@@ -177,6 +189,14 @@ and not here. Read the section for a path before changing code under it.
   removal waits on the record until a channel is named; under a transaction the
   events arrive at the commit with the outermost call in force, so the channels
   are kept on the commit scope too (`FJS-5156`, `test/realtime-grading.test.ts`).
+- **A call announces one turn after it settles, so frames for a row leave in the
+  order its writes landed.** Litestone hands every write to the tap one
+  `setImmediate` after it, and a call that announced the moment it settled
+  overtook a write made through no service just before it: a job that updated a
+  row on the client and then patched it through the service told every socket
+  the patch first, and every list kept the older row, 100 times in 100.
+  `doAnnounce` waits on `pastTheTap()` (`core/context.ts`), which is that same
+  turn (`FJS-5203`, `test/data-write-announcement.test.ts`).
 - **`channel:` takes three shapes.** A string names the channel, `false` is the
   declared opt-out (from `announceDefault` too), and a function `(data, ctx) =>
   app.channel(…)` picks the target per write — the shape for a workspace or a

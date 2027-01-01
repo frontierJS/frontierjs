@@ -1,4 +1,4 @@
-import { Stop, command } from '../../lib/chat.js'
+import { Stop, command } from '../../lib/command.js'
 
 // Stands in front of the derived command, which would act with no plan shown.
 export default command({

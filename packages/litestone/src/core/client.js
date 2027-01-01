@@ -7631,7 +7631,7 @@ export async function createClient({
   // proxy below. `$levelOfAs`/`$checkWriteAs` take the flavor's own ctx there.
   const {
     $checkWhere, $scopes, $checkOrderBy, $protectedFields, $trailMarks, $primaryKey, $mirrorKey, $tenantPath,
-    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns, $removalMovesRead,
+    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns, $removalMovesRead, $listed,
     $fromReach, $fromColumns, $levelOfAs, $checkWriteAs, $capabilitiesFor, $claimsFor,
     accessorIndex, tenancyInfo,
   } = makeIntrospection(ctx, { schemaFilePath, asSystem,
@@ -8044,7 +8044,7 @@ export async function createClient({
       })
     }
 
-    const sysOwnProps = ['asSystem', '$close', '$schema', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$scopes', '$audit', '$enums', '$plugins', '$files', '$tenancy', '$retain']
+    const sysOwnProps = ['asSystem', '$close', '$schema', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$listed', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$scopes', '$audit', '$enums', '$plugins', '$files', '$tenancy', '$retain']
     const proxy = _systemProxies.get(baseCtx) ?? new Proxy({ sql: sysSql, query: sysQuery, $transaction: (fn) => $transaction(fn, proxy), $search: (q, opts) => $searchWith(sysTables, q, opts), $backup, $walStatus, $backupStamp, $clearBackupStamp, $ping, $schemaGaps, $rotateKey, $attach: (path, alias) => { $attach(path, alias); return proxy }, $detach: (alias) => { $detach(alias); return proxy }, $db: rawWriteDb, $hold: tx.hold, $lock: lockPrimitive, $locks: lockPrimitive.$locks }, {
       get(target, prop) {
         if (typeof prop === 'symbol') return undefined
@@ -8079,6 +8079,7 @@ export async function createClient({
       if (prop === '$readReach')       return $readReach
       if (prop === '$readColumns')     return $readColumns
       if (prop === '$removalMovesRead') return $removalMovesRead
+      if (prop === '$listed')          return $listed
       if (prop === '$fromReach')       return $fromReach
       if (prop === '$fromColumns')     return $fromColumns
         if (prop === '$softDelete') return softDeleteInfo()
@@ -8203,7 +8204,7 @@ export async function createClient({
       })
     }
 
-    const authOwnProps = ['$close', '$schema', '$auth', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$audit', '$cacheSize', '$enums', '$plugins', '$files', '$tenancy', ...Object.keys(SYSTEM_ONLY)]
+    const authOwnProps = ['$close', '$schema', '$auth', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$listed', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$audit', '$cacheSize', '$enums', '$plugins', '$files', '$tenancy', ...Object.keys(SYSTEM_ONLY)]
     const authProxy = new Proxy({ sql: authSql, query: authQuery, $transaction: (fn) => $transaction(fn, _authProxyRef), $search: (q, opts) => $searchWith(authTables, q, opts), $walStatus, $backupStamp, $clearBackupStamp, $ping, $schemaGaps, $hold: tx.hold, $lock: lockPrimitive, $locks: lockPrimitive.$locks, asSystem: authAsSystem, $setAuth, $scopedBy: (b) => _makeScopedProxy({ scopedBy: b, auth: user }) }, {
       get(target, prop) {
         if (typeof prop === 'symbol') return undefined
@@ -8236,6 +8237,7 @@ export async function createClient({
       if (prop === '$readReach')       return $readReach
       if (prop === '$readColumns')     return $readColumns
       if (prop === '$removalMovesRead') return $removalMovesRead
+      if (prop === '$listed')          return $listed
       if (prop === '$fromReach')       return $fromReach
       if (prop === '$fromColumns')     return $fromColumns
         if (prop === '$softDelete')     return softDeleteInfo()
@@ -8411,7 +8413,7 @@ export async function createClient({
     scopedFlavor.tables = rawTables
     sCtx.tables = rawTables
     const tables = installScopesLazy(rawTables, () => sCtx)
-    const scopedOwnProps = ['$close', '$schema', '$scope', '$auth', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$scopes', '$audit', '$enums', '$plugins', '$files', '$tenancy', ...Object.keys(SYSTEM_ONLY)]
+    const scopedOwnProps = ['$close', '$schema', '$scope', '$auth', '$search', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$listed', '$fromColumns', '$inWindow', '$now', '$levelOf', '$softDelete', '$commitments', '$scopes', '$audit', '$enums', '$plugins', '$files', '$tenancy', ...Object.keys(SYSTEM_ONLY)]
     const target = {
       $scopedBy: (b) => _makeScopedProxy({ ...overrides, scopedBy: { ...(overrides.scopedBy ?? {}), ...(b ?? {}) } }),
       $setAuth:  (u) => _makeScopedProxy({ ...overrides, auth: u }),
@@ -8453,6 +8455,7 @@ export async function createClient({
       if (prop === '$readReach')       return $readReach
       if (prop === '$readColumns')     return $readColumns
       if (prop === '$removalMovesRead') return $removalMovesRead
+      if (prop === '$listed')          return $listed
       if (prop === '$fromReach')       return $fromReach
       if (prop === '$fromColumns')     return $fromColumns
         if (prop === '$softDelete') return softDeleteInfo()
@@ -8654,7 +8657,7 @@ export async function createClient({
     return result
   }
 
-  const rootOwnProps = ['$close', '$attached', '$schema', '$search', '$relations', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$fromColumns', '$inWindow', '$now', '$levelOf', '$scopes', '$audit', '$softDelete', '$commitments', '$cacheSize', '$config', '$databases', '$rawDbs', '$tapQuery', '$tapEvents', '$logContext', '$madeAt', '$logStats', '$enums', '$plugins', '$files', '$tenancy', '$setAuth', '$scopedBy', '$lock', '$locks', '$db', '$inTransaction', ...Object.keys(SYSTEM_ONLY)]
+  const rootOwnProps = ['$close', '$attached', '$schema', '$search', '$relations', '$checkWhere', '$checkOrderBy', '$protectedFields', '$trailMarks', '$primaryKey', '$mirrorKey', '$tenantPath', '$declaresAccessRules', '$capabilitiesFor', '$claimsFor', '$readAs', '$checkWrite', '$readGrading', '$readReach', '$readColumns', '$removalMovesRead', '$listed', '$fromColumns', '$inWindow', '$now', '$levelOf', '$scopes', '$audit', '$softDelete', '$commitments', '$cacheSize', '$config', '$databases', '$rawDbs', '$tapQuery', '$tapEvents', '$logContext', '$madeAt', '$logStats', '$enums', '$plugins', '$files', '$tenancy', '$setAuth', '$scopedBy', '$lock', '$locks', '$db', '$inTransaction', ...Object.keys(SYSTEM_ONLY)]
   clientProxy = new Proxy({ sql, query, $transaction, $search: (q, opts) => $searchWith(scopedTables, q, opts), $walStatus, $backupStamp, $clearBackupStamp, $ping, $schemaGaps, $hold: tx.hold, asSystem, $setAuth }, {
     get(target, prop) {
       if (typeof prop === 'symbol')   return undefined
@@ -8702,6 +8705,7 @@ export async function createClient({
       if (prop === '$readReach')       return $readReach
       if (prop === '$readColumns')     return $readColumns
       if (prop === '$removalMovesRead') return $removalMovesRead
+      if (prop === '$listed')          return $listed
       if (prop === '$fromReach')       return $fromReach
       if (prop === '$fromColumns')     return $fromColumns
       if (prop === '$scopes')         return $scopes

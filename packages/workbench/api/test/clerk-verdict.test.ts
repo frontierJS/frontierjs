@@ -104,6 +104,13 @@ describe('modes', () => {
   test('a link inside a folder that leads out is outside', () => {
     expect(verdict('ls link', { modes: ALL('ask'), basecamp: 'basecamp', folders: ['/repo'], real: p => p === '/repo/link' ? '/etc' : p }).do).toBe('ask')
   })
+  test('a cloud run is read and planned freely, and started only on the owner\'s yes', () => {
+    for (const c of ['workbench cloud status', 'workbench cloud start hunt --package mesa', 'workbench cloud close r1']) expect(on(c)).toBe('run')
+    for (const c of ['workbench cloud start ci --yes', 'workbench cloud start ci --yes=true', 'workbench cloud close r1 --yes', 'workbench atlas startCloud --id ci']) {
+      expect(on(c)).toBe('ask')
+      expect(on(c, ALL('read'))).toBe('refuse')
+    }
+  })
   test('a chat send is laid out', () => {
     expect(verdict('workbench chat send ana --message "hi there" --yes', { modes: ALL('ask'), basecamp: 'basecamp', folders: ['/repo'] }))
       .toEqual({ do: 'ask', skill: 'workbench', send: { to: 'ana', message: 'hi there' } })

@@ -91,6 +91,28 @@ describe('a write nothing announced (FJS-010)', () => {
     expect(seen).toEqual(['orders:created#1', 'orders:updated#1', 'orders:removed#1'])
   })
 
+  // Litestone hands a write to the tap one setImmediate later and a call
+  // announced as it settled, so the second write of a row was told first and
+  // every list kept the first (FJS-5203).
+  for (const transactional of [false, true]) {
+    test(`a service write made at once after an orphan one is told second${transactional ? ', under a transaction' : ''}`, async () => {
+      const sys = (d: unknown) => (d as { asSystem(): Record<string, Record<string, (a: unknown) => Promise<unknown>>> }).asSystem()
+      const { db, app } = await mkApp({ transactional })
+      await sys(db).order.create({ data: { status: 'a' } })
+      await tick()
+      const told: string[] = []
+      for (const e of ['orders:updated', 'orders:patched', 'orders:removed'])
+        app.events.on(e, (row: { status?: string }) => { told.push(`${e.split(':')[1]} ${row.status ?? ''}`.trim()) })
+      await sys(db).order.update({ where: { id: 1 }, data: { status: 'b' } })
+      await app.service('orders').patch(1, { status: 'c' })
+      await sys(db).order.update({ where: { id: 1 }, data: { status: 'd' } })
+      await app.service('orders').remove(1)
+      await tick()
+      expect(told.map(line => line.split(' ')[0])).toEqual(['updated', 'patched', 'updated', 'removed'])
+      expect(told.slice(0, 3).map(line => line.split(' ')[1])).toEqual(['b', 'c', 'd'])
+    })
+  }
+
   test('no double announcement for a write through the service', async () => {
     const { app, seen } = await mkApp()
     await app.service('orders').create({ status: 'a' })

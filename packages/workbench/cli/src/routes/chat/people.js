@@ -1,4 +1,5 @@
-import { all, command, fullName, linked, lines, person, table } from '../../lib/chat.js'
+import { all, fullName, linked, person } from '../../lib/chat.js'
+import { command, lines, table } from '../../lib/command.js'
 
 export default command({
   description: 'People on the team chat, by nick or name, with their id.',

@@ -11,7 +11,10 @@ This file says which packages have been hunted, what each hunt left behind, and 
 package comes next. The bugs themselves are rows in `ISSUES.md`.
 
 litestone has no hunt here because its differential run looks for bugs another way:
-`packages/litestone/docs/differential.md`.
+`packages/litestone/docs/differential.md`. The same run grades three paths of
+junction: a request and its answer, the frames each socket is sent, and the list a
+browser client holds (`packages/junction/docs/differential.md`). It grades what the
+documents say of those paths, and a hunt reads the rest.
 
 ## Hunted so far
 

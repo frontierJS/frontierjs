@@ -798,6 +798,12 @@ export interface LitestoneClient {
    */
   $removalMovesRead(accessor: string): boolean
   /**
+   * Whether a find that states no lifecycle flag lists this row: `false` for a
+   * soft-deleted row and for a template, and `null` for a row that does not
+   * carry the column that says. An unknown accessor answers `true`.
+   */
+  $listed(accessor: string, row: Record<string, unknown> | null): boolean | null
+  /**
    * The model names a stored value on this model is computed off — each
    * `@from`'s and each `@stale` source's. A write to one moves a value or a
    * mark on a row the write never touched, so a holder of that row must ask

@@ -257,6 +257,8 @@ export function settingsOf(spec: unknown) {
     page:      h % 3 === 2 ? { default: 2, max: 2 } : { default: 100, max: 100 },
     // How a service says its writes are announced; read by the frames layer alone.
     announce:  h % 7 === 3 ? 'hook' as const : h % 4 === 1 ? 'function' as const : 'channel' as const,
+    // Which two of the generator's principals hold lists from the first operation; read by the held layer alone.
+    holders:   [h % 8, (h % 8 + 1 + (h >> 3) % 7) % 8] as const,
   }
 }
 export type Settings = ReturnType<typeof settingsOf>

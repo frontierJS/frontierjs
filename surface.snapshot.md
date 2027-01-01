@@ -26,9 +26,9 @@ Only crossings are recorded — no importer, no reach — so the file moves when
 surface gains an unreached export or loses its last caller, and not on every import.
 
 ```
-40 package(s) · 5457 source file(s) read
+40 package(s) · 5459 source file(s) read
 419 entry point(s), 44 imported by nothing outside their package, 16 emitted
-2164 value export(s), 799 reached by nothing outside, 235 emitted
+2164 value export(s), 798 reached by nothing outside, 235 emitted
 643 type export(s), 441 reached by nothing outside
 ```
 
@@ -40,7 +40,7 @@ surface gains an unreached export or loses its last caller, and not on every imp
 | `sierra` | 49 | 5 | 208 | 84 | 23 | 0 | 0 |
 | `auth` | 7 | 2 | 59 | 42 | 4 | 20 | 17 |
 | `site-kit` | 17 | 11 | 63 | 33 | 6 | 40 | 24 |
-| `toolbelt` | 98 | 1 | 366 | 42 | 16 | 0 | 0 |
+| `toolbelt` | 98 | 1 | 366 | 41 | 16 | 0 | 0 |
 | `ui` | 20 | 0 | 60 | 35 | 3 | 0 | 0 |
 | `cli` | 3 | 0 | 53 | 34 | 5 | 0 | 0 |
 | `jetty` | 14 | 4 | 44 | 29 | 4 | 0 | 0 |
@@ -449,7 +449,7 @@ Every entry is imported and every name reached.
 
 **Entries not source (49, not graded):** `./ask` `./aria` `./bearer` `./cells` `./cron` `./datetime` `./devline` `./directives` `./fill` `./fault` `./gate` `./frontier` `./geo` `./docfences` `./env` `./frontmatter` `./glow` `./grammars` `./history` `./hooks` `./html` `./ids` `./inflect` `./json` `./jsonschema` `./keys` `./markdown` `./match` `./mailbox` `./mime` `./predicate` `./qr` `./query` `./transforms` `./rank` `./redact` `./seal` `./search` `./share` `./signature` `./sigv4` `./sse` `./sugar` `./textbox` `./textedit` `./trace` `./tty` `./typo` `./units`
 
-**Unreached values (42):** `assertValues` `baseUnit` `canonicalRequest` `CONTENT_TYPES` `DIGITS` `divRound` `editDoc` `encodeShare` `escapeLine` `evaluateValues` `extensionOf` `extensionsFor` `getIn` `invalidDirectives` `IRREGULAR` `isNear` `keepUnchanged` `knownCurrencies` `listedDirectives` `matchesFingerprint` `mergeKeys` `mergeRanges` `parseChord` `parseKeys` `patchText` `qrMatrix` `qrTerminal` `RECORDING` `resolveWall` `RUNNABLE_LANGS` `sealFile` `SECRET_KEY_NAMES` `SHARE_INFLATED_MAX` `SHARE_MAX` `shiftMarks` `signMessage` `stateStack` `stringDoc` `STRUCTURE` `TRANSFORM_NAMES` `transportFlags` `visualRange`
+**Unreached values (41):** `assertValues` `baseUnit` `canonicalRequest` `CONTENT_TYPES` `DIGITS` `divRound` `editDoc` `encodeShare` `escapeLine` `evaluateValues` `extensionOf` `extensionsFor` `getIn` `invalidDirectives` `IRREGULAR` `isNear` `keepUnchanged` `knownCurrencies` `listedDirectives` `matchesFingerprint` `mergeKeys` `mergeRanges` `parseChord` `parseKeys` `patchText` `qrMatrix` `qrTerminal` `RECORDING` `RUNNABLE_LANGS` `sealFile` `SECRET_KEY_NAMES` `SHARE_INFLATED_MAX` `SHARE_MAX` `shiftMarks` `signMessage` `stateStack` `stringDoc` `STRUCTURE` `TRANSFORM_NAMES` `transportFlags` `visualRange`
 
 **Emitted (16):** `CRON_FIELDS` `dayHeader` `DETAIL_LIMIT` `distinctDays` `FILE_PLAIN_MAX` `grammarFor` `inBoxes` `initialState` `lineHTML` `OPERATORS` `parseRow` `pointInPolygon` `polygonArea` `renderRow` `SIGNATURE_VERSION` `stateGrammar`
 

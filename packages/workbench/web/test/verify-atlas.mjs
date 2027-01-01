@@ -35,7 +35,8 @@
 //   owner's.
 //
 //   The Cloud tab is set up, started and reported to against a stand-in `gh`
-//   first on PATH and a stand-in for claude.ai's fire door (CLOUD_ORIGIN), so
+//   first on PATH and a stand-in for claude.ai's fire door (CLOUD_ORIGIN), then
+//   read, started and closed again with `workbench cloud`, so
 //   it asks GitHub nothing and opens no session.
 //
 //   The decide screen's queue is `openDecisions`' order, swiped with real
@@ -761,6 +762,52 @@ async function cloudTab() {
     const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
     await Bun.write(process.env.FRONTIER_DRIVE_SHOT_CLOUD, Buffer.from(data, 'base64'))
   }
+  await cloudCommands(id)
+}
+
+// The same runs from the command line, signed in as its own user would be.
+async function cloudCommands(hunt) {
+  console.log('\n  workbench cloud — the same runs from the command line')
+  const env = { ...process.env, ...dbEnv, HOME, WORKBENCH_KEY: KEY, WORKBENCH_DIR: WORKBENCH, XDG_CONFIG_HOME: join(SCRATCH, 'cli-config'), XDG_CACHE_HOME: join(SCRATCH, 'cli-cache'),
+    FRONTIER_MCP_URL: '', FRONTIER_MCP_TOKEN: '', FRONTIER_WORKBENCH_PROFILE: '' }
+  const run = (args, stdin = '') => new Promise(done => {
+    const child = spawn('bun', args, { cwd: PKG, env })
+    let out = '', err = ''
+    child.stdout.on('data', d => out += d)
+    child.stderr.on('data', d => err += d)
+    child.on('close', code => done({ code, out, err, all: out + err }))
+    child.stdin.end(stdin)
+  })
+  const cloud = (...args) => run(['cli/src/main.js', 'cloud', ...args])
+
+  const key = await run(['api/scripts/cli-key.ts'])
+  const signedIn = await run(['cli/src/main.js', 'login', '--api-key', '-', '--url', `${API}/mcp`], key.out)
+  check('the command line signs in', signedIn.code === 0, signedIn.all)
+
+  const before = fires.length
+  const status = await cloud('status')
+  check('cloud status says main is red, what failed, and what the hunt reported', /RED/.test(status.out) && status.out.includes('packages/css test exited 1') && status.out.includes(hunt) && status.out.includes('1 high, 1 medium'), status.all)
+  const json = await cloud('status', '--json')
+  check('and no token, in text or JSON', !/drive-token/.test(status.all + json.all) && JSON.parse(json.out).ok, json.all.slice(0, 300))
+
+  const plan = await cloud('start', 'ci', '--agents', '40')
+  check('cloud start without --yes prints the plan and starts nothing', plan.code === 0 && /at most 40/.test(plan.out) && /Nothing has been started/.test(plan.out) && fires.length === before, plan.all)
+  const wrong = [await cloud('start', 'nightly', '--yes'), await cloud('start', 'hunt', '--package', 'nope', '--yes'), await cloud('start', 'ci', '--agents', '9999', '--yes'), await cloud('start', 'stranger', '--yes')]
+  check('a wrong kind, package or limit, and a task not set up, are refused', wrong.every(r => r.code === 1) && fires.length === before, JSON.stringify(wrong.map(r => r.all)))
+  const derived = await run(['cli/src/main.js', 'atlas', 'startCloud', '--id', 'ci'])
+  check('the derived command does not start one', derived.code !== 0 && fires.length === before, derived.all)
+
+  // The stand-in answers every branch with this file, and the new run has reported nothing.
+  rmSync(REPORT)
+  const started = await cloud('start', 'ci', '--agents', '40', '--yes', '--json')
+  const ci = JSON.parse(started.out).data?.run
+  check('cloud start --yes sends exactly one order', fires.length === before + 1 && fires.at(-1).text === `run: ${ci?.id}\ntask: ci\nagents: 40\nreports: x/reports`, started.all)
+  const twice = await cloud('start', 'ci', '--yes')
+  check('a second one while it runs is refused', twice.code === 1 && /already going/.test(twice.all) && fires.length === before + 1, twice.all)
+  const closing = await cloud('close', ci.id)
+  check('cloud close without --yes changes nothing', /Nothing has changed/.test(closing.out) && (await cloud('status')).out.includes(`running  ci  ${ci.id}`), closing.all)
+  await cloud('close', ci.id, '--yes')
+  check('cloud close --yes marks it finished', (await cloud('status')).out.includes(`closed  ci  ${ci.id}`))
 }
 
 await cleanup()

@@ -738,6 +738,12 @@ db.$removalMovesRead('team')
                            // row asks this FIRST and does not grade (FJS-5154).
                            // Read off the schema: it does not know whether this
                            // row had children. An unknown accessor is false
+db.$listed('note', row)    // false for a soft-deleted row and for a template:
+                           // a find that states no lifecycle flag leaves it
+                           // out, so a write to it is not told as a row of a
+                           // list (FJS-5195, FJS-D2674). Null for a row that
+                           // does not carry the column, and the caller asks
+                           // again of the stored row. An unknown accessor is true
 db.$levelOf('order')       // the level THIS client's principal is graded at for
                            // Order — the app's own getLevel(auth, model), asked
                            // rather than re-derived (FJS-D308). SEVENTH sibling,

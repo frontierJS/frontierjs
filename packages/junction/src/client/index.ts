@@ -2185,11 +2185,14 @@ export class JunctionClient extends EventEmitter {
 
     // `replayed` is a push that arrived while the answer now held was in flight.
     // The answer counted it or not, and only a row it had room to show says
-    // which: past a window with more rows behind it, it is taken as counted.
+    // which: past a window with more rows behind it, it is taken as counted,
+    // and the list says it is behind, since an answer read before the row was
+    // written left the count one short with nothing to show for it (FJS-5204).
     const insert = (record: T, replayed = false): void => {
-      const atEnd = holdsEnd()
-      const known = counted.has(entryKey(record[key])) || (replayed && !atEnd && pastWindow(record))
-      if (total !== null && !known) total++
+      const atEnd   = holdsEnd()
+      const had     = counted.has(entryKey(record[key]))
+      const guessed = !had && replayed && !atEnd && pastWindow(record)
+      if (total !== null && !had && !guessed) total++
       counted.add(entryKey(record[key]))
 
       // Not the first page: this row may belong before it, and putting it here
@@ -2222,21 +2225,18 @@ export class JunctionClient extends EventEmitter {
       // page — page 1 of an ordered list IS its first `limit` rows.
       if (limit !== null && atEnd) limit++
       tether.place(record, key, cmp, limit ?? undefined)
+      if (guessed) stale.bump()
     }
 
     const drop = (record: T | null, id: unknown, keyOnly = false): void => {
       if (!tether.members().some((r) => r[key] === id)) {
         // Not one of this page's rows. Page 1's contents do not depend on a row
         // further down the query, but a later page's window does — every row
-        // behind it shifts by one. A removal frame carries only the key
-        // (FJS-D2418), and a filter judged against a bare key answers false, so
-        // the page is re-asked and the count left to the answer.
-        if (offset > 0 && keyOnly) { stale.bump(); return }
-        if (offset > 0 && record && verdict(record) === true) {
-          if (total !== null) total--
-          counted.delete(entryKey(id))
-          stale.bump()
-        }
+        // behind it shifts by one. Whether this row was ahead of the page is
+        // not known here: a removal frame carries only the key (FJS-D2418), and
+        // a row patched out of the filter no longer says where it sat
+        // (FJS-5199). So the page counts it and the count is left to the answer.
+        if (offset > 0) stale.bump()
         return
       }
 
@@ -2289,14 +2289,16 @@ export class JunctionClient extends EventEmitter {
       // second list with a different filter — and the announcement is the only
       // thing that will ever tell them. Doing this inside the membership
       // branches below would update exactly the views that already knew.
+      const was = _hasId(record, key) ? registry.peek(model, record[key])?.committed() as T | null | undefined : null
       registry.write(model, record, key)
       note(record, false)
       if (opts.match && asked() === null) return
-      settle(record)
+      settle(record, false, was)
     }
 
-    // A row the entry already holds, against this list's own question.
-    const settle = (record: T, replayed = false): void => {
+    // A row the entry already holds, against this list's own question. `was` is
+    // the row as the entry held it before this push, where there was one.
+    const settle = (record: T, replayed = false, was?: T | null): void => {
       const answer = verdict(record)
       if (answer === false) {
         // Out of the filter: not "do not add it" but "take it out" — a patch is
@@ -2311,8 +2313,15 @@ export class JunctionClient extends EventEmitter {
       // reposition it, since the patch may have moved its sort key.
       if (present) {
         const cmp = orderOf()
-        if (cmp) tether.place(record, key, cmp)
-        else tether.upsert(record, key)
+        if (!cmp) { tether.upsert(record, key); return }
+        tether.place(record, key, cmp)
+        // A row whose sort key moved to an edge of the window may belong past
+        // it, and a row from the far side in its place. Only the server knows
+        // which, and the page held the row with nothing said (FJS-5202).
+        if (was && cmp(was, record) === 0) return
+        const rows = tether.members()
+        const last = !holdsEnd() && rows[rows.length - 1]?.[key] === record[key]
+        if (last || (offset > 0 && rows[0]?.[key] === record[key])) stale.bump()
         return
       }
       insert(record, replayed)

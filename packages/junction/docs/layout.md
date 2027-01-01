@@ -69,9 +69,10 @@ db/ — outbox.lite · backfill.lite · metrics.lite, shipped for an app to impo
 test/ — one file per concern
 differential/ — litestone's random cases sent as requests (docs/differential.md), not shipped
   translate.ts — an operation as a request, the model's answer as what Junction owes; ROWS, EXCUSES
-  run.ts — the door: one app per case, through app.http.fetch; --through frames adds the sockets
+  run.ts — the door: one app per case, through app.http.fetch; --through frames adds the sockets, --through resource the clients
   frames.ts — one socket per principal and the barrier that says a write's frames have all arrived
   owed.ts — what each socket is owed for one operation; FRAME_ROWS, FRAME_EXCUSES
+  held.ts — one client per principal, the lists each holds, and what a list is owed after each operation; HELD_ROWS, HELD_EXCUSES
   self-check.ts — planted defects in a copy of the package
 ```
 

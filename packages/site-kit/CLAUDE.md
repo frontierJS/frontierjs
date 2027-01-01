@@ -291,7 +291,7 @@ what they mean in any app.
   basecamp still runs its own copy, so a fix here is owed there until it moves
   (`IDEAS/site-kit-server.md` Phase 3).
   - `plugin.ts` is `siteDrafts(options)`, the Junction plugin: the drafts
-    service, its three jobs, and `/drafts` at the origin, where the editor posts
+    service, its four jobs, and `/drafts` at the origin, where the editor posts
     whatever the app's `apiPrefix`. `engine.ts` holds the options and the types
     an app fills in, `Builder` and `AskFor` among them, and the one build a
     preview and a publish both run. It waits for the address to serve the commit
@@ -310,6 +310,18 @@ what they mean in any app.
   - `drafts.ts` is the service, `jobs.ts` the queued runs, `previews.ts`,
     `publish.ts` and `ask.ts` the work of each, `editable.ts` the files an owner
     may change with `components` on or off.
+  - `schedules.ts` is `Schedules`, the app's rows for a draft that goes live at a
+    time, and the run once one is due. The app owns the clock and calls
+    `publishScheduled`. The approved `head` moves with a publisher's own save
+    (`draftMoved` in `jobs.ts`) and with nobody else's, and is read again at the
+    merge. A save calls `draftMoved`; a rebuild of the same version calls
+    `queuePreview`, or it would approve an editor's work. `inTurn` is one release
+    decision at a time per site, and does not nest.
+  - `posts.ts` is a new post from the site's `content/settings/post.md`, and the
+    `date` a post is given when it is scheduled or published.
+  - `publish.ts` settles a release its process died in, on the job's next
+    attempt: nothing uploaded before `Build and deploy`, and from there the live
+    address says. It never builds again.
   - `checkout.ts` is `siteCheckout({ dir, env })`, the git core: drafts as
     branches, saves, merge, revert, an ask's copy. `repository.ts` is the
     address, the login and the one place a token is bound to an origin.

@@ -1,6 +1,6 @@
 ---
 id: differential-above-data
-status: proposed
+status: partial
 dated: 2026-12-30
 ---
 
@@ -387,13 +387,42 @@ Goal: after any run of writes, the list a principal's resource holds equals what
 fresh `find` with the same filter returns for that principal.
 Done when: the same three proofs, for `--through resource`.
 
-- [ ] 3.1 One `resource()` per principal over a generated filter and window. After
+- [x] 3.1 One `resource()` per principal over a generated filter and window. After
       each operation and its marker, compare the held rows with the model's
       prediction for that `find`.
-- [ ] 3.2 Planted defects (a patched row that left the filter stays, a removed row
+  - `differential/held.ts`: a Junction client per principal, five lists held from
+    the first operation and every `findMany` a principal may hold after it. What a
+    list is owed is read off the frames its principal is owed (`owedFrames`), never
+    off the tables: a row that moved with no frame owed is not compared, which is
+    what the documents concede. `total` is graded as never low.
+  - Filed on clean code, each reproduced alone, none fixed: `FJS-5195` (a write
+    to a soft-deleted or template row puts it back on every live list), `FJS-5196`
+    (an ordered list holding its query's last row grows past its limit without
+    bound; the fork is `FJS-D906`'s), `FJS-5199`, `FJS-5202`, `FJS-5204`, and
+    **`FJS-5203` (S2): a db write followed at once by a service write to one row
+    reaches every socket newest first**, 100 of 100 outside the run.
+- [x] 3.2 Planted defects (a patched row that left the filter stays, a removed row
       stays, a created row lands outside the window), a cells floor and a hidden exam.
-- [ ] 3.3 `IDEAS/bug-hunt.md` § Hunted so far says the request path, frames and the
+  - 37 planted: the builder's 13 and the exam's 24. The cells are the frames
+    layer's 64. **The exam scored 14 of 24 with clean code silent, and 14 again
+    after three widenings made without reading it.** Its misses were four gaps:
+    `total` ungraded, no movable order past page one, no reload that ever met a
+    write, and an unsaid regrade read as none owed. It is spent: 32 of 37 caught,
+    5 `weak` with reasons.
+  - A reload meets a write only by construction. In one process an answer is
+    back before the next request leaves, so a find is held in an `after` hook
+    across one operation in five. That found `FJS-5204` in its first fixed run.
+- [x] 3.3 `IDEAS/bug-hunt.md` § Hunted so far says the request path, frames and the
       held list are graded by this run, as it says of litestone.
+
+**Done 2026-12-31.** `--through resource` is the third fixed run in junction's
+`test`, about forty seconds. Nine sweeps from fresh seeds were clean, about
+34,000 cases, the last after the final change (5,722 cases, 164,321 operations).
+Six rows filed, all excused by id in `held.ts`, and which to fix is the owner's.
+To carry forward: the builder's list scored 12 of 13 on the day the exam scored
+14 of 24; three blind widenings moved the exam by nothing, so a miss has to be
+read to be closed; and time between a read and its answer exists in this run
+only where the harness holds the answer, so any other slow step is ungraded.
 
 ## What this makes safe
 

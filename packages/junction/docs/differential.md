@@ -1,4 +1,4 @@
-# The differential run through HTTP and live frames
+# The differential run through HTTP, live frames and held lists
 
 `differential/` is Junction's door into litestone's differential run
 (`packages/litestone/docs/differential.md`, which owns the cases, the model,
@@ -16,6 +16,8 @@ rows left in the tables are compared with the model's prediction, translated
 - `self-check.ts` plants defects in a copy of Junction and grades the run.
 - `frames.ts` and `owed.ts` are the second layer, § The frames layer: `--through
   frames` also grades what every socket is sent.
+- `held.ts` is the third, § The held-list layer: `--through resource` grades the
+  list each principal's client holds.
 
 ## Rules a change must keep
 
@@ -29,6 +31,7 @@ rows left in the tables are compared with the model's prediction, translated
 - **A clean fixed run is not a clean sweep.** Two mistakes in this translation showed only in a 10,000-case sweep, so a change here gets several `--shards 4 --seconds 60` runs from fresh seeds before it is called clean.
 - **`owed.ts` never asks `$readAs`**, which is what Junction grades a frame with. Who is shown a row is `Model.shownTo` in litestone's `model.mjs`: the gate, the row policy, the field rules.
 - **No frame is waited for by time.** A frame is graded per recipient in its own async work, so a later write's can leave first. `frames.ts` waits for every graded send the app started, then for a marker row written after them to reach every socket.
+- **What a list is owed rests on the frames its principal is owed, never on what the client did with them.** `held.ts` reads `owedFrames` and the model, so a rule about who is told belongs in `owed.ts` and one about rows in `model.mjs`.
 - **A `src/` line a planted defect names moves with its anchor**, and **the `--cells` number in the `test` script is what the fixed seeds decide**: both as in litestone's page.
 
 ## Running it
@@ -37,14 +40,15 @@ rows left in the tables are compared with the model's prediction, translated
 bun run differential                    # 40 seconds from a fresh seed; add --shards 4
 bun differential/run.ts --seed 7 --cases 1           # replay one case exactly
 bun differential/run.ts --through frames             # the frames layer; every flag above applies
+bun differential/run.ts --through resource           # the held-list layer
 bun differential/run.ts --src /path/to/a/copy        # grade another copy of Junction
-bun run differential:self-check         # plant every defect in a copy, about two minutes
+bun run differential:self-check         # plant every defect in a copy; --layer resource grades one layer's
 bun differential/self-check.ts --exam <file.json>    # grade a list written elsewhere, by number alone
 ```
 
-`test` ends with the fixed run twice: four shards of 250 cases from seed 1
-through HTTP, about nine seconds, and the same cases through frames, about
-twenty (`FJS-D2637`). A failure prints its replay line and the shrunk
+`test` ends with the fixed run three times: four shards of 250 cases from seed 1
+through HTTP, about nine seconds, the same cases through frames, about twenty,
+and through held lists, about forty (`FJS-D2637`). A failure prints its replay line and the shrunk
 case as the requests sent, with each call that ran on the client as the call
 it was. `DIFFERENTIAL_KNOWN=off` grades the open disagreements again, litestone's
 and this door's.
@@ -141,11 +145,72 @@ Not graded through frames:
 - The order of one write's frames on a socket.
 - Rooms, presence, `channels({ claims })`, tenancy, a custom method, `ctx.dispatch`, a transition, a write of the client that asks for a relation back, an `Idempotency-Key` replay, a reconnect.
 
+## The held-list layer
+
+`--through resource` starts the app as the frames layer does and gives each
+principal a Junction client (`createJunctionClient`) where that layer opens a
+raw socket. `opening` gives two principals five lists before the first
+operation: one ordered by a column a patch can move a row in, one under a filter
+and a limit, a second list over a service its principal already holds one of,
+one at a limit with no order, and one at an offset. From then on a principal
+also holds whatever `findMany` of the case it sent last (`heldBy`), one in four
+with its order left off. The matcher is toolbelt's `matchesQuery`, which is what
+Sierra hands `resource()`; in half the cases one opening list's matcher judges
+no row, so every row it is told of is a reload.
+
+After each operation the layer waits for the marker to reach every client and
+for every reload a client started to be answered, then compares each list with
+`owedLists`:
+
+| The list's principal is owed | The list |
+| --- | --- |
+| `changed` for the list's model, a count or a regrade | holds the find's answer, having asked again |
+| a frame for every row that moved for it | holds the find's answer: on an ordered first page its first `limit` rows; with no order, rows of the query, all of them where they fit the page |
+| no frame for a row that moved for it | is not compared, and is asked again before the next operation |
+| frames the frames layer does not grade | is compared only where the find's answer did not move |
+
+The third row is what the documents concede: a write through no service on an
+`announce()` service, a count on a function `channel:`, a write that carries no
+before-image. The find's answer is the model's own `findMany` for that
+principal, so the gate, the row policy and the field rules shape a held row as
+they shape a read one.
+
+**`stale` above zero is accepted only where the documents say a browser cannot
+know**: past the first page, at the page size with no order, and where a row
+left a full page. The rows are not compared then and the list is loaded again,
+as its screen would. Above zero anywhere else is a disagreement, and so is a
+load answered where the find is refused.
+
+**A list's `total` is graded in one direction.** A load answers it exactly. Kept
+in step by pushes it is never below what the query matches, and it may run
+above: a list cannot tell a removed row it never held from one of its query's.
+It is not graded where a push crossed an answer in flight: the client takes a
+row past the window as one the answer counted, which is `FJS-5204` where the
+answer was read first, and the list is loaded again before its count is graded.
+
+**Three things put frames and answers in flight together.** A list owed a reload
+asks on alternate operations as the next one starts, so that write's frames
+reach the client while the answer is out. One operation in five is not waited
+for at all, and the lists are read after the next: a list the first left behind
+is not compared (`carried`), and the rest are owed what both operations owe.
+And every find a client makes between those two operations is held in an
+`after` hook until the second one's frames are in, so its answer was read
+before a write the client has already heard of. In one process nothing else
+produces that order, and it is the one a slow read gives a browser.
+
+`HELD_REPORT=1` prints how many lists were compared and why each of the rest
+was not. The layer shares the frames layer's cells.
+
+Not graded through held lists: `hasMore()`, `more()`, `record()`, `mutate`,
+`until`, a reconnect, a list loaded with a lifecycle flag or a relation, a
+`total` above what the query matches, and everything § The frames layer leaves
+out.
+
 ## Open disagreements
 
-`EXCUSES` in `translate.ts` and `FRAME_EXCUSES` in `owed.ts` are the list, one
-line each with the id; `fli find <id> --show` is the row. Litestone's own are in
-its page.
+`EXCUSES` in `translate.ts`, `FRAME_EXCUSES` in `owed.ts` and `HELD_EXCUSES` in
+`held.ts` are the list, one line each with the id; `fli find <id> --show` is the
+row. Litestone's own are in its page.
 
 ## The hidden exam
 
@@ -154,7 +219,7 @@ directory, kept outside the repo and graded by number, so the builder never
 learns what it holds. **An exam is spent once its misses have been read**: the
 entries then join `self-check.ts`, the ones still unsent marked `weak` with the
 reason, and the next grade needs a fresh list. The grades are in
-`IDEAS/differential-above-data.md` § Phase 1 and § Phase 2. The builder's own
+`IDEAS/differential-above-data.md` § Phase 1, § Phase 2 and § Phase 3. The builder's own
 list scored 19 of 19 on the day the first exam scored 11 of 24, which is what
 the exam is for.
 
@@ -162,3 +227,13 @@ The frames layer's first exam scored 21 of 24 with clean code silent. Two of
 its three misses were fair: both sat where a frame is graded on the stored row,
 and no case had a read rule over a hidden column until `hiddenInPolicy`. The
 third is `weak`: its line runs only in an app with no Data boundary.
+
+The held-list layer's exam scored 14 of 24 with clean code silent, and 14 again
+after three widenings made without reading it. Its ten misses were of four
+kinds. A list's `total` was not graded at all. No list sat past its first page
+under an order a patch can move. A reload never met a write: one was never
+restarted mid-operation, and no answer was ever read before a frame the client
+had heard. And a regrade the documents leave unsaid was read as none owed.
+Each is graded now, and the last interleaving found `FJS-5204` the day it was
+built. Five entries stay `weak`, each with its reason.
+

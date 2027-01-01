@@ -163,8 +163,8 @@ export async function buildWorkbenchApp (opts: WorkbenchAppOptions = {}): Promis
   // A shell in a pinned checkout or the home folder, behind the door's one member (plugins/workbench-terminal.ts).
   app.configure(function terminalRoute () { workbenchTerminal(app) })
 
-  // POST /mcp, what the `workbench` command line reads (`FJS-D2653`): the chat
-  // and nothing else of this machine. `keepAliveMs` under junction's 10s
+  // POST /mcp, what the `workbench` command line reads (`FJS-D2653`): the chat,
+  // the Cloud tab's runs, and nothing else of this machine. `keepAliveMs` under junction's 10s
   // `http.idleTimeout`, or the stream is cut before its first keep-alive.
   app.configure(behindTheDoor(mcp({ name: 'workbench', version: '1.0.0', keepAliveMs: 5_000, narrow: offeredToAgents,
     // One command is several requests, so the default 120 a minute is a dozen commands.

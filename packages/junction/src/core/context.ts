@@ -1381,6 +1381,16 @@ function covers(ids: CoveredIds, id: unknown, removed: boolean): boolean {
   return how === 'row' || (how === 'reread' && !removed)
 }
 
+/**
+ * Resolves once every write finished before this one has reached the tap.
+ * Litestone hands a write to the tap through one `setImmediate`, so a call
+ * announcing the moment it settled overtook a write made through no service
+ * just before it, and every socket was told the older row last (`FJS-5203`).
+ */
+export function pastTheTap(): Promise<void> {
+  return new Promise(resolve => { setImmediate(resolve) })
+}
+
 /** The call has its result: `ids` are the rows it announces, and every held write outside them announces now. */
 export function settleCoverage(call: CallCoverage, ids: CoveredIds): void {
   call.ids = ids

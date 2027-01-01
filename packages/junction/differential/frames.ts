@@ -74,12 +74,13 @@ export async function openSockets(o: { app: any; db: any; port: number; listener
 
   const isMark = (f: Frame, mine: number) => f.event === `${MARK_SERVICE} updated` && (f.data as any)?.n === mine
 
-  async function settle() {
+  // Answers the marker's number, which a client of its own can wait to hear.
+  async function settle(): Promise<number> {
     await drained()
     const mine = ++n
     await sys.mark.update({ where: { id: 1 }, data: { n: mine } })
     for (let i = 0; i < 20000; i++) {
-      if (socks.every(s => s.events.some(f => isMark(f, mine)))) return
+      if (socks.every(s => s.events.some(f => isMark(f, mine)))) return mine
       await turn()
     }
     throw new Error('the marker frame did not reach every socket')

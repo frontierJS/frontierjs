@@ -8,7 +8,6 @@ import { parseBody } from '../src/transport/body.ts'
 const undo: Array<() => void> = []
 afterEach(() => { while (undo.length) undo.pop()!() })
 
-
 class FakeWS {
   static all: FakeWS[] = []
   static reply: ((ws: FakeWS, msg: any) => void) | null = null

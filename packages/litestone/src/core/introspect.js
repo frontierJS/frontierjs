@@ -1,7 +1,7 @@
 // introspect.js — the `$`-introspection surface every flavor of the client
 // answers identically: $checkWhere, $checkOrderBy, $protectedFields,
 // $primaryKey, $mirrorKey, $tenantPath, $declaresAccessRules, $readAs, $inWindow,
-// $readGrading, $readReach, $readColumns, $removalMovesRead, $fromReach, $fromColumns, $levelOf, $checkWrite,
+// $readGrading, $readReach, $readColumns, $removalMovesRead, $listed, $fromReach, $fromColumns, $levelOf, $checkWrite,
 // $capabilitiesFor, $claimsFor, $scopes and $tenancy.
 //
 // Questions about the SCHEMA and about SOMEBODY ELSE'S standing, asked without
@@ -515,6 +515,24 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
     return false
   }
 
+  // $listed(accessor, row) → whether a find that states no lifecycle flag
+  // lists this row: false for a soft-deleted row and for a template. A row
+  // frame says *here is a row of this list*, and a list holds no schema to
+  // know otherwise, so a write to such a row announced as a row put it back on
+  // every live list whose filter it met (`FJS-5195`). Null where the row does
+  // not carry the column that says, and the caller asks again of the stored
+  // row. An unknown accessor and a model with neither lifecycle answer true.
+  function $listed(/** @type {any} */ accessor, /** @type {any} */ row) {
+    const name = modelForAccessor(accessor)?.name
+    if (!name || !row) return true
+    const shape   = ctx.shapes[name]
+    const columns = [shape.softDelete ? 'deletedAt' : null, shape.hasTemplates].filter(Boolean)
+    if (columns.some(column => !(column in row))) return null
+    if (shape.softDelete && row.deletedAt != null) return false
+    const marker = shape.hasTemplates
+    return !marker || (row[marker] !== true && row[marker] !== 1)
+  }
+
   // $fromReach(accessor) → the models a stored value on this one is computed
   // off: each `@from`'s and each `@stale` source's. A write to one moves a
   // value or a mark on a row the write never touched and nobody announces, so
@@ -761,7 +779,7 @@ export function makeIntrospection(/** @type {any} */ ctx, { schemaFilePath, asSy
 
   return {
     $checkWhere, $scopes, $checkOrderBy, $protectedFields, $trailMarks, $primaryKey, $mirrorKey, $tenantPath,
-    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns, $removalMovesRead,
+    $declaresAccessRules, $readAs, $inWindow, $readGrading, $readReach, $readColumns, $removalMovesRead, $listed,
     $fromReach, $fromColumns, $levelOfAs, $checkWriteAs, $capabilitiesFor, $claimsFor,
     modelForAccessor, accessorIndex, tenancyInfo,
   }

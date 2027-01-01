@@ -183,4 +183,11 @@ describe('a release', () => {
     expect(seen).toMatchObject([{ url: 'https://menu-lawn.workers.dev', durationSeconds: 2, outcome: 'succeeded' }])
     expect(await db.$setAuth(rival).deployment.findMany()).toEqual([])
   })
+
+  test('that was scheduled is queued in no call, as whoever scheduled it, on their own client', async () => {
+    const releases = sites.releases(other.id)
+    expect(await releases.queue({ draft: 'menu', by: rival.id, as: { id: rival.id } })).toMatchObject({ outcome: 'queued', by: rival.id })
+    expect(await refusal(releases.queue({ draft: 'menu', by: elite.id, as: { id: elite.id } }))).not.toBeNull()
+    expect(await releases.list({ limit: 5 })).toHaveLength(1)
+  })
 })

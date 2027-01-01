@@ -287,4 +287,14 @@ the front-matter, because it opens in a small window.
   The machine running the app needs `docker` and `tar`. The box builds its image the first time it needs it, and again when a new site-kit changes it, which takes a minute or two and the daemon's network.
 
   A build's install and upload reach whatever the network `myapp-build` reaches. Close it to the server's own private addresses with a firewall.
-- The types in `server/sites.ts` and `server/engine.ts` say what each part must answer.
+- **Publishing at a time.** `schedules` is where the app keeps them (`Schedules`, in `server/schedules.ts`), and the app owns the clock: at `publishAt` it marks one due and, once that is committed, calls the plugin. Without `schedules`, `schedule` is refused in words and nothing else changes.
+
+  ```ts fragment
+  const drafts = siteDrafts({ schedules, observers: { published, scheduleHeld, scheduleFailed }, /* … */ })
+  await drafts.publishScheduled(app, schedule.id)   // twice publishes once
+  ```
+
+  Only the approved version goes live. An edit by somebody who may publish is approved as it is saved; one by an editor holds the schedule until it is scheduled again. Whoever scheduled it is asked for the `publish` role again when it runs. `Releases.queue` is then called with `as`, their id, since there is no signed-in caller; `siteModels()` hands it to `caller`.
+- **New posts.** A site that holds `content/settings/post.md` offers them: a markdown file whose `folder:` says where a post goes, and whose other keys and text a post starts with. A `date` in it is filled in, and set again to when the post goes live.
+- **A publish cut off by a restart** settles itself on the job's next attempt: the live address is asked for the commit in `site-build.txt`, so a builder that uploads none reads as failed.
+- The types in `server/sites.ts`, `server/schedules.ts` and `server/engine.ts` say what each part must answer.

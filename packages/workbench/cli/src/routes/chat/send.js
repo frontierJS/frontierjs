@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { CallRefused } from '@frontierjs/mcp/client'
-import { Stop, USES, all, command, lines, load, nameOf, resolve } from '../../lib/chat.js'
+import { USES, all, load, nameOf, resolve } from '../../lib/chat.js'
+import { Stop, command, lines } from '../../lib/command.js'
 
 export default command({
   description: 'Sends a message as you. Says what would be sent unless given --yes.',

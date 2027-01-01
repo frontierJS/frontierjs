@@ -1,4 +1,5 @@
-import { Stop, USES, command, lines, load, postText, shape, within } from '../../lib/chat.js'
+import { USES, load, postText, shape, within } from '../../lib/chat.js'
+import { Stop, command, lines } from '../../lib/command.js'
 
 export default command({
   description: 'Searches the team chat. Quote several words.',

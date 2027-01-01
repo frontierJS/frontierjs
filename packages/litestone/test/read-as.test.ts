@@ -531,3 +531,59 @@ describe('$removalMovesRead — whether a removal takes rows its own read verdic
     expect(db.$removalMovesRead('nope')).toBe(false)
   })
 })
+
+// ─── $listed (FJS-5195) ─────────────────────────────────────────────────────
+//
+// A row frame says a row belongs on a list, and a list holds no schema. The
+// fan-out asks this first, of the row as stored.
+
+describe('$listed — whether a find that states no lifecycle flag lists a row', () => {
+  const SCHEMA = `
+    model Note {
+      id        Int       @id
+      title     String
+      deletedAt DateTime?
+      @@softDelete
+    }
+    model Plan {
+      id       Int     @id
+      isPreset Boolean @default(false)
+      @@hasTemplates(field: "isPreset")
+    }
+    model Plain { id Int @id }
+  `
+
+  test('a soft-deleted row and a template are not, and a live instance is', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: SCHEMA })
+    const sys = db.asSystem()
+    await sys.note.create({ data: { id: 1, title: 'a' } })
+    await sys.note.create({ data: { id: 2, title: 'b' } })
+    await sys.note.remove({ where: { id: 2 } })
+    const gone = await sys.note.findFirst({ where: { id: 2 }, withDeleted: true })
+    expect(db.$listed('note', await sys.note.findFirst({ where: { id: 1 } }))).toBe(true)
+    expect(db.$listed('note', gone)).toBe(false)
+    expect(await sys.note.findMany({})).toHaveLength(1)
+
+    await sys.plan.create({ data: { id: 1 } })
+    await sys.plan.create({ data: { id: 2, isPreset: true } })
+    const preset = await sys.plan.findFirst({ where: { id: 2 }, withTemplates: true })
+    expect(db.$listed('plan', await sys.plan.findFirst({ where: { id: 1 } }))).toBe(true)
+    expect(db.$listed('plan', preset)).toBe(false)
+  })
+
+  test('a row that does not carry the column is not said, and the caller asks of the stored row', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: SCHEMA })
+    expect(db.$listed('note', { id: 1, title: 'a' })).toBe(null)
+    expect(db.$listed('plan', { id: 1 })).toBe(null)
+  })
+
+  test('a model with neither lifecycle lists every row, and every flavor answers alike', async () => {
+    const db: any = await createClient({ db: ':memory:', schema: SCHEMA })
+    expect(db.$listed('plain', { id: 1 })).toBe(true)
+    expect(db.$listed('nope', { id: 1 })).toBe(true)
+    expect(db.$listed('note', null)).toBe(true)
+    expect(db.asSystem().$listed('note', { id: 1, deletedAt: null })).toBe(true)
+    expect(db.$setAuth({ id: 1 }).$listed('note', { id: 1, deletedAt: '2026-01-01T00:00:00.000Z' })).toBe(false)
+  })
+})
+

@@ -199,6 +199,8 @@ describe('a run', () => {
     branches[run.id] = result('another')
     const [r] = (await read()).runs
     expect([r.state, r.why]).toEqual(['unreadable', "result.json is for run 'another'"])
+    closeCloud(run.id, io())
+    expect((await read()).runs[0].state).toBe('closed')
   })
 
   test('cannot put a link of its own on the screen, or an outcome nobody defined', () => {

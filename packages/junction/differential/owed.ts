@@ -96,6 +96,8 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
   const lacksReadColumn = (m: string, was: any): boolean => {
     const read = ['secret', 'note'].filter(col => readsColumn(spec[m], col))
     if (!read.length) return false
+    // Each statement of a transaction has its own principal, and an event does not name it.
+    if (op.v === 'tx') throw new Unsaid('a hard delete inside a transaction, whose writer no event names')
     const copy = shown(before, m, was, op.as)
     if (!copy) throw new Unsaid('a hard delete by a writer who cannot read the row')
     return read.some(col => !(col in copy))
@@ -151,6 +153,10 @@ function mayWriteUnseen(op: any, m: string): boolean {
   if (op.m === m) return false
   return CASCADES.includes(op.v) || ([] as any[]).concat(op.a?.data ?? [], op.a?.create ?? [], op.a?.update ?? []).some(nests)
 }
+
+/** Whether `op` writes `m` through a cascade or a nested write, whose frames nothing describes. */
+export const writesUnseen = (op: any, events: string[], m: string): boolean =>
+  op.v !== 'tx' && op.m !== m && (events.some(e => parse(e).m === m) || mayWriteUnseen(op, m))
 
 const nests = (data: any) => data != null && typeof data === 'object' && Object.values(data).some(v => v !== null && typeof v === 'object')
 

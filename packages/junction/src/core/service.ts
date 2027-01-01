@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { delegateOf, isDelegated, standingsOf } from '../auth/delegation.ts'
 import type { ServiceContext, ServiceMethod, Transport } from './context.ts'
-import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, takeKey, enterCall, bindToCall, currentCall, runInServiceCall, settleCoverage, withCallEffects, commitScope, runInCommitScope, heldCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
+import { CRUD_METHODS, TRANSPORTS, requestMeta,reenterAs, takeKey, enterCall, bindToCall, currentCall, runInServiceCall, settleCoverage, pastTheTap, withCallEffects, commitScope, runInCommitScope, heldCommitScope, runAfterCommitEffect, callSlots, callDb, setCallDb } from './context.ts'
 import type { CommitScope, CallCoverage, CoveredIds } from './context.ts'
 import { claimIdempotency, type IdempotencyClaim } from './idempotency.ts'
 import { occurrenceKey } from '@frontierjs/toolbelt/history'
@@ -1202,6 +1202,7 @@ async function _callService(
 
   const doAnnounce = async () => {
     const past = eventName as string
+    await pastTheTap()
 
     // ctx.dispatch is the ONE suppression/override switch, honored by both
     // consumers: `false` announces nothing, any other value replaces the
