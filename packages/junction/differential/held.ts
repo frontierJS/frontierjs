@@ -11,7 +11,7 @@
 // never on what the client did with them.
 
 import { matchesQuery } from '@frontierjs/toolbelt/match'
-import { Model, matchWhere } from '../../litestone/differential/model.mjs'
+import { Model } from '../../litestone/differential/model.mjs'
 import { stable } from '../../litestone/differential/harness.mjs'
 import { PEOPLE } from '../../litestone/differential/gen.mjs'
 import { MARK_SERVICE } from './frames.ts'
@@ -40,7 +40,6 @@ export const HELD_ROWS: Record<string, Row> = {
 
 // Each is an open disagreement between Junction and its documents, as in `translate.ts`.
 export const HELD_EXCUSES: { id: string; says: string }[] = [
-  { id: 'FJS-5195', says: 'a pushed row its reader may see is taken by a list whose find leaves it out, soft-deleted or a template' },
   { id: 'FJS-5196', says: 'an ordered first page holding its query\'s last row grows by each row placed, past its limit' },
 ]
 
@@ -142,12 +141,6 @@ const sameRows = (a: any[], b: any[]) => {
   return [...new Set([...was.keys(), ...now.keys()])].filter(id => was.get(id) !== now.get(id))
 }
 
-// The stored rows an operation left other than it found them.
-const written = (before: any[], after: any[]) => {
-  const was = new Map(before.map(r => [r.id, stable(r)]))
-  return after.filter(r => was.get(r.id) !== stable(r))
-}
-
 /**
  * What each held list holds once `after` is the tables, given the frames its
  * principal is owed for the operation.
@@ -209,17 +202,13 @@ export function owedLists(o: { spec: any; op: any; events: string[]; before: any
     const grows   = o.known && !!held.a.orderBy && offset === 0 && was.rows.length <= limit && now.rows.length > limit
     const owed    = { ...answer, mayLag, again: grows, also: grows ? ordered : null }
     if (asks) { out.push(owed); continue }
-    // FJS-5195: a written row the find leaves out and the filter admits, as far as a frame may carry it.
-    const stray = (rows: any[]) => o.known && rows.some(row => !kept.has(row.id) && matchWhere(row, held.a.where))
     if (told === null || regrade === null) {
       if (moved.length) unsaid('what its principal is told is not said')
-      else if (stray(written(o.before[held.m], o.after[held.m]))) unsaid('FJS-5195')
       else out.push({ ...owed, mayLag: true })
       continue
     }
     const ids = new Set(named.map(f => (f.data as any)?.id))
     if (moved.some(id => !ids.has(id))) { unsaid('a row moved for its reader and no frame is owed'); continue }
-    if (stray(placed)) { unsaid('FJS-5195'); continue }
     out.push(owed)
   }
   return { lists: out, hits }

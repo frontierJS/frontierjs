@@ -30,6 +30,8 @@ export const FRAME_ROWS: Record<string, Row> = {
                    source: ['packages/junction/docs/internals.md'] },
   frameRegrade:  { grade: 'docs', says: 'a write to a model another model\'s read verdict reads tells that model\'s service `changed`, count-only and graded by the gate; a single-row update that moves none of the columns read tells nothing',
                    source: ['.claude/skills/ui-hazards/references/tethers-and-records.md'] },
+  frameUnlisted: { grade: 'docs', says: 'a write that leaves its row soft-deleted or a template is told as `changed`, a count of one graded by the gate, since a list holds no schema to leave the row out by',
+                   source: ['.claude/skills/api-hazards/references/sockets.md', 'packages/junction/docs/guide/transport/live-updates.md'] },
   frameGone:     { grade: 'docs', says: 'a removal nobody can be graded for is told as `changed`, a count of one graded by the gate, and names no key: a hard delete whose writer is handed a copy lacking a column the read rule reads, and any removal on a model whose read rule counts children its removal cascades into',
                    source: ['.claude/skills/api-hazards/references/sockets.md'] },
   frameCommit:   { grade: 'docs', says: 'a write announces when the outermost transaction commits, and a rollback announces nothing',
@@ -126,6 +128,13 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
             return
           }
           if (was && shown(before, e.m, was, as)) frames[k].push({ event: `${service} removed`, data: { id: e.id } })
+          return
+        }
+        // A row a find that states no lifecycle flag leaves out is told as a count.
+        if (now && (now.deletedAt != null || now.isTemplate === true)) {
+          const gate = model.atGate(e.m, 0, as, off)
+          hits.push(...gate.hits)
+          if (!gate.errs) frames[k].push({ event: `${service} changed`, data: { model: e.model, operation: 'update', count: 1 } })
           return
         }
         const seen = now ? shown(after, e.m, now, as) : null
