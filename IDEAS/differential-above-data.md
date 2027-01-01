@@ -395,12 +395,16 @@ Done when: the same three proofs, for `--through resource`.
     list is owed is read off the frames its principal is owed (`owedFrames`), never
     off the tables: a row that moved with no frame owed is not compared, which is
     what the documents concede. `total` is graded as never low.
-  - Filed on clean code, each reproduced alone, none fixed: `FJS-5195` (a write
-    to a soft-deleted or template row puts it back on every live list), `FJS-5196`
-    (an ordered list holding its query's last row grows past its limit without
-    bound; the fork is `FJS-D906`'s), `FJS-5199`, `FJS-5202`, `FJS-5204`, and
-    **`FJS-5203` (S2): a db write followed at once by a service write to one row
-    reaches every socket newest first**, 100 of 100 outside the run.
+  - Filed on clean code, each reproduced alone: `FJS-5195` (a write to a
+    soft-deleted or template row puts it back on every live list), `FJS-5199`,
+    `FJS-5202`, `FJS-5204`, **`FJS-5203` (S2): a db write followed at once by a
+    service write to one row reaches every socket newest first**, 100 of 100
+    outside the run, and `FJS-5196` (an ordered list holding its query's last row
+    grows past its limit without bound; the fork is `FJS-D906`'s).
+  - The first five are fixed and closed on the owner's pick, `FJS-5195` by ruling
+    `FJS-D2674` (the server sends a count). `FJS-5196` is the one excuse left in
+    `held.ts`. Sweeping the fix found `FJS-5206`, open: a transaction that makes
+    a row and soft-deletes it announces it as created.
 - [x] 3.2 Planted defects (a patched row that left the filter stays, a removed row
       stays, a created row lands outside the window), a cells floor and a hidden exam.
   - 37 planted: the builder's 13 and the exam's 24. The cells are the frames
@@ -418,7 +422,7 @@ Done when: the same three proofs, for `--through resource`.
 **Done 2026-12-31.** `--through resource` is the third fixed run in junction's
 `test`, about forty seconds. Nine sweeps from fresh seeds were clean, about
 34,000 cases, the last after the final change (5,722 cases, 164,321 operations).
-Six rows filed, all excused by id in `held.ts`, and which to fix is the owner's.
+Six rows filed and five fixed the same day; the fixes are in the second note under 3.1.
 To carry forward: the builder's list scored 12 of 13 on the day the exam scored
 14 of 24; three blind widenings moved the exam by nothing, so a miss has to be
 read to be closed; and time between a read and its answer exists in this run

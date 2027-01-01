@@ -376,6 +376,9 @@ holds what was started, and an outcome is read off its branch, never stored.
       `workbench` skill. Start and close print a plan until `--yes`, and Clerk
       asks the owner first. Setup's tokens stay on the screen.
       *Built 2026-12-31.*
+- [x] 6.9 A hunt can be held to folders or files of its package (`--paths`, and
+      *Only these folders* on the tab), and the planner reads fli's `.md`
+      commands as source. *Built 2026-12-31.*
 
 ## Open questions
 

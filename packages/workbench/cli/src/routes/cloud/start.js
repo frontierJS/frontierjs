@@ -11,9 +11,10 @@ const DOES = {
 }
 
 /** The choices for one kind, refused where a flag belongs to another or names nothing. */
-function choose({ id: kind, package: pkg, brief, agents }, { hunts, strangers, setup, agents: limit }) {
+function choose({ id: kind, package: pkg, paths, brief, agents }, { hunts, strangers, setup, agents: limit }) {
   if (!Object.hasOwn(DOES, kind)) throw new Stop(`'${kind}' is not a cloud run. It is one of: ${Object.keys(DOES).join(', ')}`)
   if (pkg && kind !== 'hunt') throw new Stop('--package is for a hunt.')
+  if (paths && kind !== 'hunt') throw new Stop('--paths is for a hunt.')
   if (brief && kind !== 'stranger') throw new Stop('--brief is for a stranger run.')
   if (agents != null && kind === 'stranger') throw new Stop('A stranger run takes no --agents: it follows its brief alone.')
 
@@ -30,7 +31,7 @@ function choose({ id: kind, package: pkg, brief, agents }, { hunts, strangers, s
   if (count < 3 || count > limit.max) throw new Stop(`--agents is 3 to ${limit.max}`)
   if (kind === 'ci') return { kind, agents: count }
   if (!hunts.packages.includes(pkg)) throw new Stop(pkg ? `There is no package '${pkg}' to hunt.` : `Say which with --package.${hunts.next ? ` Next on the tracker: ${hunts.next}` : ''}`)
-  return { kind, pkg, agents: count }
+  return { kind, pkg, ...(paths && { paths }), agents: count }
 }
 
 export default command({
@@ -41,6 +42,7 @@ export default command({
     properties: {
       id:      { type: 'string', description: 'ci, hunt or stranger.' },
       package: { type: 'string', description: 'What to hunt, as its folder under packages/.' },
+      paths:   { type: 'string', description: 'Only these folders or files of the package, with commas between.' },
       brief:   { type: 'string', description: 'The brief a stranger follows, by file name.' },
       agents:  { type: 'integer', description: 'The most agents it may start.' },
       yes:     { type: 'boolean', description: 'Start it. Without this nothing happens.' },
@@ -54,8 +56,9 @@ export default command({
     if (!args.yes) return {
       data: { applied: false, plan: { ...plan, main: view.main } },
       text: lines(
-        `Start       ${runName({ ...plan })} in the cloud`,
+        `Start       ${runName({ ...plan, paths: null })} in the cloud`,
         `            ${DOES[plan.kind]}`,
+        plan.paths && `Only        ${plan.paths}`,
         plan.agents && `Agents      at most ${plan.agents}, on your plan's usage`,
         plan.kind !== 'stranger' && `Report to   ${view.setup.reports}`,
         plan.kind === 'ci' && mainText(view.main),

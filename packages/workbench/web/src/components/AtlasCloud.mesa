@@ -29,6 +29,7 @@
   let refused = null   // { at, why }: which card the refusal belongs to
   let agents  = null   // null follows the server's own number until one is typed
   let pkg     = null   // null follows the tracker's next package
+  let paths   = ''     // empty hunts the whole package
   let brief   = null
   let reports = null
   let forms   = { work: { url: '', token: '' }, stranger: { url: '', token: '' } }
@@ -71,7 +72,8 @@
   ].filter(Boolean).join(' and ')
 
   const when   = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
-  const named  = (r) => r.kind === 'ci' ? 'Get CI green' : r.kind === 'hunt' ? `Bug hunt: ${r.pkg}` : `Stranger run: ${r.brief}`
+  const parts  = (paths) => paths.length > 3 ? `${paths.length} parts of it` : paths.join(', ')
+  const named  = (r) => r.kind === 'ci' ? 'Get CI green' : r.kind === 'hunt' ? `Bug hunt: ${r.pkg}${r.paths ? ` (${parts(r.paths)})` : ''}` : `Stranger run: ${r.brief}`
   const found  = (b) => [b.high && `${b.high} high`, b.medium && `${b.medium} medium`, b.low && `${b.low} low`, b.leads && plural(b.leads, 'lead')].filter(Boolean).join(' · ') || 'no bugs'
 
   async function copy(task) {
@@ -135,14 +137,17 @@
         <p class="text-sm">{#if hunts.last.length}Last: <b>{hunts.last[0].pkg}</b>, {hunts.last[0].date}.{:else}No hunt on this machine yet.{/if}{#if hunts.next}{' '}Next in the plan: <b>{hunts.next}</b>.{/if}</p>
         <div class="cl-bar cl-form">
           <label class="cl-field text-sm">Package
-            <select class="field" id="cl-pkg" onchange={(e) => pkg = e.target.value}>
+            <select class="field" id="cl-pkg" onchange={(e) => { pkg = e.target.value; paths = '' }}>
               {#each hunts.packages as p (p)}<option value={p} selected={p === target}>{p}</option>{/each}
             </select>
+          </label>
+          <label class="cl-field text-sm">Only these folders
+            <input class="field" id="cl-paths" placeholder="all of it" value={paths} oninput={(e) => paths = e.target.value} />
           </label>
           <label class="cl-field text-sm">Most agents
             <input class="field cl-num" id="cl-agents" type="number" min="3" max={data.agents.max} value={limit} oninput={(e) => agents = e.target.value === '' ? null : Number(e.target.value)} />
           </label>
-          <Button id="cl-hunt" disabled={!canWork || !!sent || !target} onclick={() => act('hunt', 'startCloud', 'hunt', { pkg: target, agents: limit })}>{sent === 'hunt' ? 'Starting…' : 'Start a hunt'}</Button>
+          <Button id="cl-hunt" disabled={!canWork || !!sent || !target} onclick={() => act('hunt', 'startCloud', 'hunt', { pkg: target, paths, agents: limit })}>{sent === 'hunt' ? 'Starting…' : 'Start a hunt'}</Button>
         </div>
         <p class="text-sm text-muted">It proves bugs and fixes none. The report goes to the private repository.</p>
         {@render refusal('hunt')}

@@ -10,7 +10,7 @@ are the source of the list; a `fli check` rule declares the hazard it grades wit
 **`none` is an answer.** A hazard no rule grades reads exactly like one that is
 graded, and lives only in prose — so every new session re-learns it by failing.
 
-Graded: **14 of 231**.
+Graded: **14 of 232**.
 
 ## data — 4 of 86
 
@@ -150,7 +150,7 @@ Graded: **14 of 231**.
 | ↳ A sort key carries WHERE ITS NULLS SIT, and a cursor compares against that | **none** |
 | ↳ `buildCursorWhere` never answers `''` when it was given a cursor. | **none** |
 
-## api — 6 of 83
+## api — 6 of 84
 
 ### `ctx` and the call
 
@@ -220,6 +220,7 @@ Graded: **14 of 231**.
 | `app.ws` is the raw door: no `connected`, no `{type:'error'}`, a refused frame closes `1008`, and the path takes `apiPrefix` | **none** |
 | A `removed` frame goes only to a reader the row's BEFORE-image admitted | **none** |
 | A frame is graded on the STORED row, template, soft-deleted or expired alike; a removal nobody can be graded for (a hard-deleted row whose copy lacks a column the read rule reads, or one that took children the rule counts) is told as `changed`, a count with no key | **none** |
+| A write to a row a plain find leaves out (soft-deleted, or a template) is told as `changed`, a count with no row, and a `removed` is still `removed` | **none** |
 | A model that declares no access rule beside one that does is system-only, and its `changed` reaches no socket | **none** |
 | An upgrade carrying an Origin is 403 unless the csrf list names it or its host is `Host` | **none** |
 

@@ -143,6 +143,18 @@ describe('a start', () => {
     expect(why(await startCloud(root, 'hunt', { pkg: 'mcp\nreports: them/public' }, io()))).toContain('There is no package')
   })
 
+  test('holds a hunt to the folders named, and refuses anything else on that line', async () => {
+    await ready()
+    mkdirSync(join(root, 'packages', 'mcp', 'api', 'src'), { recursive: true })
+    writeFileSync(join(root, 'packages', 'mcp', 'run.js'), '')
+    const run = await begin('hunt', { pkg: 'mcp', paths: 'run.js:1-20, api/src' })
+    expect(JSON.parse(String(fired[0].init.body)).text).toContain('\npackage: mcp --path api/src --path run.js:1-20\nagents: ')
+    expect(why(await startCloud(root, 'hunt', { pkg: 'mcp', paths: 'api/src run.js:1-20' }, io()))).toContain('already going')
+    for (const paths of ['../mesa', 'api/../../mesa', '--agents', '/etc', 'nope', 'api;ls']) expect(why(await startCloud(root, 'hunt', { pkg: 'mcp', paths }, io()))).toContain('There is no')
+    expect((await begin('hunt', { pkg: 'mcp' })).id).not.toBe(run.id)
+    expect(fired.length).toBe(2)
+  })
+
   test('is refused while the same one is going, and allowed for another package', async () => {
     await ready()
     const run = await begin('hunt', { pkg: 'mcp' })

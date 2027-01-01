@@ -122,3 +122,35 @@ describe('a write naming a parent nothing can hide', () => {
     expect(sql.filter(s => s.startsWith('SELECT 1'))).toEqual([])
   })
 })
+
+// The single-statement upsert runs only on an ungated model, and ON CONFLICT
+// looks for the key its INSERT carries rather than the one the where names.
+describe('an upsert whose create half carries another key than its where', () => {
+  const open = () => createClient({ db: ':memory:', schema: `
+    model Item { id Int @id  name String }
+    model Doc  { id String @id @default(cuid())  name String }
+  ` })
+
+  it('updates the row the where names, and inserts none', async () => {
+    const db: any = await open()
+    await db.item.create({ data: { id: 1, name: 'a' } })
+    const row = await db.item.upsert({ where: { id: 1 }, create: { id: 9, name: 'c' }, update: { name: 'u' } })
+    expect(row).toEqual({ id: 1, name: 'u' })
+    expect(await db.item.findMany()).toEqual([{ id: 1, name: 'u' }])
+  })
+
+  it('leaves alone a row that holds the key create states', async () => {
+    const db: any = await open()
+    await db.item.create({ data: { id: 1, name: 'a' } })
+    const e = await db.item.upsert({ where: { id: 50 }, create: { id: 1, name: 'c' }, update: { name: 'u' } }).catch((e: any) => e)
+    expect(e).toBeInstanceOf(Error)
+    expect(await db.item.findMany()).toEqual([{ id: 1, name: 'a' }])
+  })
+
+  it('finds the row by a key the insert would have generated', async () => {
+    const db: any = await open()
+    const { id } = await db.doc.create({ data: { name: 'a' } })
+    await db.doc.upsert({ where: { id }, create: { name: 'c' }, update: { name: 'u' } })
+    expect(await db.doc.findMany()).toEqual([{ id, name: 'u' }])
+  })
+})

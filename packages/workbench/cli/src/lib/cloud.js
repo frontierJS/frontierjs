@@ -2,8 +2,10 @@
 
 const when = at => new Date(at).toLocaleString('sv-SE').slice(0, 16)
 
-/** What one run is: a hunt names its package and a stranger run its brief. */
-export const runName = r => [r.kind, r.pkg ?? r.brief].filter(Boolean).join(' ')
+const partsText = paths => paths.length > 3 ? `${paths.length} parts of it` : paths.join(', ')
+
+/** What one run is: a hunt names its package and any folders, a stranger run its brief. */
+export const runName = r => [r.kind, r.pkg ?? r.brief, r.paths?.length && `(${partsText(r.paths)})`].filter(Boolean).join(' ')
 
 const bugsText = b => `${b.high} high, ${b.medium} medium, ${b.low} low, ${b.leads} unproved`
 

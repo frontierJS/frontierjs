@@ -40,6 +40,7 @@ await app.stop()
 - A service can instead declare `channel: 'name'`, or a function `(row, ctx) => channel`, which also announces a write a job makes as the system; use one or the other
 - A broadcast is graded per recipient, so a socket that may not read the row is not sent it
 - The frame is `{ type: 'event', event: 'deployments created', data }`
+- A write to a soft-deleted row or a template is sent as `deployments changed` with `{ model, operation: 'update', count: 1 }` and no row, so a list re-reads with the flags it asked with; the removal itself is still `removed`
 - A write announces when the outermost transaction commits, and a rollback announces nothing
 - `channels(setup, { rooms: { 'page:{id}': 'Page' } })` binds a channel to one row, and a member who loses the row leaves it
 - `channels(setup, { presence: ['page:*'] })` reports who is in a channel

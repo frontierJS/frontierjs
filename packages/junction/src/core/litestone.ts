@@ -3240,16 +3240,9 @@ export async function storedForGrading(
     // The generated schema leaves a `@guarded` column out, and a policy may read one.
     if (!cols || [...cols, ...guardedFieldNames(client, accessor)].every(c => isOwnKey.call(payload, c))) return null
 
-    const db = client as { $primaryKey: (a: string) => string[]; asSystem: () => unknown; $schema?: unknown }
-    const pk = db.$primaryKey(accessor)
-    if (!pk.length || pk.some(k => payload[k] == null)) return null
-    const where = Object.fromEntries(pk.map(k => [k, payload[k]]))
-    // The row as stored, whatever a plain read leaves out: a template, a
-    // soft-deleted row and an expired one are each announced by the write
-    // that made them so.
-    const row   = await Promise.resolve(tableFor(db.asSystem(), accessor)?.findFirst?.({
-      where, withDeleted: true, withTemplates: true, withExpired: true,
-    })).catch(() => null) as Record<string, unknown> | null   // a re-read that throws found no row either, and is no reason to ask the copy instead
+    const db = client as { $schema?: unknown }
+    if (!keyWhere(client, accessor, payload)) return null
+    const row = await storedRow(client, accessor, payload)
     if (!row) return verdictReadsMissing(client, accessor, payload) ? UNDECIDABLE : null
 
     const defsKey  = resolveDefsKey(await _deriveJsonSchema(client) as never, accessor, db.$schema)
@@ -3262,6 +3255,28 @@ export async function storedForGrading(
     }
     return { row: { ...row, ...payload }, restored }
   } catch { return null }  // not a client that can be asked: the payload is graded as it is
+}
+
+/** The where naming the payload's row by its key, or null where the payload carries no whole key. */
+function keyWhere(client: unknown, accessor: string, payload: Record<string, unknown>): Record<string, unknown> | null {
+  const pk = (client as { $primaryKey: (a: string) => string[] }).$primaryKey(accessor)
+  if (!pk.length || pk.some(k => payload[k] == null)) return null
+  return Object.fromEntries(pk.map(k => [k, payload[k]]))
+}
+
+/**
+ * The row a payload names, as stored, whatever a plain read leaves out: a
+ * template, a soft-deleted row and an expired one are each announced by the
+ * write that made them so. Null where the payload names no row, or it is gone.
+ */
+export async function storedRow(
+  client: unknown, accessor: string, payload: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  const where = keyWhere(client, accessor, payload)
+  if (!where) return null
+  return await Promise.resolve(tableFor((client as { asSystem: () => unknown }).asSystem(), accessor)?.findFirst?.({
+    where, withDeleted: true, withTemplates: true, withExpired: true,
+  })).catch(() => null) as Record<string, unknown> | null   // a re-read that throws found no row either, and is no reason to ask the copy instead
 }
 
 /** Whether a read verdict on this model reads a column of its own row the payload does not carry. */

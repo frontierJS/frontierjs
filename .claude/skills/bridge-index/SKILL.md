@@ -31,6 +31,7 @@ Detail: `references/data-api.md`
 - `nearest(word, candidates)` / `nearestAll` — the "did you mean" every refusal carries, litestone's `suggestion` and fli's unknown command alike — `toolbelt/src/typo/typo.js`
 - `db.$readAs(accessor, row, principal)` — the row as that principal would read it, for a broadcast; fails closed — `litestone/src/core/introspect.js`
 - `db.$removalMovesRead(accessor)` — whether a removal also takes children the model's read rule counts, so its `removed` cannot be graded after the fact — `litestone/src/core/introspect.js`, read by `gradeRecipients` (`FJS-5154`)
+- `db.$listed(accessor, row)` — whether a find stating no lifecycle flag returns this row (not soft-deleted, not a template), `null` where the row lacks the column — `litestone/src/core/introspect.js`, read by `gradeRecipients` (`FJS-5195`)
 - `db.$checkWrite(accessor, op, row, changes?)` — would this client's caller be let make this write, for a write that does not reach the table first (a claimed mirror's forward); a verdict, gate and grid and row policy, never field or transition (`FJS-D1162`) — `litestone/src/core/introspect.js`
 - `db.$levelOf(accessor?, principal?)` — the level the app's own `getLevel` grades a caller at; `null` is *cannot grade* — `litestone/src/core/introspect.js`
 - `db.$primaryKey(accessor)` — the key's columns in key order — `litestone/src/core/introspect.js`

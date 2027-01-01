@@ -173,22 +173,29 @@ test('form d: a row its read rule hides stays hidden once it is a template or so
   expect((await get('admin', '/notes')).json.data.map((r: any) => r.id)).toEqual([3, 4])
   expect((await say(() => patch(1, { body: 'c' }))).heard('u6')).toEqual([])
 
-  // Set aside, the stored row is one a plain read leaves out, and it is still the row that is graded.
-  const made = await say(() => patch(1, { isTemplate: true }))
+  // Set aside, the row is one a plain find leaves out, so the write is told as a count
+  // (FJS-D2674): it names no row and no key, and the hidden row still reaches nobody.
+  const count = [{ event: 'notes changed', data: { model: 'Note', operation: 'update', count: 1 } }]
+  const made  = await say(() => patch(1, { isTemplate: true }))
   expect(made.res.status).toBe(200)
-  expect(made.heard('u6')).toEqual([])
-  expect(made.heard('admin')).toEqual([])
+  expect(made.heard('u6')).toEqual(count)
+  expect(made.heard('admin')).toEqual(count)
   const gone = await say(() => http(port, 'DELETE', '/notes/2', { token: 'u5' }))
   expect(gone.res.status).toBe(200)
   expect(gone.heard('u6')).toEqual([])
 
   // A row they can read still arrives, each reader's own columns in it (FJS-5153).
-  const open = await say(() => patch(3, { isTemplate: true }))
-  const row  = { id: 3, body: 'b', deletedAt: null, isTemplate: true }
+  const open = await say(() => patch(3, { body: 'c' }))
+  const row  = { id: 3, body: 'c', deletedAt: null, isTemplate: false }
   expect(open.heard('u6')).toEqual([{ event: 'notes patched', data: row }])
   expect(open.heard('admin')).toEqual([{ event: 'notes patched', data: { ...row, salary: 9 } }])
   const left = await say(() => http(port, 'DELETE', '/notes/4', { token: 'u5' }))
   expect(left.heard('u6')).toEqual([{ event: 'notes removed', data: { id: 4 } }])
+
+  // A write through no service that hides a set-aside row from its readers: the count, and the removal they are owed.
+  await say(() => patch(3, { isTemplate: true }))
+  const hid = await say(() => sys.note.update({ where: { id: 3 }, data: { secret: 's' }, withTemplates: true }))
+  expect(hid.heard('u6')).toEqual([...count, { event: 'notes removed', data: { id: 3 } }])
 }, 30000)
 
 test('form e: a hard delete of a row its read rule hid is told as a count, and names no key', async () => {

@@ -12,7 +12,8 @@ const LINES_PER_READER = 2000
 const READER_SHARE = 0.7
 const PASSES = 2
 
-const SOURCE = /\.(ts|js|mjs|cjs|mesa|lite)$/
+// A fli command is a markdown file whose body runs.
+const SOURCE = /\.(ts|js|mjs|cjs|mesa|lite)$|(^|\/)commands\/.+\.md$/
 const NOT_SOURCE = /(^|\/)(tests?|bench|docs|examples?|dist|fixtures)\/|\.(test|spec|snapshot|config)\.|\.d\.ts$/
 
 const { values, positionals } = parseArgs({

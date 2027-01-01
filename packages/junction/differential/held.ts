@@ -15,7 +15,7 @@ import { Model } from '../../litestone/differential/model.mjs'
 import { stable } from '../../litestone/differential/harness.mjs'
 import { PEOPLE } from '../../litestone/differential/gen.mjs'
 import { MARK_SERVICE } from './frames.ts'
-import { writesUnseen } from './owed.ts'
+import { writesUnseen, madeAndSetAside } from './owed.ts'
 import type { Frame } from './frames.ts'
 import type { Settings } from './translate.ts'
 
@@ -204,6 +204,7 @@ export function owedLists(o: { spec: any; op: any; events: string[]; before: any
     if (asks) { out.push(owed); continue }
     if (told === null || regrade === null) {
       if (moved.length) unsaid('what its principal is told is not said')
+      else if (madeAndSetAside(o.events, o.after, held.m)) unsaid('a row made and set aside in one operation, whose frames are not said')
       else out.push({ ...owed, mayLag: true })
       continue
     }
@@ -438,7 +439,8 @@ export function gradeLists(owed: OwedList[], seen: Map<string, Seen>, loaded: { 
     // taken as counted where it falls past the window, and the list says it is behind.
     const crossed = got.raced && got.heard.some(h => h.startsWith(`${list.m} `) && !/^\S+ (removed|changed) /.test(h))
     const size = list.all?.length ?? 0
-    if (list.all && got.total != null && !got.raced && (got.total < size || (list.fresh && got.total !== size))) {
+    const exact = list.fresh && !got.raced && got.total !== size
+    if (list.all && got.total != null && (!got.raced || got.stale === 0) && (got.total < size || exact)) {
       return { kind: 'held', exp: `${who} counts ${list.fresh ? '' : 'at least '}${size} row(s) in its query`, act: `it counts ${got.total}${told}`, tag: `${list.m}:total ${got.total < size ? 'low' : 'high at load'}` }
     }
     if (got.stale > 0) {

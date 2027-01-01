@@ -37,7 +37,7 @@ import { DEV_ENV }            from '@frontierjs/toolbelt/devline'
 import { createPresenceTracker } from './presence.ts'
 import { AUTO_EVENT_MAP, isRemovalEvent, markAnnounceHook } from '../core/events.ts'
 import { unwrapResult, resultData, isServiceResult } from '../core/envelope.ts'
-import { resolveAccessor, storedForGrading, UNDECIDABLE, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
+import { resolveAccessor, storedForGrading, storedRow, UNDECIDABLE, withoutRelations, toDataPrincipal, readGateLevel, principalGateLevel, declaredCallHeaders, describedOf, resolverClaimsFor, PRINCIPAL_RESOLVER, type PrincipalSetting } from '../core/litestone.ts'
 import { PROTOCOL_CALL_HEADERS, acceptedRequestId, announcedTo, callDb, callSlots, stripProtected } from '../core/context.ts'
 import { serviceAccessor, channelsOf, isStreamMethod, isReadMethod } from '../core/service.ts'
 import { columnsUnmoved }       from '../core/write-narrowing.ts'
@@ -542,8 +542,10 @@ async function plainFindOmits(db: unknown, accessor: string, payload: Record<str
   if (!('$listed' in c) || typeof c.$listed !== 'function') return false
   const said = c.$listed(accessor, payload)
   if (said !== null) return !said
-  const stored = await storedForGrading(db, accessor, payload)
-  return !!stored && stored !== UNDECIDABLE && c.$listed(accessor, stored.row) === false
+  // Not storedForGrading: it answers nothing for a copy holding every column
+  // the create schema names, and that schema leaves the deletion stamp out.
+  const stored = await storedRow(db, accessor, payload)
+  return !!stored && c.$listed(accessor, stored) === false
 }
 
 function removalMovesRead(db: unknown, accessor: string): boolean {
@@ -921,7 +923,14 @@ export async function gradeRecipients(
     const cohorts = await gradeRecipients(targets, changed, detail, { ...src, tenants }, 'gate', claimsFor, channelsOf, resolverFor)
     return cohorts ?? [{ conns: [...seen.keys()], frame: encodeEventFrame(changed, detail) }]
   }
-  if (unlisted) return toldAsCount('update')
+  if (unlisted) {
+    // The count stands in for the row. A reader the write took the row from
+    // is still owed its removal, which only this call's before-image can grade.
+    const gone = removal
+      ? await gradeRecipients(targets, event, payload, { ...src, removalsOnly: true }, mode, claimsFor, channelsOf, resolverFor)
+      : null
+    return [...await toldAsCount('update'), ...(gone ?? [])]
+  }
   // A removal that took the children the read rule counts is asked of a row
   // with none: `some()` turns false and `every()` true, and a socket the row
   // never admitted is told its key (`FJS-5154`). Told as the same count.

@@ -228,6 +228,17 @@ and not here. Read the section for a path before changing code under it.
   one, `operation: 'remove'`, graded by the gate, and names no key. A removal
   that takes the children its read rule counts (`db.$removalMovesRead`) is the
   same case by another road, and is told the same way (`FJS-5154`).
+  **A write to a row a plain find leaves out is a `changed` as well**
+  (`FJS-5195`, `FJS-D2674`). A frame carries a row and not the flags a list
+  asked with, so a patch to a soft-deleted row or a created template was placed
+  by each list's `where` and shown in lists that had asked for neither. The
+  fan-out asks `db.$listed` of the announced copy, and of the stored row where
+  the copy lacks the column, and on `false` sends a count of one,
+  `operation: 'update'`, graded by the gate, and a reader the write took the
+  row from is still sent `removed`. The server decides because it is
+  the one side that knows the row's state whatever columns the writer selected;
+  a flag on the frame for each client to filter by was the other design, and
+  it leaves every client that does not know the flag showing the row.
 
 ## `src/transport/http.ts` · `router.ts` · `body.ts` · `static.ts` · `middleware.ts` · `bridge.ts` — HTTP
 

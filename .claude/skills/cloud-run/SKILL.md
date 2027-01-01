@@ -10,7 +10,7 @@ The Cloud tab on Workbench's Autopilot screen started you. The `routine-fire-pay
 
 - `run`: this run's id, such as `20261231-140000-ci`
 - `task`: `ci` or `hunt`
-- `package`: what to hunt, for `hunt` only
+- `package`: what to hunt, for `hunt` only, with any `--path` the planner is to be held to
 - `agents`: the most agents you may start in all; 20 when absent
 - `reports`: the private repository your report goes to, as `owner/name`
 

@@ -37,7 +37,7 @@ const TASKS: TaskName[] = ['work', 'stranger']
 
 type Task    = { url: string, token: string }
 type Config  = { reports: string | null, tasks: Partial<Record<TaskName, Task>> }
-type Run     = { id: string, kind: Kind, at: string, session: string, pkg?: string, agents?: number, brief?: string, closedAt?: string }
+type Run     = { id: string, kind: Kind, at: string, session: string, pkg?: string, paths?: string[], agents?: number, brief?: string, closedAt?: string }
 type Bugs    = { high: number, medium: number, low: number, leads: number }
 type Result  = { outcome: string, summary: string, pr: string | null, bugs: Bugs | null, report: string }
 type RunView = Run & { state: 'running' | 'overdue' | 'reported' | 'unreadable' | 'closed', result: Result | null, why: string | null }
@@ -325,9 +325,23 @@ export async function setCloud(name: string, input: Record<string, unknown>, io:
   return { saved: name }
 }
 
-/** The order `cloud-run` reads, one `name: value` a line. */
-export const orderOf = (r: Pick<Run, 'id' | 'kind' | 'pkg' | 'agents'>, reports: string) =>
-  [`run: ${r.id}`, `task: ${r.kind}`, r.pkg && `package: ${r.pkg}`, `agents: ${r.agents}`, `reports: ${reports}`].filter(Boolean).join('\n')
+/** The order `cloud-run` reads, one `name: value` a line. A package's folders ride as the planner's own flags. */
+export const orderOf = (r: Pick<Run, 'id' | 'kind' | 'pkg' | 'paths' | 'agents'>, reports: string) =>
+  [`run: ${r.id}`, `task: ${r.kind}`, r.pkg && `package: ${[r.pkg, ...(r.paths ?? []).map(p => `--path ${p}`)].join(' ')}`, `agents: ${r.agents}`, `reports: ${reports}`].filter(Boolean).join('\n')
+
+/** The parts of a package a hunt is held to. They end up on a command line in the session, so each is a plain path that exists. */
+function pathsIn(root: string, pkg: string, asked: unknown): string[] | Refused {
+  const paths = [...new Set(String(asked ?? '').split(/[\s,]+/).filter(Boolean))].sort()
+  for (const path of paths) {
+    const file  = path.match(/^(\w[\w.-]*(?:\/[\w.-]+)*)\/?(?::\d+-\d+)?$/)?.[1]
+    const isOut = !file || file.split('/').includes('..')
+    if (isOut || !existsSync(join(root, 'packages', pkg, file))) return { refused: `There is no '${path}' in packages/${pkg}` }
+  }
+  return paths
+}
+
+const sameWork = (a: Pick<Run, 'kind' | 'pkg' | 'paths'>, b: Pick<Run, 'kind' | 'pkg' | 'paths'>) =>
+  a.kind === b.kind && a.pkg === b.pkg && String(a.paths ?? '') === String(b.paths ?? '')
 
 // A second press lands before the first one's session exists.
 const starting = new Set<Kind>()
@@ -359,10 +373,16 @@ async function start(root: string, kind: Kind, input: Record<string, unknown>, i
     if (kind === 'hunt') {
       if (!packagesOf(root).includes(String(input.pkg))) return { refused: `There is no package '${input.pkg ?? ''}' to hunt` }
       made.pkg = String(input.pkg)
+      const paths = pathsIn(root, made.pkg, input.paths)
+      if ('refused' in paths) return paths
+      if (paths.length) made.paths = paths
       // The id names the report's branch, and two hunts can start in one second.
       made.id += `-${made.pkg.replaceAll('/', '-')}`
     }
-    const open = (await viewsOf(io)).find(r => r.kind === kind && r.pkg === made.pkg && r.state === 'running')
+    // Two parts of one package can start in one second too.
+    const taken = readRuns(io).map(r => r.id), id = made.id
+    for (let n = 2; taken.includes(made.id); n++) made.id = `${id}-${n}`
+    const open = (await viewsOf(io)).find(r => sameWork(r, made) && r.state === 'running')
     if (open) return { refused: `${made.pkg ? `A hunt of ${made.pkg}` : 'A CI run'} is already going. If it is not, press Mark finished on it below.` }
     const no = await privateRepo(config.reports, io)
     if (no) return no

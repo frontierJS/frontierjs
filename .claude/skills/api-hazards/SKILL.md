@@ -73,6 +73,7 @@ Detail: `references/sockets.md`
 - **`app.ws` is the raw door: no `connected`, no `{type:'error'}`, a refused frame closes `1008`, and the path takes `apiPrefix`** (`FJS-D688`)
 - **A `removed` frame goes only to a reader the row's BEFORE-image admitted**, and a write with no before-image sends none (`FJS-1742`, `FJS-D1199`)
 - **A frame is graded on the STORED row, template, soft-deleted or expired alike; a removal nobody can be graded for (a hard-deleted row whose copy lacks a column the read rule reads, or one that took children the rule counts) is told as `changed`, a count with no key** (`FJS-5157`, `FJS-D2655`, `FJS-D2658`)
+- **A write to a row a plain find leaves out (soft-deleted, or a template) is told as `changed`, a count with no row, and a `removed` is still `removed`** (`FJS-5195`, `FJS-D2674`)
 - **A model that declares no access rule beside one that does is system-only, and its `changed` reaches no socket** (`FJS-5152`)
 - **An upgrade carrying an Origin is 403 unless the csrf list names it or its host is `Host`**, csrf installed or not (`FJS-D1207`)
 

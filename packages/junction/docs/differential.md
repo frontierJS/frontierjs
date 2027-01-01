@@ -125,6 +125,7 @@ no `channel:`.
 | a row the socket may read after it | the row as `Model.shownTo` shapes it, relations left out |
 | a single-row update that takes the row from a socket that could read it | `<service> removed` with the key alone |
 | a remove | `<service> removed` with the key alone, where the socket could read the row before |
+| other than a remove, to a row that is soft-deleted or a template after it | `<service> changed` with `{ model, operation: 'update', count: 1 }` in place of the row, where the read gate admits the socket |
 | to a model another model's read policy reads | `<that service> changed` with `operation: 'regrade'`, where its read gate admits the socket |
 | refused, rolled back, or a read | nothing |
 
@@ -141,6 +142,7 @@ Not graded through frames:
 
 - A frame of a model other than the one the operation was called on: a cascade's child writes and a nested write's are announced in an order and a number nothing describes. A regrade is the exception, and it is graded on who is told, never how many times: regrades are coalesced.
 - A regrade after a single-row update, which is owed only when the update moved a column the other model's verdict reads.
+- A hard delete inside a transaction, on a model whose read rule reads a column the writer is not handed: the count is graded for the statement's writer, and the translation knows only the transaction's.
 - A transaction that writes a `Box`, writes one row twice, or writes a row and a bulk statement on one model: whether a frame holds the row as its own step left it or as the commit did is not said.
 - The order of one write's frames on a socket.
 - Rooms, presence, `channels({ claims })`, tenancy, a custom method, `ctx.dispatch`, a transition, a write of the client that asks for a relation back, an `Idempotency-Key` replay, a reconnect.
@@ -167,7 +169,7 @@ for every reload a client started to be answered, then compares each list with
 | `changed` for the list's model, a count or a regrade | holds the find's answer, having asked again |
 | a frame for every row that moved for it | holds the find's answer: on an ordered first page its first `limit` rows; with no order, rows of the query, all of them where they fit the page |
 | no frame for a row that moved for it | is not compared, and is asked again before the next operation |
-| frames the frames layer does not grade | is compared only where the find's answer did not move |
+| frames the frames layer does not grade | is compared only where the find's answer did not move and the operation made no row it then set aside |
 
 The third row is what the documents concede: a write through no service on an
 `announce()` service, a count on a function `channel:`, a write that carries no
@@ -176,17 +178,19 @@ principal, so the gate, the row policy and the field rules shape a held row as
 they shape a read one.
 
 **`stale` above zero is accepted only where the documents say a browser cannot
-know**: past the first page, at the page size with no order, and where a row
-left a full page. The rows are not compared then and the list is loaded again,
-as its screen would. Above zero anywhere else is a disagreement, and so is a
+know**: past the first page, at the page size with no order, where a row left a
+full page, where a patch moved a held row's sort key, and where a created row's
+frame crossed an answer in flight. The rows are not compared then and the list
+is loaded again, as its screen would. Above zero anywhere else is a disagreement, and so is a
 load answered where the find is refused.
 
 **A list's `total` is graded in one direction.** A load answers it exactly. Kept
 in step by pushes it is never below what the query matches, and it may run
 above: a list cannot tell a removed row it never held from one of its query's.
-It is not graded where a push crossed an answer in flight: the client takes a
-row past the window as one the answer counted, which is `FJS-5204` where the
-answer was read first, and the list is loaded again before its count is graded.
+Where a push crossed an answer in flight the client cannot tell whether the
+answer counted a row past the window, so it takes the row as counted and says
+it is behind (`FJS-5204`). A list that says so is loaded again before its count
+is graded; one that says nothing is held to its count, crossed or not.
 
 **Three things put frames and answers in flight together.** A list owed a reload
 asks on alternate operations as the next one starts, so that write's frames

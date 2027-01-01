@@ -4405,6 +4405,10 @@ function makeTable(readDb, writeDb, shape, ctx) {
       cData = stampFromAuth(cData, shape.createdBy, ctx.auth, _fpStamped)
       cData = await applyPathDefaults(cData, _fpStamped)
       cData = applyFieldRefDefaults(cData, _fpStamped)
+      // ON CONFLICT looks for the key this INSERT carries, so a stated or
+      // generated one that is not the where's missed the row asked for, and
+      // overwrote whichever row held it.
+      if (cData[wKey] != null && !sameKey(cData[wKey], wVal)) return null
 
       // A field write predicate has to read the STORED row, and this branch is
       // one statement with no row in hand — its DO UPDATE would grade the

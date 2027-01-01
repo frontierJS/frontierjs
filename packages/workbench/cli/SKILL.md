@@ -47,7 +47,7 @@ Claude Code sessions on claude.ai instead of this machine. Each spends the owner
 | Start it | the same with `--yes` |
 | Mark a run finished | `workbench cloud close <run>`, then with `--yes` |
 
-`ci` finds why main is red, fixes it and opens a pull request. `hunt` reports bugs in one package and fixes none. `stranger` builds from our public docs alone. `--agents N` caps a ci or hunt run; leave it out unless the owner names a number.
+`ci` finds why main is red, fixes it and opens a pull request. `hunt` reports bugs in one package and fixes none. `stranger` builds from our public docs alone. `--agents N` caps a ci or hunt run; leave it out unless the owner names a number. `--paths api/src,db` holds a hunt to those parts of its package, for one too big to read whole.
 
 1. Start only what the owner asked for. Run without `--yes` first and read the plan.
 2. A cloud run sees GitHub, never this machine. When the plan lists unpushed or uncommitted work that matters to it, say so before starting.

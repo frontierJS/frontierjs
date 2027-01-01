@@ -323,6 +323,51 @@ describe('the socket half', () => {
     expect('where' in wire[1].data).toBe(false)
   })
 
+  // FJS-5195, FJS-D2674. A row frame says a row belongs on a list, and a list
+  // holds no schema to leave a soft-deleted row or a template out by: told as
+  // a row, a write to one was placed on every live list whose filter it met.
+  test('a write to a row a plain find leaves out is told as a count, on both paths', async () => {
+    const db = await createClient({ db: ':memory:', schema: `
+      model Note { id Int @id  title String  deletedAt DateTime?  @@softDelete }
+      model Plan { id Int @id  title String  isTemplate Boolean @default(false)  @@hasTemplates }
+    ` })
+    const app = createApp({ db: db as never })
+    app.services.register(createService({ name: 'notes', model: 'Note', db: db as never, channel: 'notes' }))
+    app.services.register(createService({ name: 'plans', model: 'Plan', db: db as never, channel: 'plans' }))
+    app.configure(channels(() => {}))
+    await app._startForTest()
+    const frames: Array<{ event: string; data: Record<string, unknown> }> = []
+    for (const name of ['notes', 'plans']) app.channels.channel(name).join({
+      socket: { readyState: 1, send: (f: string) => { frames.push(JSON.parse(f)); return 1 } },
+    } as never)
+    const sys = (db as never as { asSystem(): Record<string, Record<string, (a: unknown) => Promise<unknown>>> }).asSystem()
+    const told = async () => { await tick(); await tick(); return frames.splice(0).map(f => [f.event, f.data.title ?? f.data.operation ?? f.data.id]) }
+
+    await sys.note!.create!({ data: { id: 1, title: 'live' } })
+    await sys.note!.remove!({ where: { id: 1 } })
+    expect(await told()).toEqual([['notes created', 'live'], ['notes removed', 1]])
+
+    await sys.note!.update!({ where: { id: 1 }, data: { title: 'edited in the trash' }, withDeleted: true })
+    await app.service('notes').patch(1, { title: 'and through the service' }, { directives: { withDeleted: true } })
+    expect(await told()).toEqual([['notes changed', 'update'], ['notes changed', 'update']])
+
+    // A copy that lacks the column cannot answer, so the stored row is asked.
+    await sys.note!.update!({ where: { id: 1 }, data: { title: 'selected narrowly' }, select: { id: true, title: true }, withDeleted: true })
+    await app.service('notes').patch(1, { title: 'and through the service' }, { directives: { withDeleted: true, select: ['id', 'title'] } })
+    expect(await told()).toEqual([['notes changed', 'update'], ['notes changed', 'update']])
+
+    await sys.plan!.create!({ data: { id: 1, title: 'a template', isTemplate: true } })
+    await sys.plan!.create!({ data: { id: 2, title: 'an instance' } })
+    await sys.plan!.update!({ where: { id: 2 }, data: { isTemplate: true } })
+    expect(await told()).toEqual([['plans changed', 'update'], ['plans created', 'an instance'], ['plans changed', 'update']])
+    await app.service('plans').patch(1, { title: 'a template, selected narrowly' }, { directives: { withTemplates: true, select: ['id', 'title'] } })
+    expect(await told()).toEqual([['plans changed', 'update']])
+
+    // Control: the write that makes the row live again is a row frame.
+    await sys.note!.restore!({ where: { id: 1 } })
+    expect((await told()).map(f => f[1])).toEqual(['and through the service'])
+  })
+
   // FJS-1741. A function resolver is called with the row and `ctx` null:
   // there is no request, and inventing one would hand the app's resolver a
   // principal nobody authenticated. One that reads the row needs none.

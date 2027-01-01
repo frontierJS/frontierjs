@@ -130,16 +130,18 @@ export function owedFrames(o: { model: any; op: any; exp: any; listeners: Listen
           if (was && shown(before, e.m, was, as)) frames[k].push({ event: `${service} removed`, data: { id: e.id } })
           return
         }
-        // A row a find that states no lifecycle flag leaves out is told as a count.
-        if (now && (now.deletedAt != null || now.isTemplate === true)) {
+        // A row a find that states no lifecycle flag leaves out is told as a count in place of
+        // the row, and a reader the write took it from is still owed the removal.
+        const unlisted = now && (now.deletedAt != null || now.isTemplate === true)
+        if (unlisted) {
           const gate = model.atGate(e.m, 0, as, off)
           hits.push(...gate.hits)
           if (!gate.errs) frames[k].push({ event: `${service} changed`, data: { model: e.model, operation: 'update', count: 1 } })
-          return
         }
         const seen = now ? shown(after, e.m, now, as) : null
         const name = o.path === 'service' && e.operation === 'restore' ? names.restore : names[e.event]
-        if (seen) { frames[k].push({ event: `${service} ${name}`, data: seen }); return }
+        if (seen && !unlisted) frames[k].push({ event: `${service} ${name}`, data: seen })
+        if (seen) return
         const carriesBefore = e.event === 'update' && e.operation === 'update'
         if (carriesBefore && was && shown(before, e.m, was, as)) frames[k].push({ event: `${service} removed`, data: { id: e.id } })
       })
@@ -162,6 +164,11 @@ function mayWriteUnseen(op: any, m: string): boolean {
   if (op.m === m) return false
   return CASCADES.includes(op.v) || ([] as any[]).concat(op.a?.data ?? [], op.a?.create ?? [], op.a?.update ?? []).some(nests)
 }
+
+/** Whether the operation made a row of `m` its end state does not list: a frame names that row as its own step left it. */
+export const madeAndSetAside = (events: string[], after: any, m: string): boolean =>
+  events.map(parse).some(e => e.m === m && e.event === 'create' && e.id !== null &&
+    !after[m].some((r: any) => r.id === e.id && r.deletedAt == null && r.isTemplate !== true))
 
 /** Whether `op` writes `m` through a cascade or a nested write, whose frames nothing describes. */
 export const writesUnseen = (op: any, events: string[], m: string): boolean =>
