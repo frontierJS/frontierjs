@@ -14,7 +14,9 @@ class FakeWS {
   onclose: any = null
   onmessage: any = null
   onerror: any = null
-  constructor(public url: string, public protocols?: string[]) { FakeWS.all.push(this) }
+  // Every test file shares one process: a client another file left reconnecting
+  // opens its socket here too, and counted as one of ours it fails a count of one.
+  constructor(public url: string, public protocols?: string[]) { if (url.startsWith('ws://reconnect.test/')) FakeWS.all.push(this) }
   send(s: string) {
     if (this.readyState !== 1) return
     const msg = JSON.parse(s)
@@ -69,7 +71,7 @@ const settle = <T>(p: Promise<T>, ms = 200) =>
 const undo: Array<() => void> = []
 afterEach(() => { while (undo.length) undo.pop()!() })
 function make(opts: any = {}) {
-  const c: any = createJunctionClient({ url: 'http://x', reconnectDelay: 20, ...opts })
+  const c: any = createJunctionClient({ url: 'http://reconnect.test', reconnectDelay: 20, ...opts })
   undo.push(() => c.disconnect())
   return c
 }

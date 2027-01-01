@@ -36,6 +36,9 @@ test('a key with scopes is refused by both export routes', async () => {
 test('a session or a key without scopes still exports', async () => {
   for (const get of [await exportApp(), await exportApp([])]) {
     expect((await get('/exports')).status).toBe(200)
-    expect((await get('/exports/Order')).status).toBe(200)
+    const extract = await get('/exports/Order')
+    expect(extract.status).toBe(200)
+    // Read, because an extract nobody reads waits on its reader for the rest of the run.
+    await extract.text()
   }
 })

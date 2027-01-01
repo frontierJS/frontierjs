@@ -78,7 +78,7 @@ beforeAll(async () => {
   for (let i = 0; i < 100 && !overSocket._wsReady; i++) await new Promise(r => setTimeout(r, 50))
 })
 
-afterAll(async () => { await app?.stop() })
+afterAll(async () => { overSocket?.disconnect(); await app?.stop() })
 
 async function collect(call: AsyncIterable<unknown>): Promise<unknown[]> {
   const out: unknown[] = []

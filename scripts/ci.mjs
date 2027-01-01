@@ -2610,13 +2610,20 @@ function report() {
   if (!problems.length) {
     say(`\n${bold(green(`✓ CI passed in ${seconds}s`))}${fast ? ' (fast tier — suites not run)' : ''}\n`)
     saveLast(lines)
-    process.exit(0)
+    exitAfterOutput(0)
+    return
   }
 
   say(`\n${bold(red(`✗ CI failed in ${seconds}s`))} — ${problems.length} failure(s)\n`)
   if (!inline) console.log(`  detail: ${relative(ROOT, lastFile)} (failures and notes in full)\n`)
   saveLast(lines)
-  process.exit(1)
+  exitAfterOutput(1)
+}
+
+// A runner's pipe can be non-blocking, and then `process.exit` drops what it has
+// not taken: a red run's log stopped 64KB in, before the failures and the summary.
+function exitAfterOutput(code) {
+  process.stdout.write('', () => process.exit(code))
 }
 
 // The pre-push hook runs this and the terminal it printed to is gone by the
