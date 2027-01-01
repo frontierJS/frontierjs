@@ -91,6 +91,9 @@ const readRuns   = (io: CloudIo) => readJson<Run[]>(runsFile(io), [])
 
 type GhRun = { databaseId: number, headSha: string, status: string, conclusion: string, createdAt: string, url: string, displayTitle: string }
 
+// The runs of ci.yml that take every suite; a push takes the changed packages' only.
+const FULL_EVENTS = ['schedule', 'workflow_dispatch']
+
 /** `owner/name` of a GitHub remote, ssh or https; null for any other host. */
 export const slugOf = (remote: string) => remote.trim().match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/)?.[1] ?? null
 
@@ -150,21 +153,28 @@ async function readMain(root: string, io: CloudIo) {
   const slug = remote.ok ? slugOf(remote.out) : null
   if (!slug) return { ...here, slug: null, ci: null, why: 'origin is not a GitHub repository' }
 
-  const listed = await fresh(`runs ${slug}`, now, () => ask(['run', 'list', '-R', slug, '--workflow', 'ci.yml', '--branch', 'main', '--limit', '30',
-    '--json', 'databaseId,headSha,status,conclusion,createdAt,url,displayTitle']))
-  if (!listed.ok) return { ...here, slug, ci: null, why: listed.err }
+  const list = (event?: string) => fresh(`runs ${slug} ${event ?? ''}`, now, () => ask(['run', 'list', '-R', slug, '--workflow', 'ci.yml', '--branch', 'main',
+    ...(event ? ['--event', event, '--limit', '5'] : ['--limit', '30']), '--json', 'databaseId,headSha,status,conclusion,createdAt,url,displayTitle']))
+  const [listed, ...fullLists] = await Promise.all([list(), ...FULL_EVENTS.map(list)])
+  const broken = [listed, ...fullLists].find(l => !l.ok)
+  if (broken) return { ...here, slug, ci: null, why: broken.err }
 
   const runs   = JSON.parse(listed.out) as GhRun[]
+  const fulls  = fullLists.flatMap(l => JSON.parse(l.out) as GhRun[]).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const shape  = (r: GhRun | undefined) => r ? { id: r.databaseId, sha: r.headSha.slice(0, 9), at: r.createdAt, url: r.url, title: r.displayTitle, conclusion: r.conclusion } : null
   // A superseded run is cancelled by the next push and says nothing of main.
-  const judged = runs.find(r => r.status === 'completed' && r.conclusion !== 'cancelled')
-  const red    = judged && judged.conclusion !== 'success' ? failuresOf(slug, judged.databaseId, ask) : null
+  const isJudged = (r: GhRun) => r.status === 'completed' && r.conclusion !== 'cancelled'
+  const judged = runs.find(isJudged), full = fulls.find(isJudged)
+  // A later push's quick green says nothing of what the full run found red.
+  const redRun = [judged, full].find(r => r && r.conclusion !== 'success')
+  const red    = redRun ? failuresOf(slug, redRun.databaseId, ask) : null
   return {
     ...here, slug, why: null,
     ci: {
       last:      shape(judged),
       green:     judged?.conclusion === 'success',
       running:   shape(runs[0]?.status !== 'completed' ? runs[0] : undefined),
+      full:      { last: shape(full), green: full?.conclusion === 'success', start: `https://github.com/${slug}/actions/workflows/ci.yml` },
       lastGreen: shape(runs.find(r => r.conclusion === 'success')),
       looked:    runs.length,
       failures:  red?.failures ?? [],

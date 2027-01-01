@@ -59,6 +59,7 @@ import { catchFindings, catchCounts, CATCH_RULE } from '../packages/cli/core/cat
 import { runRegisterCheck, RULES as REGISTER_RULES } from '../packages/cli/core/register-check.js'
 import { FJS_PACKAGES, APP_DEV_DEPS, FJS_TRANSITIVE } from '../packages/cli/core/app-config.js'
 import { openRunLog, parseCounts, failureExcerpt } from '../packages/cli/core/ci-log.js'
+import { membersTouched, parseShard, shardOf } from '../packages/cli/core/ci-plan.js'
 import { runtimeClosure, gradeAdvisories }     from '../packages/cli/core/advisories.js'
 import { findChrome }                          from '../packages/mesa/src/drive.js'
 import { compare as benchCompare, format as benchFormat } from './bench-ab.mjs'
@@ -86,6 +87,7 @@ const PARTIAL_FILE = join(ROOT, '.cache', 'ci-last-partial.txt')
 const args      = process.argv.slice(2)
 const fast      = args.includes('--fast')
 const testsOnly = args.includes('--tests-only')
+const changedOnly = args.includes('--changed')
 const update    = args.includes('--update')
 const verbose   = args.includes('--verbose')
 const baseRef   = readFlag(args, '--base-ref') ?? process.env.FRONTIER_CI_BASE_REF ?? 'origin/main'
@@ -97,6 +99,10 @@ const only      = args.reduce((out, a, i) =>
 // Repeatable: `--phase deploy --phase tutor`.
 const wantedPhases = args.reduce((out, a, i) =>
   a === '--phase' && args[i + 1] ? [...out, args[i + 1]] : out, [])
+const skippedPhases = args.reduce((out, a, i) =>
+  a === '--skip' && args[i + 1] ? [...out, args[i + 1]] : out, [])
+const shardText = readFlag(args, '--shard')
+const shard     = parseShard(shardText)
 
 // ─── the argv contract ──────────────────────────────────────
 // Every flag this file reads, and the only list of them. A flag takes a value
@@ -105,6 +111,7 @@ const wantedPhases = args.reduce((out, a, i) =>
 const FLAGS = {
   '--fast':       false,
   '--tests-only': false,
+  '--changed':    false,
   '--update':     false,
   '--verbose':    false,
   '--help':       false,
@@ -112,6 +119,8 @@ const FLAGS = {
   '--base-ref':   true,
   '--only':       true,
   '--phase':      true,
+  '--skip':       true,
+  '--shard':      true,
 }
 
 // An unrecognized flag used to be ignored, and `--help` was one of them: asking
@@ -127,6 +136,10 @@ for (let i = 0; i < args.length; i++) {
   }
   if (FLAGS[a]) i++   // its value, which is not a flag
 }
+if (args.includes('--shard') && !shard) {
+  console.error(`[ci] --shard ${shardText ?? ''} — it is one share of how many, such as 2/4`)
+  process.exit(2)
+}
 
 
 // The phase list is read off the table rather than written out, so a phase
@@ -141,6 +154,7 @@ file and nothing else, so it runs identically on a laptop.
 
   bun run ci                      every phase
   bun run ci:fast                 the fast tier — the pre-push gate
+  bun run ci -- --changed         the quick run — the fast tier, and the suites of changed packages
   bun run ci -- --only litestone  narrow typecheck and tests to one package
   bun run ci -- --phase snapshots one phase, named
 
@@ -149,6 +163,10 @@ file and nothing else, so it runs identically on a laptop.
 Flags
   --fast              skip the full tier
   --tests-only        the suites alone
+  --changed           the fast tier, then the suites of the packages that changed
+                      against --base-ref; what GitHub runs on a push
+  --skip <name>       every phase but this one, repeatable
+  --shard <i/n>       one share of the suites, so several machines split them
   --phase <name>      one phase, repeatable; run in the table's order, never
                       the order typed — scaffold packs what deploy installs
   --only <pkg>        narrow typecheck and tests, repeatable; hygiene and
@@ -163,7 +181,7 @@ ${Object.keys(PHASES).map(n => `  ${n.padEnd(width)}  ${tier(n)}`).join('\n')}
 
 What fails each one: docs/CI.md.
 The last run's summary, failures and their output: .cache/ci-last.txt;
-a run narrowed by --phase, --only or --tests-only writes .cache/ci-last-partial.txt.
+a run narrowed by --phase, --skip, --only, --changed or --tests-only writes .cache/ci-last-partial.txt.
 Every run, live, phase by phase: .cache/ci-runs/ — the ci panel in fli gui.
 Every allowance is a named entry with a reason in scripts/ci-allowances.json.
 `.trim())
@@ -223,14 +241,15 @@ const FULL_ONLY = new Set(['deploy', 'mutate', 'tutor', 'perf', 'tests', 'condui
 async function main() {
   if (args.includes('--help') || args.includes('-h')) { usage(); return }
 
+  // Refused by name rather than silently running nothing — a typo that
+  // reports a green build is worse than no flag at all.
+  const unknown = [...wantedPhases, ...skippedPhases].filter(p => !(p in PHASES))
+  if (unknown.length) {
+    console.error(`[ci] ${unknown.join(', ')} — no such phase. One of: ${Object.keys(PHASES).join(' ')}`)
+    process.exit(2)
+  }
+
   if (wantedPhases.length) {
-    // Refused by name rather than silently running nothing — a typo that
-    // reports a green build is worse than no flag at all.
-    const unknown = wantedPhases.filter(p => !(p in PHASES))
-    if (unknown.length) {
-      console.error(`[ci] --phase ${unknown.join(', ')} — no such phase. One of: ${Object.keys(PHASES).join(' ')}`)
-      process.exit(2)
-    }
     // Run in the table's order, never the order they were typed: the phases are
     // not independent — `scaffold` packs what `deploy` then installs.
     const planned = Object.keys(PHASES).filter(name => wantedPhases.includes(name))
@@ -241,8 +260,13 @@ async function main() {
   }
 
   const planned = Object.keys(PHASES).filter(name =>
-    !(testsOnly && name !== 'tests' && name !== 'conduits') && !(fast && FULL_ONLY.has(name)))
-  startRunLog(planned, only.length ? 'partial' : testsOnly ? 'tests-only' : fast ? 'fast' : 'full')
+    !skippedPhases.includes(name) &&
+    !(testsOnly && name !== 'tests' && name !== 'conduits') &&
+    !(fast && FULL_ONLY.has(name)) &&
+    !(changedOnly && FULL_ONLY.has(name) && name !== 'tests' && name !== 'conduits'))
+  // A release reads `full` as every suite green, so anything narrower says partial.
+  const isPartial = only.length || changedOnly || shard || skippedPhases.length
+  startRunLog(planned, isPartial ? 'partial' : testsOnly ? 'tests-only' : fast ? 'fast' : 'full')
   for (const name of planned) await runPhase(name)
   report()
 }
@@ -1885,7 +1909,9 @@ async function tests() {
     fail(`${dir} test exited ${run.code}`, run.output, meta)
   }
 
-  const dirs = selectedDirs().filter(dir => !isConnector(dir) && readPackage(dir)?.scripts?.test)
+  const all    = selectedDirs().filter(dir => !isConnector(dir) && readPackage(dir)?.scripts?.test)
+  const wanted = changedOnly ? changedSuites(all) : all
+  const dirs   = shard ? shardOf(wanted, shard) : wanted
   await inLanes(dirs.filter(dir => !(dir in SOLO_SUITES)), LANES, dir => runScriptAsync(dir, 'test'), settle)
   await inLanes(dirs.filter(dir => dir in SOLO_SUITES), 1, dir => runScriptAsync(dir, 'test'), settle)
 
@@ -1903,6 +1929,20 @@ async function tests() {
 
   if (update && fixed.length) saveAllowances()
   ok(`${passed.length} suite(s) green`)
+}
+
+// The suites of the packages a change touched. What depends on them waits for
+// the full run: litestone's dependents are nearly the whole tree.
+function changedSuites(dirs) {
+  const ref = resolveRef(baseRef)
+  if (!ref) {
+    note(`every suite run — \`${baseRef}\` does not resolve here, so what changed is not known.`)
+    return dirs
+  }
+  const { dirs: touched, outside } = membersTouched(changedPaths(ref), workspaceDirs())
+  const mine = dirs.filter(dir => touched.includes(dir))
+  note(`suites of changed packages only, against ${ref.slice(0, 8)}: ${mine.join(', ') || 'none changed'}. The rest wait for the full run.`, outside)
+  return mine
 }
 
 // ─── phase 8a · conduits ────────────────────────────────────
@@ -1939,11 +1979,7 @@ function conduitsSkip() {
   if (wantedPhases.includes('conduits')) return null
   const ref = resolveRef(baseRef)
   if (!ref) return null
-  const changed = [
-    ...git(['diff', '--name-only', ref]).split('\n'),
-    ...git(['ls-files', '--others', '--exclude-standard']).split('\n'),
-  ].filter(Boolean)
-  return changed.some(path => CONDUIT_PATHS.some(re => re.test(path)))
+  return changedPaths(ref).some(path => CONDUIT_PATHS.some(re => re.test(path)))
     ? null
     : `no path under packages/conduits/ or packages/conduit/ changed against ${ref.slice(0, 8)}`
 }
@@ -2052,11 +2088,7 @@ function mutateSkip() {
   if (wantedPhases.includes('mutate')) return null
   const ref = resolveRef(baseRef)
   if (!ref) return null
-  const changed = [
-    ...git(['diff', '--name-only', ref]).split('\n'),
-    ...git(['ls-files', '--others', '--exclude-standard']).split('\n'),
-  ].filter(Boolean)
-  return changed.some(path => MUTATE_PATHS.some(re => re.test(path)))
+  return changedPaths(ref).some(path => MUTATE_PATHS.some(re => re.test(path)))
     ? null
     : `no litestone or toolbelt source, .lite or mutate harness changed against ${ref.slice(0, 8)}`
 }
@@ -2457,6 +2489,14 @@ function resolveRef(ref) {
   return base.status === 0 ? (base.stdout ?? '').trim() : (r.stdout ?? '').trim()
 }
 
+// Committed since `ref`, edited, or not yet added.
+function changedPaths(ref) {
+  return [
+    ...git(['diff', '--name-only', ref]).split('\n'),
+    ...git(['ls-files', '--others', '--exclude-standard']).split('\n'),
+  ].filter(Boolean)
+}
+
 function gitShow(spec) {
   const r = spawnSync('git', ['show', spec], { cwd: ROOT, encoding: 'utf8', shell: false })
   return r.status === 0 ? (r.stdout ?? '') : null
@@ -2608,7 +2648,7 @@ function report() {
   if (notes.length) say(`  ${dim('·')} ${notes.length} note(s) — advisory, do not fail the run`)
 
   if (!problems.length) {
-    say(`\n${bold(green(`✓ CI passed in ${seconds}s`))}${fast ? ' (fast tier — suites not run)' : ''}\n`)
+    say(`\n${bold(green(`✓ CI passed in ${seconds}s`))}${narrowed()}\n`)
     saveLast(lines)
     exitAfterOutput(0)
     return
@@ -2618,6 +2658,12 @@ function report() {
   if (!inline) console.log(`  detail: ${relative(ROOT, lastFile)} (failures and notes in full)\n`)
   saveLast(lines)
   exitAfterOutput(1)
+}
+
+function narrowed() {
+  if (fast) return ' (fast tier — suites not run)'
+  if (changedOnly) return ' (quick run — suites of changed packages only)'
+  return shard ? ` (share ${shardText} of the suites)` : ''
 }
 
 // A runner's pipe can be non-blocking, and then `process.exit` drops what it has

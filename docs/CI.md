@@ -24,13 +24,27 @@
 | `tests` | a suite. A suite known to fail is named, so a NEW failure is loud. Suites run in lanes like `typecheck` and `mutate`; one that cannot share the machine is named in `SOLO_SUITES` with its reason and runs alone after the rest |
 | `conduits` | a connector drive under `packages/conduits/` that exits non-zero. **Set apart from `tests`** (`FJS-D1913`): `tests` leaves the group out, and this phase runs `bun run drive` in each of the 26 — no credential, no network — **only when a path under `packages/conduits/` or `packages/conduit/` changed against the base ref** (committed or not), and is otherwise SKIPPED by name. `--phase conduits` runs it anyway; `--tests-only` runs it beside `tests`; `--only <connector>` narrows it |
 
+## Quick and full
+
+GitHub runs CI in two sizes, so a push is not held for the hour the whole tree takes (`FJS-D2676`).
+
+| | When | What |
+| --- | --- | --- |
+| **Quick** | every push to `main`, every pull request | `--changed`: the fast tier, the suites of the packages the change touched, and `conduits` when it touched those |
+| **Full** | nightly, and the **Run workflow** button | every phase and every suite, on the pinned bun and on `latest`, split over ten machines with `--skip tests` and `--shard i/n` |
+
+- **A quick green does not say the tree is green.** A change in one package that breaks another shows in the next full run. The note a quick run prints names the suites it ran and each changed path no package holds.
+- **`ws:pub` still runs every phase** on the commit it releases, whatever GitHub said. A narrowed run records itself as `partial`, which no gate takes for a full one.
+- **The nightly run skips only a commit that already had a full green**; a red one runs again. It compares against the last full green, since on `main` the base ref is the commit itself and `mutate` and `conduits` would skip.
+- **A suite nobody timed still lands in a shard.** `packages/cli/core/ci-plan.js` splits them, and its test reads the workflow to see that every share is there.
+
 ## The Bun version
 
 `.bun-version` at the root is the one place it is chosen. `fli ws:bun <version>` moves it and every copy — the `oven/bun` image tags with their digests, and the Bun a Basecamp machine is installed with — and `fli ws:bun` lists them. `engines.bun` and `fli doctor`'s `MIN_BUN` are the oldest Bun supported, a separate number.
 
 ## The newest bun
 
-The workflow runs twice: every phase on the pinned bun, and `scaffold`, `deploy`, `tutor` and `tests` on `latest`, which is what `bun.sh` installs for a newcomer. A red on `latest` alone is a bun release this tree has not met. To run it here without touching the installed bun:
+A full run goes twice: every phase on the pinned bun, and `scaffold`, `deploy`, `tutor` and `tests` on `latest`, which is what `bun.sh` installs for a newcomer. A red on `latest` alone is a bun release this tree has not met. To run it here without touching the installed bun:
 
 ```sh
 npm i --prefix ~/.cache/bun-latest bun@latest

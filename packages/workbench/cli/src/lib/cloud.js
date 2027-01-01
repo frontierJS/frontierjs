@@ -17,6 +17,7 @@ export function mainText(main) {
     `main        CI is ${last}`,
     ci.running && `            running now at ${ci.running.sha}  ${ci.running.url}`,
     !ci.green && ci.last && `            last green: ${ci.lastGreen ? `${ci.lastGreen.sha}, ${when(ci.lastGreen.at)}` : `none of the last ${ci.looked}`}`,
+    `            last full run: ${ci.full.last ? `${ci.full.green ? 'green' : 'RED'} at ${ci.full.last.sha}, ${when(ci.full.last.at)}  ${ci.full.last.url}` : 'none yet'}`,
     ci.failures.map(f => `            - ${f}`),
     ci.reading && '            its failures are still being read; ask again in a minute',
     ci.logError && `            its log could not be read: ${ci.logError}`,

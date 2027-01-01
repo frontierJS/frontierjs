@@ -11,38 +11,83 @@
 
 name: CI
 
+# Two sizes (docs/CI.md § Quick and full). A push or a pull request is QUICK:
+# the fast tier, and the suites of the packages it changed. The nightly run and
+# the Run workflow button are FULL: every phase and every suite.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # 2:17 in the morning in Arizona.
+    - cron: '17 9 * * *'
 
-# A superseded run tells nobody anything.
+permissions:
+  contents: read
+  actions: read
+
+# A superseded pull request run tells nobody anything. Each push to main keeps
+# its own: a quick run grades only its own push, so one cancelled is never graded.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUICK: '[{"name":"quick","args":"--changed"}]'
+          # The pinned bun (`.bun-version`) runs every phase. `latest` is the bun a
+          # newcomer gets from bun.sh, and runs only the phases whose work happens
+          # under bun: 1.5.0 published a gated page that 1.4.5 refused, and nothing
+          # here ran on it (FJS-4969, FJS-4970).
+          FULL: >-
+            [{"name":"phases","args":"--skip tests"},
+             {"name":"suites 1/4","args":"--phase tests --shard 1/4"},
+             {"name":"suites 2/4","args":"--phase tests --shard 2/4"},
+             {"name":"suites 3/4","args":"--phase tests --shard 3/4"},
+             {"name":"suites 4/4","args":"--phase tests --shard 4/4"},
+             {"name":"phases, bun latest","bun":"latest","args":"--phase scaffold --phase deploy --phase tutor"},
+             {"name":"suites 1/4, bun latest","bun":"latest","args":"--phase tests --shard 1/4"},
+             {"name":"suites 2/4, bun latest","bun":"latest","args":"--phase tests --shard 2/4"},
+             {"name":"suites 3/4, bun latest","bun":"latest","args":"--phase tests --shard 3/4"},
+             {"name":"suites 4/4, bun latest","bun":"latest","args":"--phase tests --shard 4/4"}]
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push)         jobs=$QUICK base='${{ github.event.before }}' ;;
+            pull_request) jobs=$QUICK base="origin/$GITHUB_BASE_REF" ;;
+            *)
+              # What a full run compares against is the last full green. With none,
+              # the name resolves to nothing and every phase that could skip runs.
+              base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].head_sha // "no-full-green-yet"')
+              jobs=$FULL
+              if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$base" = "$GITHUB_SHA" ]; then
+                echo "main is where the last full green left it"
+                jobs='[]'
+              fi ;;
+          esac
+          echo "jobs=$(echo "$jobs" | jq -c .)" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
   verify:
-    # The pinned bun (`.bun-version`) runs every phase. `latest` is the bun a newcomer gets from
-    # bun.sh, and runs only the phases whose work happens under bun: 1.5.0
-    # published a gated page that 1.4.5 refused, and nothing here ran on it
-    # (FJS-4969, FJS-4970). The same run on a laptop: docs/CI.md § The newest bun.
-    name: verify (bun ${{ matrix.bun }})
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
+    name: ${{ matrix.name }}
     strategy:
-      # A red on one bun says nothing about the other.
+      # A red in one says nothing about the others.
       fail-fast: false
       matrix:
-        include:
-          - bun: pinned
-            phases: ''
-          - bun: latest
-            version: latest
-            phases: --phase scaffold --phase deploy --phase tutor --phase tests
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     runs-on: ubuntu-latest
-    # A full run is ~45 min serial on a 12-core laptop and slower here; a cap
-    # under that cancels the run before any phase can say what is red.
-    # GitHub's own ceiling for a hosted job is 360.
+    # The longest job is about 20 min, and a quick run of every suite about 45.
     timeout-minutes: 90
 
     steps:
@@ -55,7 +100,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           # An empty `bun-version` falls through to the file.
-          bun-version: ${{ matrix.version }}
+          bun-version: ${{ matrix.bun }}
           bun-version-file: .bun-version
 
       # packages/frontierjs-vscode is the one package that runs on npm — its own
@@ -95,9 +140,9 @@ jobs:
 
       - name: Verify
         env:
-          # A raised typecheck baseline is measured against where this branch
-          # left the base, not against the base's tip.
-          FRONTIER_CI_BASE_REF: origin/${{ github.base_ref || 'main' }}
+          # What changed is measured from here: a push's own start, a branch's base,
+          # or the last full green. On main, `origin/main` is this very commit.
+          FRONTIER_CI_BASE_REF: ${{ needs.plan.outputs.base }}
           # ubuntu-latest ships a Docker daemon, so the deploy phase has no
           # excuse here. Locally a missing daemon is a named note; on the runner
           # a skipped phase is a failure, because a check that quietly stops
@@ -106,15 +151,15 @@ jobs:
           # The runner has network, so an advisory database that did not answer
           # is a failure here, not a skip that passes a shipping advisory.
           FRONTIER_CI_REQUIRE_AUDIT: '1'
-        run: node scripts/ci.mjs ${{ matrix.phases }}
+        run: node scripts/ci.mjs ${{ matrix.args }}
 
       # The step log stops at the notes, so a red phase's output is only here.
       - name: Upload the CI report
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ci-last-bun-${{ matrix.bun }}
-          # A run narrowed by --phase writes ci-last-partial.txt.
+          name: ci-last-${{ strategy.job-index }}
+          # A narrowed run writes ci-last-partial.txt.
           path: .cache/ci-last*.txt
           # `.cache` is a hidden directory, and without this nothing in it is found.
           include-hidden-files: true

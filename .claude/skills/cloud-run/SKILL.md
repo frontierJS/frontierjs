@@ -35,14 +35,14 @@ The machine has 4 CPUs and 16 GB, so run one suite at a time, and run anything l
 
 ## `ci`: find what is really wrong with main, and fix it
 
-1. **Read before running.** Get the newest CI run on `main` and every failed job's log. `docs/CI.md` says what fails each phase.
+1. **Read before running.** Get two CI runs on `main` and every failed job's log: the newest, and the newest full one (event `schedule` or `workflow_dispatch`). A push tests only the packages it changed, so a green one hides what the full run found red. `docs/CI.md` says what fails each phase.
 2. **Run it yourself.** `bun run ci -- --phase <name>` for each phase, and each failing package's own `bun run test`. A failure in GitHub's log that you cannot reproduce is a finding, not a pass.
 3. **Give each failure a cause.** It is one of: the code is wrong, the test is wrong, the machine lacks something, or it is flaky. Flaky needs two different results from the same commit. Several failures often share one cause. Independent ones can go to separate agents, each in its own worktree.
 4. **Fix the cause.** Never raise a baseline or ceiling, lengthen a timeout, skip a test or add an allowance to get to green. Where that is the only answer, leave it red and say why.
 5. **Prove it.** The failing phase passes, then the package's whole suite, then `bun run ci` once over everything.
-6. **Push** one branch, `claude/<run>`, and open a draft pull request against `main` that gives each failure its cause and its fix. CI then runs on it: wait for that result and fix what it finds.
+6. **Push** one branch, `claude/<run>`, and open a draft pull request against `main` that gives each failure its cause and its fix. CI then runs on it, the quick size (`docs/CI.md` § Quick and full): wait for that result and fix what it finds. It tests the changed packages only, so step 5 is what shows the whole tree passes.
 
-Outcome: `green` when nothing was failing, `fixed` when all of it is fixed and the pull request's CI passes, `partial` when some is, `stuck` when none is.
+Outcome: `green` when nothing was failing in either run, `fixed` when all of it is fixed and the pull request's CI passes, `partial` when some is, `stuck` when none is.
 
 ## `hunt`: find unknown bugs in one package
 

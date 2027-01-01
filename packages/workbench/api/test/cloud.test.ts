@@ -25,6 +25,7 @@ let answer: () => Response | Promise<Response>
 let visibility: string
 let branches: Record<string, string>
 let ciRuns: unknown[]
+let fullRuns: unknown[]
 let asked: string[]
 let clock: number
 
@@ -36,6 +37,7 @@ const io = (): CloudIo => ({
   gh: async args => {
     asked.push(args.join(' '))
     if (args[0] === 'repo') return { ok: true, out: `${visibility}\n`, err: '' }
+    if (args.includes('--event')) return { ok: true, out: JSON.stringify(args.includes('schedule') ? fullRuns : []), err: '' }
     if (args[1] === 'list') return { ok: true, out: JSON.stringify(ciRuns), err: '' }
     if (args[1] === 'view') return { ok: true, out: 'verify\tstep\t2026-01-01T00:00:00.1Z   ✗ packages/css test exited 1\n', err: '' }
     const id = decodeURIComponent(args[1]).split('claude/run-')[1]
@@ -72,6 +74,7 @@ beforeEach(() => {
   writeFileSync(join(top, 'stranger-runs', 'scoring.md'), '### Run 3, blind\n\n### Run 4, started 2026-12-31\n')
   fired = []; asked = []; branches = {}; visibility = 'PRIVATE'; clock = Date.parse('2026-12-31T12:00:00Z')
   answer = () => Response.json({ type: 'routine_fire', claude_code_session_url: 'https://claude.ai/code/session_1' })
+  fullRuns = []
   ciRuns = [
     { databaseId: 3, headSha: 'c'.repeat(40), status: 'in_progress', conclusion: '',          createdAt: '2026-12-31T11:00:00Z', url: 'u3', displayTitle: 'three' },
     { databaseId: 2, headSha: 'b'.repeat(40), status: 'completed',   conclusion: 'cancelled', createdAt: '2026-12-31T10:00:00Z', url: 'u2', displayTitle: 'two' },
@@ -268,7 +271,17 @@ describe('the read', () => {
     const { main } = await readCloud(root, io_)
     expect(main).toMatchObject({ slug: 'me/repo', ahead: 2, behind: 0, uncommitted: 2 })
     expect(main.ci).toMatchObject({ green: false, last: { title: 'one' }, running: { title: 'three' }, lastGreen: { title: 'zero' }, failures: ['packages/css test exited 1'] })
-    expect(asked.filter(a => a.startsWith('run list')).length).toBe(1)
+    expect(asked.filter(a => a.startsWith('run list')).length).toBe(3)
+  })
+
+  test('a quick green does not hide a red full run', async () => {
+    const [, , red, green] = ciRuns as Array<Record<string, unknown>>
+    ciRuns = [{ ...green, databaseId: 9, createdAt: '2026-12-31T11:30:00Z' }]
+    fullRuns = [{ ...red, databaseId: 8, displayTitle: 'nightly' }]
+    await readCloud(root, io())
+    await Bun.sleep(5)
+    const { main } = await readCloud(root, io())
+    expect(main.ci).toMatchObject({ green: true, full: { green: false, last: { title: 'nightly' } }, failures: ['packages/css test exited 1'] })
   })
 
   test('still draws when gh is not there', async () => {

@@ -162,7 +162,7 @@ lists the pair, and a rename that removes one drops it on the next write.
 | --- | --- | --- | --- |
 | exports | `./core/ports.js (types)` | `core/ports.d.ts` | yes |
 | exports | `./core/ports.js (default)` | `core/ports.js` | yes |
-| exports | `./*` | `*` | 734 files |
+| exports | `./*` | `*` | 735 files |
 | bin | `fli` | `bin/fli.js` | yes |
 
 ## `@frontierjs/conduit`

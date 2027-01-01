@@ -112,6 +112,7 @@
         <div class="cl-bar">
           <h2 class="cl-h">Main</h2>
           {#if ci?.last}<span class="pill {ci.green ? 'success' : 'danger'}">{ci.green ? 'CI green' : 'CI red'}</span>{/if}
+          {#if ci?.full.last}<span class="pill {ci.full.green ? 'success' : 'danger'}">{ci.full.green ? 'Full run green' : 'Full run red'}</span>{/if}
           {#if ci?.running}<a class="pill muted" href={ci.running.url} target="_blank" rel="noreferrer">CI running now</a>{/if}
         </div>
         {#if main.why}<p class="text-sm" id="cl-why">GitHub could not be read: {main.why}</p>{/if}
@@ -119,10 +120,11 @@
           <p class="text-sm"><a href={ci.last.url} target="_blank" rel="noreferrer">{ci.last.title}</a> <span class="text-muted">{ci.last.sha} · {when(ci.last.at)}</span></p>
           {#if !ci.green}
             <p class="text-sm text-muted" id="cl-lastgreen">{ci.lastGreen ? `Last green ${when(ci.lastGreen.at)}, ${ci.lastGreen.sha}.` : `None of the last ${ci.looked} runs was green.`}</p>
-            {#if ci.reading}<p class="text-sm text-muted" aria-busy="true">Reading what failed.</p>{/if}
-            {#if ci.logError}<p class="text-sm">The log could not be read: {ci.logError}</p>{/if}
-            {#if ci.failures.length}<ul class="cl-list text-sm" id="cl-failures">{#each ci.failures as f (f)}<li>{f}</li>{/each}</ul>{/if}
           {/if}
+          <p class="text-sm" id="cl-full">{#if ci.full.last}Last full run: <a href={ci.full.last.url} target="_blank" rel="noreferrer">{ci.full.last.sha}</a>, {when(ci.full.last.at)}.{:else}No full run yet.{/if}{' '}<a href={ci.full.start} target="_blank" rel="noreferrer">Start one on GitHub</a> <span class="text-muted">A push tests only the packages it changed. A full run tests everything, every night.</span></p>
+          {#if ci.reading}<p class="text-sm text-muted" aria-busy="true">Reading what failed.</p>{/if}
+          {#if ci.logError}<p class="text-sm">The log could not be read: {ci.logError}</p>{/if}
+          {#if ci.failures.length}<ul class="cl-list text-sm" id="cl-failures">{#each ci.failures as f (f)}<li>{f}</li>{/each}</ul>{/if}
         {/if}
         {#if missing}<p class="text-sm" id="cl-missing">This machine has {missing}. A cloud run starts from what is on GitHub, so it will not see them.</p>{/if}
         <div class="cl-bar">

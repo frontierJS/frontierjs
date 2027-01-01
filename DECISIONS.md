@@ -20109,6 +20109,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2676"></a>2027-01-01 · `FJS-D2676` — Q14 — How much of CI a push to main waits for — Quick on a push and a pull request: the fast tier and the changed packages' suites. Full every night, by hand, and before a publish.
+
+Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (Everything on every push, split over more machines), **C** (Quick also takes every package that depends on a changed one).
+
+The paper's recommendation, taken as written: B still pays for every flaky suite on every push, and C is nearly the whole tree for a change to litestone. A break in another package waits at most a day, and `ws:pub` still runs every phase. Reopen path: a break that reached a live server between two full runs.
+
 ### <a id="fjs-d2675"></a>2027-01-01 · `FJS-D2675` — Q13 — How a cloud run hands back fixes for bugs nobody has released a fix for — A patch in the private reports repository. A person applies it here, and pushes when ready to release.
 
 Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (A draft pull request, as a CI run opens), **C** (A flag on a hunt, so one session hunts and fixes).

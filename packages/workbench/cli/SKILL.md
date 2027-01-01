@@ -49,6 +49,8 @@ Claude Code sessions on claude.ai instead of this machine. Each spends the owner
 
 `ci` finds why main is red, fixes it and opens a pull request. `hunt` reports bugs in one package and fixes none. `fix` takes a finished hunt, fixes its worst bugs and leaves a patch in the private reports repository; nothing is pushed to the public one. `stranger` builds from our public docs alone. `--agents N` caps a ci or hunt run; leave it out unless the owner names a number. `--paths api/src,db` holds a hunt to those parts of its package, for one too big to read whole.
 
+`cloud status` gives two answers for main: its last run, which on a push tests only the packages that changed, and its last full run, nightly. Main is green only when both are.
+
 1. Start only what the owner asked for. Run without `--yes` first and read the plan.
 2. A cloud run sees GitHub, never this machine. When the plan lists unpushed or uncommitted work that matters to it, say so before starting.
 3. Go on to `--yes` without asking only when the owner asked to start that run and the plan matches. Otherwise show the plan and wait.
