@@ -116,4 +116,6 @@ jobs:
           name: ci-last-bun-${{ matrix.bun }}
           # A run narrowed by --phase writes ci-last-partial.txt.
           path: .cache/ci-last*.txt
+          # `.cache` is a hidden directory, and without this nothing in it is found.
+          include-hidden-files: true
           if-no-files-found: ignore

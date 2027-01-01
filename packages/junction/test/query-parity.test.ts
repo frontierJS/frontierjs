@@ -45,7 +45,7 @@ beforeAll(async () => {
   for (let i = 0; i < 100 && !overSocket._wsReady; i++) await new Promise(r => setTimeout(r, 50))
 })
 
-afterAll(async () => { await app?.stop() })
+afterAll(async () => { overSocket?.disconnect(); await app?.stop() })
 
 const ask = async (client: any, filter: Record<string, unknown>, directives?: Record<string, unknown>) => {
   const out = await client.service('probe').find(filter, directives)

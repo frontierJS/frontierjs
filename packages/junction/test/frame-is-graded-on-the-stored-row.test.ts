@@ -153,7 +153,7 @@ test('form c: a reader is sent the row they can read, whatever the writer may no
   expect(seen).toEqual(want)
 }, 30000)
 
-test('form d: a row its read rule hides stays hidden once it is a template or soft-deleted', async () => {
+test('form d: a row its read rule hides is never sent once it is a template or soft-deleted', async () => {
   const { sys, port, say, get } = await setup(`model Note { id Int @id @default(autoincrement())
     body      String
     salary    Int?    @allow(read, auth().isAdmin)
@@ -173,20 +173,25 @@ test('form d: a row its read rule hides stays hidden once it is a template or so
   expect((await get('admin', '/notes')).json.data.map((r: any) => r.id)).toEqual([3, 4])
   expect((await say(() => patch(1, { body: 'c' }))).heard('u6')).toEqual([])
 
-  // Set aside, the stored row is one a plain read leaves out, and it is still the row that is graded.
+  // Set aside, the row is one a plain find leaves out, so the write is told as a
+  // count that names no row (FJS-D2674), to a reader the rule refuses as well.
+  const counted = [{ event: 'notes changed', data: { model: 'Note', operation: 'update', count: 1 } }]
   const made = await say(() => patch(1, { isTemplate: true }))
   expect(made.res.status).toBe(200)
-  expect(made.heard('u6')).toEqual([])
-  expect(made.heard('admin')).toEqual([])
+  expect(made.heard('u6')).toEqual(counted)
+  expect(made.heard('admin')).toEqual(counted)
   const gone = await say(() => http(port, 'DELETE', '/notes/2', { token: 'u5' }))
   expect(gone.res.status).toBe(200)
   expect(gone.heard('u6')).toEqual([])
 
-  // A row they can read still arrives, each reader's own columns in it (FJS-5153).
+  // A row they can read arrives with each reader's own columns in it, until it is set aside (FJS-5153).
+  const live = await say(() => patch(3, { body: 'd' }))
+  const row  = { id: 3, body: 'd', deletedAt: null, isTemplate: false }
+  expect(live.heard('u6')).toEqual([{ event: 'notes patched', data: row }])
+  expect(live.heard('admin')).toEqual([{ event: 'notes patched', data: { ...row, salary: 9 } }])
   const open = await say(() => patch(3, { isTemplate: true }))
-  const row  = { id: 3, body: 'b', deletedAt: null, isTemplate: true }
-  expect(open.heard('u6')).toEqual([{ event: 'notes patched', data: row }])
-  expect(open.heard('admin')).toEqual([{ event: 'notes patched', data: { ...row, salary: 9 } }])
+  expect(open.heard('u6')).toEqual(counted)
+  expect(open.heard('admin')).toEqual(counted)
   const left = await say(() => http(port, 'DELETE', '/notes/4', { token: 'u5' }))
   expect(left.heard('u6')).toEqual([{ event: 'notes removed', data: { id: 4 } }])
 }, 30000)

@@ -82,7 +82,7 @@ describe('the git credential', () => {
     GIT_CONFIG_KEY_1: 'credential.https://github.com.helper', GIT_CONFIG_VALUE_1: '!f() { :; }; f',
     FRONTIER_GIT_TOKEN: TOKEN,
   }
-  let tmp: string, bin: string, log: string, oldPath: string | undefined, said: string
+  let tmp: string, bin: string, log: string, oldPath: string | undefined, hostCount: string | undefined, said: string
 
   beforeAll(() => {
     tmp = mkdtempSync(join(tmpdir(), 'site-checkout-'))
@@ -96,10 +96,14 @@ describe('the git credential', () => {
     ].join('\n'))
     chmodSync(join(bin, 'git'), 0o755)
     oldPath = process.env.PATH
+    // git reads its config from these too, and a host that sets them reads as the token's.
+    hostCount = process.env.GIT_CONFIG_COUNT
+    delete process.env.GIT_CONFIG_COUNT
     process.env.PATH = `${bin}:${oldPath}`
   })
   afterAll(() => {
     process.env.PATH = oldPath
+    if (hostCount !== undefined) process.env.GIT_CONFIG_COUNT = hostCount
     rmSync(bin, { recursive: true, force: true })
     rmSync(tmp, { recursive: true, force: true })
   })

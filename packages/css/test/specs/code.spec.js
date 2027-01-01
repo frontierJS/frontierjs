@@ -169,10 +169,13 @@ test('code: the palette follows the theme, it is not pinned to :root', function 
    * Both tones are already inside the lightness window, so the clamp is a
    * no-op and the identifier color is the tone exactly. Compared through
    * toRGB because a relative-color result serializes as oklch().
+   *
+   * The tone has a hue on purpose: Chrome 159 answers `none` for the hue of a
+   * near-gray, so rgb(1, 2, 3) comes back rgb(3, 1, 2).
    */
-  var box = el('<div style="--color-primary: rgb(1, 2, 3)">' + GLOW.css + '</div>');
+  var box = el('<div style="--color-primary: rgb(10, 20, 30)">' + GLOW.css + '</div>');
   var got = toRGB(style(box.querySelector('code[language] b'), 'color'));
-  assert.equal(got.slice(0, 3).join(','), '1,2,3');
+  assert.equal(got.slice(0, 3).join(','), '10,20,30');
 });
 
 test('code: the lightness clamp only acts when the tone needs it', function () {
@@ -181,13 +184,13 @@ test('code: the lightness clamp only acts when the tone needs it', function () {
    * already reads on this surface must come through untouched, or every
    * carefully-tuned theme gets flattened to the same muddy palette.
    *
-   * rgb(1,2,3) is far below the cap and must survive; a bright tone is above
+   * rgb(10,20,30) is far below the cap and must survive; a bright tone is above
    * it and must be pulled down.
    */
-  var dark = el('<div style="--color-success: rgb(1, 2, 3)">' + GLOW.css + '</div>');
+  var dark = el('<div style="--color-success: rgb(10, 20, 30)">' + GLOW.css + '</div>');
   assert.equal(
     toRGB(style(dark.querySelector('code[language] em'), 'color')).slice(0, 3).join(','),
-    '1,2,3',
+    '10,20,30',
     'a tone inside the window was altered'
   );
 

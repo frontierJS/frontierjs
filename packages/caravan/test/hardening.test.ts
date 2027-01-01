@@ -294,11 +294,13 @@ await q.stop()
 
   it('survives a timer callback that throws', async () => {
     const dir = scratch()
-    const q = caravan({ db: join(dir, 'jobs.db'), pollInterval: 50, cleanupAfter: 0, heartbeat: 20 })
+    const q = caravan({ db: join(dir, 'jobs.db'), pollInterval: 50, cleanupAfter: 0, heartbeat: 20, busyTimeout: 50 })
     await q.start()
     // A sweep against a handle that is gone used to be an uncaughtException
     // out of setInterval, taking the process with it — and the heartbeat it
     // missed is what makes another instance reclaim this one's rows.
+    // The sweep waits out `busyTimeout` on this thread, which also holds up the
+    // COMMIT below: at the default 5s this raced the test's own 5s limit.
     const raw = new Database(join(dir, 'jobs.db'))
     raw.exec('PRAGMA busy_timeout = 0')
     raw.exec('BEGIN IMMEDIATE')
