@@ -61,13 +61,17 @@ try {
   let release
   const marked = new Promise((resolve) => { release = resolve })
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"/>'
+  // A navigation drops a request still paused, and Chrome then refuses the answer to it.
+  const answer = (method, params) => chrome.cmd(method, params).catch((err) => {
+    if (!err.message.includes('Invalid InterceptionId')) throw err
+  })
   chrome.on('Fetch.requestPaused', async ({ requestId, request }) => {
-    if (!scripts && /\.js(\?|$)/.test(request.url)) return chrome.cmd('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+    if (!scripts && /\.js(\?|$)/.test(request.url)) return answer('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
     if (request.url.includes('island-LiteVideo')) await marked
-    if (request.url.startsWith(server.url)) return chrome.cmd('Fetch.continueRequest', { requestId })
+    if (request.url.startsWith(server.url)) return answer('Fetch.continueRequest', { requestId })
     asked.push(request.url)
     const image = request.url.includes('ytimg.com')
-    return chrome.cmd('Fetch.fulfillRequest', {
+    return answer('Fetch.fulfillRequest', {
       requestId, responseCode: 200,
       responseHeaders: [{ name: 'Content-Type', value: image ? 'image/svg+xml' : 'text/html' }],
       body: Buffer.from(image ? svg : '<p>player</p>').toString('base64'),

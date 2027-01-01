@@ -57,11 +57,15 @@ try {
   let scripts = false
   let release
   const marked = new Promise((resolve) => { release = resolve })
+  // A navigation drops a request still paused, and Chrome then refuses the answer to it.
+  const answer = (method, params) => chrome.cmd(method, params).catch((err) => {
+    if (!err.message.includes('Invalid InterceptionId')) throw err
+  })
   chrome.on('Fetch.requestPaused', async ({ requestId, request }) => {
-    if (!scripts && /\.js(\?|$)/.test(request.url)) return chrome.cmd('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+    if (!scripts && /\.js(\?|$)/.test(request.url)) return answer('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
     if (request.url.includes('island-ImageCompare')) await marked
-    if (request.url.startsWith(server.url)) return chrome.cmd('Fetch.continueRequest', { requestId })
-    return chrome.cmd('Fetch.fulfillRequest', {
+    if (request.url.startsWith(server.url)) return answer('Fetch.continueRequest', { requestId })
+    return answer('Fetch.fulfillRequest', {
       requestId, responseCode: 200,
       responseHeaders: [{ name: 'Content-Type', value: 'image/svg+xml' }],
       body: Buffer.from(svg).toString('base64'),

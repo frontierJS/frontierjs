@@ -138,12 +138,16 @@ if (serveOnly) {
        *  before `mount`; one spec, one call, and the teardown ends it. */
       answer: async (urlPattern, reply) => {
         const asked = []
+        // A navigation drops a request still paused, and Chrome then refuses the answer to it.
+        const settle = (method, params) => browser.cmd(method, params).catch((err) => {
+          if (!err.message.includes('Invalid InterceptionId')) throw err
+        })
         stopAnswering = browser.on('Fetch.requestPaused', ({ requestId, request }) => {
-          if (request.url.startsWith(origin)) return browser.cmd('Fetch.continueRequest', { requestId })
+          if (request.url.startsWith(origin)) return settle('Fetch.continueRequest', { requestId })
           asked.push(request.url)
           const said = reply(request.url)
-          if (!said) return browser.cmd('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
-          return browser.cmd('Fetch.fulfillRequest', {
+          if (!said) return settle('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+          return settle('Fetch.fulfillRequest', {
             requestId, responseCode: 200,
             responseHeaders: [{ name: 'Content-Type', value: said.type }],
             body: Buffer.from(said.body).toString('base64'),
