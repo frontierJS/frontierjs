@@ -7,14 +7,16 @@ import { Stop, command, lines } from '../../lib/command.js'
 const DOES = {
   ci:       'finds why main is red on GitHub, fixes it, and opens a pull request',
   hunt:     'hunts the package for bugs and reports them; it fixes nothing',
+  fix:      'fixes the worst bugs a hunt proved, and sends a patch to the private repository',
   stranger: 'follows the brief knowing nothing of this repository',
 }
 
 /** The choices for one kind, refused where a flag belongs to another or names nothing. */
-function choose({ id: kind, package: pkg, paths, brief, agents }, { hunts, strangers, setup, agents: limit }) {
+function choose({ id: kind, package: pkg, paths, hunt, brief, agents }, { hunts, runs, strangers, setup, agents: limit }) {
   if (!Object.hasOwn(DOES, kind)) throw new Stop(`'${kind}' is not a cloud run. It is one of: ${Object.keys(DOES).join(', ')}`)
   if (pkg && kind !== 'hunt') throw new Stop('--package is for a hunt.')
   if (paths && kind !== 'hunt') throw new Stop('--paths is for a hunt.')
+  if (hunt && kind !== 'fix') throw new Stop('--hunt is for a fix.')
   if (brief && kind !== 'stranger') throw new Stop('--brief is for a stranger run.')
   if (agents != null && kind === 'stranger') throw new Stop('A stranger run takes no --agents: it follows its brief alone.')
 
@@ -30,19 +32,26 @@ function choose({ id: kind, package: pkg, paths, brief, agents }, { hunts, stran
   const count = agents ?? limit.start
   if (count < 3 || count > limit.max) throw new Stop(`--agents is 3 to ${limit.max}`)
   if (kind === 'ci') return { kind, agents: count }
+  if (kind === 'fix') {
+    const ready = runs.filter(r => r.kind === 'hunt' && r.result && r.result.outcome !== 'stuck')
+    const from  = ready.find(r => r.id === hunt)
+    if (!from) throw new Stop(lines(hunt ? `'${hunt}' is not a hunt with a report.` : 'Say which hunt with --hunt.', ready.length ? ready.map(r => `  ${r.id}`) : '  none has reported'), { hunts: ready.map(r => r.id) })
+    return { kind, hunt, pkg: from.pkg, agents: count }
+  }
   if (!hunts.packages.includes(pkg)) throw new Stop(pkg ? `There is no package '${pkg}' to hunt.` : `Say which with --package.${hunts.next ? ` Next on the tracker: ${hunts.next}` : ''}`)
   return { kind, pkg, ...(paths && { paths }), agents: count }
 }
 
 export default command({
-  description: 'Starts a Claude Code session in the cloud: ci, hunt or stranger. Says what would start unless given --yes.',
+  description: 'Starts a Claude Code session in the cloud: ci, hunt, fix or stranger. Says what would start unless given --yes.',
   uses:        ['atlas_cloud', 'atlas_startCloud'],
   input: {
     type: 'object',
     properties: {
-      id:      { type: 'string', description: 'ci, hunt or stranger.' },
+      id:      { type: 'string', description: 'ci, hunt, fix or stranger.' },
       package: { type: 'string', description: 'What to hunt, as its folder under packages/.' },
       paths:   { type: 'string', description: 'Only these folders or files of the package, with commas between.' },
+      hunt:    { type: 'string', description: 'The finished hunt a fix works from, as cloud status names it.' },
       brief:   { type: 'string', description: 'The brief a stranger follows, by file name.' },
       agents:  { type: 'integer', description: 'The most agents it may start.' },
       yes:     { type: 'boolean', description: 'Start it. Without this nothing happens.' },
@@ -59,6 +68,7 @@ export default command({
         `Start       ${runName({ ...plan, paths: null })} in the cloud`,
         `            ${DOES[plan.kind]}`,
         plan.paths && `Only        ${plan.paths}`,
+        plan.hunt && `From        ${plan.hunt}`,
         plan.agents && `Agents      at most ${plan.agents}, on your plan's usage`,
         plan.kind !== 'stranger' && `Report to   ${view.setup.reports}`,
         plan.kind === 'ci' && mainText(view.main),

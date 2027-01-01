@@ -4,7 +4,7 @@ const when = at => new Date(at).toLocaleString('sv-SE').slice(0, 16)
 
 const partsText = paths => paths.length > 3 ? `${paths.length} parts of it` : paths.join(', ')
 
-/** What one run is: a hunt names its package and any folders, a stranger run its brief. */
+/** What one run is: a hunt or a fix names its package and any folders, a stranger run its brief. */
 export const runName = r => [r.kind, r.pkg ?? r.brief, r.paths?.length && `(${partsText(r.paths)})`].filter(Boolean).join(' ')
 
 const bugsText = b => `${b.high} high, ${b.medium} medium, ${b.low} low, ${b.leads} unproved`
@@ -34,7 +34,8 @@ export const runText = r => [
   r.why && `    problem  ${r.why}`,
   r.result && [
     `    says     ${r.result.summary}`,
-    r.result.bugs && `    bugs     ${bugsText(r.result.bugs)}`,
+    r.result.bugs && `    ${r.kind === 'fix' ? 'fixed' : 'bugs '}    ${bugsText(r.result.bugs)}`,
+    r.result.patch && `    patch    ${r.result.patch}`,
     r.result.pr && `    pull     ${r.result.pr}`,
     `    report   ${r.result.report}`,
   ],

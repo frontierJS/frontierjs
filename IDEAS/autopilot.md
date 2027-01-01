@@ -371,7 +371,9 @@ holds what was started, and an outcome is read off its branch, never stored.
     public branch here: a session that can open a CI fix can push anything.
 - [ ] 6.6 Brief 02 for stranger runs, a change to an app. Brief 01 has had its
       three blind runs.
-- [ ] 6.7 Fix a hunt's bugs from the screen, once 6.5 shows what a report holds.
+- [x] 6.7 Fix a hunt's bugs from the screen: *Fix its bugs* on the hunt's row, or
+      `workbench cloud start fix --hunt <run>`. It takes the worst first and
+      leaves `fix.patch` beside its report (Q13). *Built 2026-12-31.*
 - [x] 6.8 The same from a shell: `workbench cloud status|start|close`, and the
       `workbench` skill. Start and close print a plan until `--yes`, and Clerk
       asks the owner first. Setup's tokens stay on the screen.
@@ -502,3 +504,10 @@ holds what was started, and an outcome is read off its branch, never stored.
   - **C** — The screen links the session, and the owner reads it there.
   - **Recommend A** — B publishes unfixed holes, and C leaves nothing to show or
     count. Reopen path: a read door on claude.ai's side.
+
+- ~~**Q13 — How a cloud run hands back fixes for bugs nobody has released a fix for.**~~ **Answered 2027-01-01 (`FJS-D2675`): A — A patch in the private reports repository. A person applies it here, and pushes when ready to release.**
+  This repository is public, so a fix in a branch here tells everybody the hole.
+  - **A** — A patch in the private reports repository. A person applies it here, and pushes when ready to release.
+  - **B** — A draft pull request, as a CI run opens.
+  - **C** — A flag on a hunt, so one session hunts and fixes.
+  - **Recommend A** — B publishes the hole before the fix is out, and C has one session judge its own fixes before anybody has read the report. Reopen path: a private copy of this repository to open pull requests on.

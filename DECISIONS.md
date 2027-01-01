@@ -20109,6 +20109,12 @@ work, not a decision.)*
 
 ## Repo conventions
 
+### <a id="fjs-d2675"></a>2027-01-01 · `FJS-D2675` — Q13 — How a cloud run hands back fixes for bugs nobody has released a fix for — A patch in the private reports repository. A person applies it here, and pushes when ready to release.
+
+Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (A draft pull request, as a CI run opens), **C** (A flag on a hunt, so one session hunts and fixes).
+
+The paper's recommendation, taken as written: B publishes the hole before the fix is out, and C has one session judge its own fixes before anybody has read the report. Reopen path: a private copy of this repository to open pull requests on.
+
 ### <a id="fjs-d2673"></a>2026-12-31 · `FJS-D2673` — Q12 — How a cloud run's outcome gets back to the screen — The session pushes `result.json` and its report to a branch of one private GitHub repository, and Workbench reads it with `gh`.
 
 Asked in [`IDEAS/autopilot.md`](IDEAS/autopilot.md) § Open questions. **A** was picked over **B** (The session pushes to a branch of this repository), **C** (The screen links the session, and the owner reads it there).

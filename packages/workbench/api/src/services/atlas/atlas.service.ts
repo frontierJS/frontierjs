@@ -27,7 +27,7 @@
 //   POST /atlas/:id      closeFixed { row } — fli's own `close`, on a row the prep found already fixed
 //   POST /atlas          prepBatch  { rows? } — Claude judges the next rows into a new batch
 //   GET  /atlas          cloud      main's CI on GitHub, the bug hunts and stranger runs so far, and what was started in the cloud
-//   POST /atlas/:id      startCloud { agents?, pkg?, paths?, brief? } — :id is ci, hunt or stranger; one Claude Code cloud session
+//   POST /atlas/:id      startCloud { agents?, pkg?, paths?, hunt?, brief? } — :id is ci, hunt, fix or stranger; one Claude Code cloud session
 //   POST /atlas/:id      closeCloud  the owner says that run is over
 //   POST /atlas/:id      setCloud   { url, token } for a saved task, { reports } for the private repository; no token is ever answered
 

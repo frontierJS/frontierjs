@@ -165,6 +165,29 @@ describe('a start', () => {
     expect(fired.length).toBe(3)
   })
 
+  test('a fix works from a hunt that reported, and takes its package from there', async () => {
+    await ready()
+    const hunt = await begin('hunt', { pkg: 'mcp' })
+    const fix  = (id: unknown) => startCloud(root, 'fix', { hunt: id, pkg: 'mesa', agents: 20 }, io())
+    for (const id of [undefined, 'nope', `${hunt.id}\nreports: them/public`]) expect(why(await fix(id))).toContain('No hunt is called')
+    expect(why(await fix(hunt.id))).toContain('no report to fix from')
+    branches[hunt.id] = JSON.stringify({ run: hunt.id, outcome: 'done', summary: 'Two.' })
+    forgetCloud()
+    const out = await fix(hunt.id)
+    if ('refused' in out) throw new Error(out.refused)
+    expect(JSON.parse(String(fired[1].init.body)).text).toBe(`run: ${out.run.id}\ntask: fix\nhunt: ${hunt.id}\nagents: 20\nreports: ${REPORTS}`)
+    expect(out.run).toMatchObject({ kind: 'fix', pkg: 'mcp', hunt: hunt.id })
+    expect(why(await fix(hunt.id))).toContain('A fix of mcp is already going')
+    expect(why(await fix(out.run.id))).toContain('No hunt is called')
+  })
+
+  test('a hunt that got stuck has nothing to fix', async () => {
+    await ready()
+    const hunt = await begin('hunt', { pkg: 'mcp' })
+    branches[hunt.id] = JSON.stringify({ run: hunt.id, outcome: 'stuck', summary: 'No.' })
+    expect(why(await startCloud(root, 'fix', { hunt: hunt.id }, io()))).toContain('got stuck')
+  })
+
   test('a double press starts one', async () => {
     await ready()
     const both = await Promise.all([startCloud(root, 'ci', {}, io()), startCloud(root, 'ci', {}, io())])
@@ -195,6 +218,20 @@ describe('a run', () => {
     const [r] = (await read()).runs
     expect(r.state).toBe('reported')
     expect(r.result).toMatchObject({ outcome: 'fixed', pr: 'https://github.com/me/repo/pull/7', report: `https://github.com/${REPORTS}/blob/claude/run-${run.id}/report.md` })
+  })
+
+  test('that fixes links its patch, and says so when it went public', async () => {
+    await ready()
+    const hunt = await begin('hunt', { pkg: 'mcp' })
+    branches[hunt.id] = result(hunt.id, { outcome: 'done', pr: null })
+    const fix = await begin('fix', { hunt: hunt.id })
+    branches[fix.id] = result(fix.id, { pr: null })
+    const [quiet] = (await read()).runs
+    expect([quiet.result?.patch, quiet.why]).toEqual([`https://github.com/${REPORTS}/blob/claude/run-${fix.id}/fix.patch`, null])
+    branches[fix.id] = result(fix.id)
+    await read()
+    const [loud] = (await readCloud(root, io())).runs
+    expect(loud.why).toContain('pull request on the public repository')
   })
 
   test('with no report after eight hours is overdue, and stops blocking the next', async () => {

@@ -188,7 +188,7 @@ const run = (id, conclusion) => ({ databaseId: id, headSha: String(id).repeat(40
 if (a === 'repo') console.log('PRIVATE')
 else if (b === 'list') console.log(JSON.stringify([run(2, 'failure'), run(1, 'success')]))
 else if (b === 'view') console.log('verify\\tstep\\t2026-01-02T00:00:00.1Z   ✗ packages/css test exited 1')
-else if (fs.existsSync(${JSON.stringify(REPORT)})) process.stdout.write(fs.readFileSync(${JSON.stringify(REPORT)}))
+else if (fs.existsSync(${JSON.stringify(REPORT)}) && decodeURIComponent(b).endsWith('run-' + JSON.parse(fs.readFileSync(${JSON.stringify(REPORT)})).run)) process.stdout.write(fs.readFileSync(${JSON.stringify(REPORT)}))
 else { console.error('gh: Not Found (HTTP 404)'); process.exit(1) }
 `, { mode: 0o755 })
 const fires = []
@@ -762,6 +762,9 @@ async function cloudTab() {
     const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })
     await Bun.write(process.env.FRONTIER_DRIVE_SHOT_CLOUD, Buffer.from(data, 'base64'))
   }
+  await clickText('[data-run] button', 'Fix its bugs')
+  const fix = await until(`document.querySelector('[data-run$="-fix-${pkg.replaceAll('/', '-')}"]')?.dataset.run`, v => !!v, 'the fix never showed')
+  check('a hunt that reported can be fixed from its row', fires.length === 2 && fires[1].text === `run: ${fix}\ntask: fix\nhunt: ${id}\nagents: 100\nreports: x/reports`, JSON.stringify(fires.at(-1)))
   await cloudCommands(id)
 }
 
@@ -792,7 +795,9 @@ async function cloudCommands(hunt) {
 
   const plan = await cloud('start', 'ci', '--agents', '40')
   check('cloud start without --yes prints the plan and starts nothing', plan.code === 0 && /at most 40/.test(plan.out) && /Nothing has been started/.test(plan.out) && fires.length === before, plan.all)
-  const wrong = [await cloud('start', 'nightly', '--yes'), await cloud('start', 'hunt', '--package', 'nope', '--yes'), await cloud('start', 'ci', '--agents', '9999', '--yes'), await cloud('start', 'stranger', '--yes')]
+  const mend = await cloud('start', 'fix', '--hunt', hunt)
+  check('cloud start fix names the hunt it works from', mend.code === 0 && mend.out.includes(hunt) && /Nothing has been started/.test(mend.out), mend.out)
+  const wrong = [await cloud('start', 'fix', '--hunt', 'nope', '--yes'), await cloud('start', 'nightly', '--yes'), await cloud('start', 'hunt', '--package', 'nope', '--yes'), await cloud('start', 'ci', '--agents', '9999', '--yes'), await cloud('start', 'stranger', '--yes')]
   check('a wrong kind, package or limit, and a task not set up, are refused', wrong.every(r => r.code === 1) && fires.length === before, JSON.stringify(wrong.map(r => r.all)))
   const derived = await run(['cli/src/main.js', 'atlas', 'startCloud', '--id', 'ci'])
   check('the derived command does not start one', derived.code !== 0 && fires.length === before, derived.all)

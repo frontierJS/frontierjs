@@ -26,20 +26,20 @@ import { env, workbenchDir } from '../../core/env.ts'
 import { loadFli }           from './atlas.ts'
 import type { Refused }      from './batch.ts'
 
-export const KINDS = ['ci', 'hunt', 'stranger'] as const
+export const KINDS = ['ci', 'hunt', 'fix', 'stranger'] as const
 export type Kind = typeof KINDS[number]
 
-// CI and a hunt share one saved task: both work in this repository and the
-// skill tells them apart. A stranger must see neither, so it has its own.
-const TASK_OF = { ci: 'work', hunt: 'work', stranger: 'stranger' } as const
+// CI, a hunt and a fix share one saved task: each works in this repository and
+// the skill tells them apart. A stranger must see neither, so it has its own.
+const TASK_OF = { ci: 'work', hunt: 'work', fix: 'work', stranger: 'stranger' } as const
 type TaskName = typeof TASK_OF[Kind]
 const TASKS: TaskName[] = ['work', 'stranger']
 
 type Task    = { url: string, token: string }
 type Config  = { reports: string | null, tasks: Partial<Record<TaskName, Task>> }
-type Run     = { id: string, kind: Kind, at: string, session: string, pkg?: string, paths?: string[], agents?: number, brief?: string, closedAt?: string }
+type Run     = { id: string, kind: Kind, at: string, session: string, pkg?: string, paths?: string[], hunt?: string, agents?: number, brief?: string, closedAt?: string }
 type Bugs    = { high: number, medium: number, low: number, leads: number }
-type Result  = { outcome: string, summary: string, pr: string | null, bugs: Bugs | null, report: string }
+type Result  = { outcome: string, summary: string, pr: string | null, bugs: Bugs | null, report: string, patch?: string }
 type RunView = Run & { state: 'running' | 'overdue' | 'reported' | 'unreadable' | 'closed', result: Result | null, why: string | null }
 type Gh      = (args: string[]) => Promise<{ ok: boolean, out: string, err: string }>
 
@@ -49,7 +49,7 @@ export const DEFAULT_AGENTS = 100
 const MAX_AGENTS  = 500
 const OVERDUE_MS  = 8 * 60 * 60_000
 const FRESH_MS    = 60_000
-const SHOWN_RUNS  = 12
+const SHOWN_RUNS  = 40
 const OUTCOMES    = ['green', 'fixed', 'done', 'partial', 'stuck']
 const ANTHROPIC   = 'https://api.anthropic.com'
 
@@ -250,6 +250,10 @@ export function parseResult(text: string, id: string, report: string): Result {
   }
 }
 
+/** A fix stays private until it is released, and only the skill's words hold a session to that. */
+const leaked = (r: Run, result: Result) =>
+  r.kind === 'fix' && result.pr ? 'It opened a pull request on the public repository. A fix run must not: look at it now.' : null
+
 async function viewOf(r: Run, reports: string | null, io: CloudIo): Promise<RunView> {
   const now  = (io.now ?? Date.now)()
   const wait = { ...r, state: (now - Date.parse(r.at) > OVERDUE_MS ? 'overdue' : 'running') as RunView['state'], result: null, why: null }
@@ -258,14 +262,16 @@ async function viewOf(r: Run, reports: string | null, io: CloudIo): Promise<RunV
 
   const key = `${reports} ${r.id}`
   const had = landed.get(key)
-  if (had) return { ...wait, state: 'reported', result: had }
+  if (had) return { ...wait, state: 'reported', result: had, why: leaked(r, had) }
   const branch = `claude/run-${r.id}`
   const got = await fresh(key, now, () => (io.gh ?? gh)(['api', `repos/${reports}/contents/result.json?ref=${encodeURIComponent(branch)}`, '-H', 'Accept: application/vnd.github.raw+json']))
   if (!got.ok) return /404/.test(got.err) ? wait : { ...wait, why: `GitHub did not answer: ${got.err}` }
   try {
-    const result = parseResult(got.out, r.id, `https://github.com/${reports}/blob/${branch}/report.md`)
+    const files  = `https://github.com/${reports}/blob/${branch}`
+    const result = parseResult(got.out, r.id, `${files}/report.md`)
+    if (r.kind === 'fix' && result.outcome !== 'stuck') result.patch = `${files}/fix.patch`
     landed.set(key, result)
-    return { ...wait, state: 'reported', result }
+    return { ...wait, state: 'reported', result, why: leaked(r, result) }
   } catch (err) {
     return { ...wait, state: r.closedAt ? 'closed' : 'unreadable', why: (err as Error).message }
   }
@@ -326,8 +332,8 @@ export async function setCloud(name: string, input: Record<string, unknown>, io:
 }
 
 /** The order `cloud-run` reads, one `name: value` a line. A package's folders ride as the planner's own flags. */
-export const orderOf = (r: Pick<Run, 'id' | 'kind' | 'pkg' | 'paths' | 'agents'>, reports: string) =>
-  [`run: ${r.id}`, `task: ${r.kind}`, r.pkg && `package: ${[r.pkg, ...(r.paths ?? []).map(p => `--path ${p}`)].join(' ')}`, `agents: ${r.agents}`, `reports: ${reports}`].filter(Boolean).join('\n')
+export const orderOf = (r: Pick<Run, 'id' | 'kind' | 'pkg' | 'paths' | 'hunt' | 'agents'>, reports: string) =>
+  [`run: ${r.id}`, `task: ${r.kind}`, r.hunt ? `hunt: ${r.hunt}` : r.pkg && `package: ${[r.pkg, ...(r.paths ?? []).map(p => `--path ${p}`)].join(' ')}`, `agents: ${r.agents}`, `reports: ${reports}`].filter(Boolean).join('\n')
 
 /** The parts of a package a hunt is held to. They end up on a command line in the session, so each is a plain path that exists. */
 function pathsIn(root: string, pkg: string, asked: unknown): string[] | Refused {
@@ -340,8 +346,21 @@ function pathsIn(root: string, pkg: string, asked: unknown): string[] | Refused 
   return paths
 }
 
-const sameWork = (a: Pick<Run, 'kind' | 'pkg' | 'paths'>, b: Pick<Run, 'kind' | 'pkg' | 'paths'>) =>
-  a.kind === b.kind && a.pkg === b.pkg && String(a.paths ?? '') === String(b.paths ?? '')
+type Work = Pick<Run, 'kind' | 'pkg' | 'paths' | 'hunt'>
+const sameWork = (a: Work, b: Work) =>
+  a.kind === b.kind && a.pkg === b.pkg && a.hunt === b.hunt && String(a.paths ?? '') === String(b.paths ?? '')
+
+const WORKING = { ci: 'A CI run', hunt: 'A hunt', fix: 'A fix' } as const
+
+/** The hunt a fix works from. Its branch is the one list of what was found, so it has to be there. */
+async function huntToFix(id: string, reports: string, io: CloudIo): Promise<Run | Refused> {
+  const hunt = readRuns(io).find(r => r.id === id && r.kind === 'hunt')
+  if (!hunt) return { refused: `No hunt is called '${id}'` }
+  const { result } = await viewOf(hunt, reports, io)
+  if (!result) return { refused: `The hunt ${id} has no report to fix from` }
+  if (result.outcome === 'stuck') return { refused: `The hunt ${id} got stuck, so there is nothing to fix from it` }
+  return hunt
+}
 
 // A second press lands before the first one's session exists.
 const starting = new Set<Kind>()
@@ -379,11 +398,19 @@ async function start(root: string, kind: Kind, input: Record<string, unknown>, i
       // The id names the report's branch, and two hunts can start in one second.
       made.id += `-${made.pkg.replaceAll('/', '-')}`
     }
+    if (kind === 'fix') {
+      const hunt = await huntToFix(String(input.hunt ?? ''), config.reports, io)
+      if ('refused' in hunt) return hunt
+      made.hunt = hunt.id
+      made.pkg  = hunt.pkg
+      if (hunt.paths) made.paths = hunt.paths
+      made.id += `-${hunt.pkg!.replaceAll('/', '-')}`
+    }
     // Two parts of one package can start in one second too.
     const taken = readRuns(io).map(r => r.id), id = made.id
     for (let n = 2; taken.includes(made.id); n++) made.id = `${id}-${n}`
     const open = (await viewsOf(io)).find(r => sameWork(r, made) && r.state === 'running')
-    if (open) return { refused: `${made.pkg ? `A hunt of ${made.pkg}` : 'A CI run'} is already going. If it is not, press Mark finished on it below.` }
+    if (open) return { refused: `${WORKING[kind]}${made.pkg ? ` of ${made.pkg}` : ''} is already going. If it is not, press Mark finished on it below.` }
     const no = await privateRepo(config.reports, io)
     if (no) return no
     text = orderOf(made, config.reports)

@@ -17,7 +17,7 @@
   const POLL_MS = 20_000
   const TASKS_PAGE = 'https://claude.ai/code/routines'
   const TASK_SAYS = {
-    work:     ['CI and bug hunts', 'Repositories: frontierjs and the reports repository. Connectors: none.'],
+    work:     ['CI, bug hunts and fixes', 'Repositories: frontierjs and the reports repository. Connectors: none.'],
     stranger: ['Stranger runs', 'Repositories: none. Connectors: none. It must see nothing of ours, or the test proves nothing. Allow frontierjs.com, packages.frontierjs.com and bun.sh in its environment.'],
   }
   const TONES  = { green: 'success', fixed: 'success', done: 'success', partial: 'warning', stuck: 'danger' }
@@ -73,7 +73,9 @@
 
   const when   = (iso) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
   const parts  = (paths) => paths.length > 3 ? `${paths.length} parts of it` : paths.join(', ')
-  const named  = (r) => r.kind === 'ci' ? 'Get CI green' : r.kind === 'hunt' ? `Bug hunt: ${r.pkg}${r.paths ? ` (${parts(r.paths)})` : ''}` : `Stranger run: ${r.brief}`
+  const TITLES = { ci: 'Get CI green', hunt: 'Bug hunt', fix: 'Fix bugs', stranger: 'Stranger run' }
+  const named  = (r) => TITLES[r.kind] + (r.pkg || r.brief ? `: ${r.pkg ?? r.brief}` : '') + (r.paths ? ` (${parts(r.paths)})` : '')
+  const canFix = (r) => r.kind === 'hunt' && r.result && r.result.outcome !== 'stuck'
   const found  = (b) => [b.high && `${b.high} high`, b.medium && `${b.medium} medium`, b.low && `${b.low} low`, b.leads && plural(b.leads, 'lead')].filter(Boolean).join(' · ') || 'no bugs'
 
   async function copy(task) {
@@ -149,7 +151,7 @@
           </label>
           <Button id="cl-hunt" disabled={!canWork || !!sent || !target} onclick={() => act('hunt', 'startCloud', 'hunt', { pkg: target, paths, agents: limit })}>{sent === 'hunt' ? 'Starting…' : 'Start a hunt'}</Button>
         </div>
-        <p class="text-sm text-muted">It proves bugs and fixes none. The report goes to the private repository.</p>
+        <p class="text-sm text-muted">It proves bugs and fixes none. The report goes to the private repository. When it is in, press Fix its bugs on the run below.</p>
         {@render refusal('hunt')}
         {#if hunts.last.length}
           <details>
@@ -194,6 +196,7 @@
       <section class="stack gap-sm" id="cl-runs">
         <h2 class="cl-h">Started from here</h2>
         {#if !data.runs.length}<p class="text-sm text-muted">Nothing yet.</p>{/if}
+        {#if data.runs.some(canFix)}<p class="text-sm text-muted">A fix takes the worst bugs first and sends a patch to the private repository. Nothing reaches the public one until you push it.</p>{/if}
         <ul class="cl-list">
           {#each data.runs as r (r.id)}
             <li data-run={r.id} data-state={r.state}>
@@ -204,7 +207,7 @@
                   <span class="text-muted">{when(r.at)}{r.agents ? ` · up to ${plural(r.agents, 'agent')}` : ''}</span>
                 </div>
                 {#if r.result}
-                  <p class="text-sm">{r.result.summary}{#if r.result.bugs}{' '}<span class="text-muted">{found(r.result.bugs)}</span>{/if}</p>
+                  <p class="text-sm">{r.result.summary}{#if r.result.bugs}{' '}<span class="text-muted">{r.kind === 'fix' ? 'Fixed: ' : ''}{found(r.result.bugs)}</span>{/if}</p>
                 {:else if r.state === 'overdue'}
                   <p class="text-sm">No report after eight hours. Open the session to see where it stopped.</p>
                 {/if}
@@ -212,7 +215,9 @@
                 <div class="cl-bar text-sm">
                   <a href={r.session} target="_blank" rel="noreferrer">Session</a>
                   {#if r.result}<a href={r.result.report} target="_blank" rel="noreferrer">Report</a>{/if}
+                  {#if r.result?.patch}<a href={r.result.patch} target="_blank" rel="noreferrer">Patch</a>{/if}
                   {#if r.result?.pr}<a href={r.result.pr} target="_blank" rel="noreferrer">Pull request</a>{/if}
+                  {#if canFix(r)}<Button size="sm" treatment="outlined" disabled={!canWork || !!sent} onclick={() => act(r.id, 'startCloud', 'fix', { hunt: r.id, agents: limit })}>{sent === r.id ? 'Starting…' : 'Fix its bugs'}</Button>{/if}
                   {#if !r.result && r.state !== 'closed'}<Button size="sm" treatment="ghost" disabled={!!sent} onclick={() => act(r.id, 'closeCloud', r.id, {})}>Mark finished</Button>{/if}
                 </div>
                 {@render refusal(r.id)}

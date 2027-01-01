@@ -23,9 +23,9 @@ holds.
 | API design (Junction) | 11 | 0 | 0 | 499 | 1 | 511 |
 | UI substrate (Mesa) | 7 | 0 | 1 | 314 | 1 | 323 |
 | Design system (`@frontierjs/css`) | 2 | 0 | 0 | 51 | 0 | 53 |
-| Repo conventions | 20 | 0 | 2 | 555 | 3 | 580 |
+| Repo conventions | 20 | 0 | 2 | 556 | 3 | 581 |
 | Dependencies & the ecosystem | 23 | 0 | 10 | 206 | 1 | 240 |
-| **All** | 102 | 0 | 15 | 2327 | 8 | 2452 |
+| **All** | 102 | 0 | 15 | 2328 | 8 | 2453 |
 
 ## Naming & vocabulary
 
@@ -709,6 +709,7 @@ holds.
 
 **No line**
 
+- 2027-01-01: FJS-D2675
 - 2026-12-31: FJS-D2673 FJS-D2672 FJS-D2669 FJS-D2653 FJS-D2652
 - 2026-12-30: FJS-D2647 FJS-D2646 FJS-D2644 FJS-D2637 FJS-D2636 FJS-D2635 FJS-D2634 FJS-D2633
 - 2026-12-29: FJS-D2618
